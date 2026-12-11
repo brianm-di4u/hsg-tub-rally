@@ -116,6 +116,51 @@ export const tests = [
     },
   },
   {
+    name: 'android-05 on a short landscape screen no tap target overlaps another and no HUD block covers a touch button',
+    viewports: ['mobile'],
+    async run(t) {
+      await freshProfile(t);
+      await t.game('act', 'menu', 'set', { k: 'seenIntro', v: 'true' }); // the first-run tips are a separate case (REPORT)
+      const TAPS = ['#t-item', '#t-hop', '#t-brake', '#t-push', '#t-pause', '#touch-steer', '.hud-skip'];
+      const HUD = ['.hud-map', '.hud-tl', '.hud-bl', '.hud-tr:not(.empty)', '.hud-item'];
+      const boxes = () => t.page.evaluate(([taps, hud]) => {
+        const box = (e) => {
+          if (!e) return null;
+          const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+          if (!r.width || !r.height || cs.visibility === 'hidden' || cs.display === 'none' || e.closest('[hidden]')) return null;
+          return { x0: r.left, x1: r.right, y0: r.top, y1: r.bottom };
+        };
+        const get = (list) => list.map((s) => [s, box(document.querySelector(s))]).filter(([, b]) => b);
+        return { taps: get(taps), hud: get(hud), W: innerWidth, H: innerHeight };
+      }, [TAPS, HUD]);
+      for (const android of [false, true]) {
+        await bg(t, { android });
+        for (const [w, h] of [[863, 256], [844, 300], [915, 412]]) {
+          await sizeTo(t, w, h);
+          for (const lefty of [false, true]) {
+            await setLefty(t, lefty);
+            await race(t, { paused: true });
+            const tag = `${w}x${h}${lefty ? ' mirrored' : ''}${android ? ' android' : ''}`;
+            const b = await boxes();
+            t.expect(b.taps.length >= 6, `${tag}: tap targets found (${b.taps.map(([s]) => s).join(', ')})`);
+            for (let i = 0; i < b.taps.length; i++) {
+              for (let j = i + 1; j < b.taps.length; j++) t.expect(!hit(b.taps[i][1], b.taps[j][1]), `${tag}: ${b.taps[i][0]} and ${b.taps[j][0]} do not overlap`);
+              const [s, r] = b.taps[i];
+              t.expect(r.x0 >= -0.5 && r.y0 >= -0.5 && r.x1 <= b.W + 0.5 && r.y1 <= b.H + 0.5, `${tag}: ${s} inside the viewport`);
+            }
+            // the HUD sits above the touch buttons (Pause sits above the HUD), so a HUD block over a button hides it
+            for (const [s, r] of b.taps.filter(([s]) => /^#t-(item|hop|brake|push)$/.test(s))) {
+              for (const [hs, hr] of b.hud) t.expect(!hit(r, hr), `${tag}: ${hs} does not cover ${s}`);
+            }
+            if (h < 412) await t.shot(`short-${w}x${h}${lefty ? '-mirrored' : ''}${android ? '-android' : ''}`);
+          }
+          await setLefty(t, false);
+        }
+      }
+      await bg(t, { android: false });
+    },
+  },
+  {
     name: 'android-02 off Android the controls keep their places, and none is cut off at the three sizes',
     viewports: ['mobile'],
     async run(t) {

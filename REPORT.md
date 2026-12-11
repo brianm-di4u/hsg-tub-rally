@@ -191,9 +191,16 @@ Chrome has no side-edge Back, so only Android was affected.
   the "dialog closed by the swipe's first touch" case of other games does not arise here.
 - Only a real press arms the guard (`isTrusted`), so the guard's own click on a screen's Back does not re-arm it.
 - Test hook `__game.backGuard({android, arm})` (MECHANICS).
-- Not changed, found on the way: at 915×412 the Pause button sits over the top of the minimap, and at 863×256 (the site's
-  landscape player) Pause and the minimap also cover the top of Hop. Both are the same on every platform and the inset
-  adds no overlap (the test checks that); they want their own layout pass.
+- Short landscape, all platforms (found on the way): at 863×256 (the site's landscape player) Pause overlapped the top of Hop,
+  so a thumb reaching for Hop could press Pause, and the minimap (74 px, from 108 px down) covered Hop too; at 844×300 the
+  minimap covered the top of Hop. Below 340 px of height the button rows are 44 px tall (was 52; still a full touch target,
+  6 px gap, 8 px from the bottom) and the minimap is 60 px; below 290 px the minimap moves from under Pause to the bottom
+  edge beside the buttons. Mirrored, the lap box, water gauge and pips covered all four buttons at both sizes; below 340 px
+  the HUD now changes sides with the buttons (lap, gauge and pips on the right; place, minimap and Pause on the left), as the
+  standard layout in mirror. Taller screens are unchanged.
+- Not changed: at 915×412 (and 844×300) Pause sits over the top of the minimap (cosmetic: the minimap is not a tap target). During the
+  first-run tips the tip box (bottom centre, tappable) reaches into the steering pad's half; it shows only until the tips
+  are done or skipped.
 - Canvas context loss: the race draws with WebGL, and its existing `webglcontextlost`/`webglcontextrestored` handling
   (three.js rebuilds its resources; the renderer refits its targets; a notice shows while lost) is unchanged. The 2D HUD
   canvases are small (the largest, the 150 px minimap, keeps one 150×150 offscreen copy of the course line, rebuilt per
@@ -203,7 +210,8 @@ Chrome has no side-edge Back, so only Android was affected.
 **Tests.** `tests/android-edge.test.mjs` (mobile viewport, coarse pointer): edge distances on the title, Settings, team, class and course
 screens, the pause menu and in a race at
 412×915, 915×412 and 863×256, standard and Mirrored, with Pause checked against the touch buttons and the HUD beside it;
-the same sizes off Android keep the old places with nothing cut off; a caught Back pauses the race with the note, Back from
+at 863×256, 844×300 and 915×412, standard and Mirrored, on and off Android, no two tap targets overlap and no HUD block covers a
+touch button; the same sizes off Android keep the old places with nothing cut off; a caught Back pauses the race with the note, Back from
 Settings returns to the pause menu, the next Back leaves to the previous page; no guard on the title, disarmed by Quit and at
 the finish.
 
