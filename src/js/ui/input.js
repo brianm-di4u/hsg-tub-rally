@@ -99,9 +99,11 @@ export function pollGamepads() {
 
 // Touch: the left half of the screen is a steering pad (drag left/right from where the thumb lands); the right
 // side has hold buttons. Acts on pointer events (touch and pen), never on synthesized clicks.
+let touchEls = null;
 export function initTouch(zone, btns) {
   const t = I.touch;
   let x0 = 0;
+  touchEls = { zone, btns };
   zone.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse') return;
     e.preventDefault(); t.id = e.pointerId; x0 = e.clientX; t.steer = 0;
@@ -125,6 +127,17 @@ export function initTouch(zone, btns) {
     el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off);
   };
   hold(btns.push, 'push'); hold(btns.brake, 'brake'); hold(btns.hop, 'hop', 'hopP'); hold(btns.item, 'item', 'itemP');
+}
+
+// Let go of every touch control at once (the Android Back guard: the system took the swipe, so its pointer may never come up).
+export function releaseTouch() {
+  const t = I.touch;
+  t.id = null; t.steer = 0; t.push = false; t.brake = false; t.hop = false; t.item = false;
+  if (touchEls) {
+    touchEls.zone.style.setProperty('--steer', '0');
+    for (const el of Object.values(touchEls.btns)) if (el) el.classList.remove('on');
+  }
+  recompute();
 }
 
 // Copy the intent for one fixed step. Edges are consumed.

@@ -29,7 +29,8 @@ import { trackData, TRACK_BY_ID, TRACKS, builtIds } from './data/tracks.js';
 import { CUP_BY_ID } from './data/cups.js';
 import { TEAMS, TEAM_BY_ID, CLASSES } from './data/teams.js';
 import { haptic, setHaptics } from './ui/haptics.js';
-import { initInput, initTouch, pollGamepads, readIntent, consumeMenu, consumePause, setBindings, getBindings, I as INPUT } from './ui/input.js';
+import { initInput, initTouch, releaseTouch, pollGamepads, readIntent, consumeMenu, consumePause, setBindings, getBindings, I as INPUT } from './ui/input.js';
+import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
 import { loadSave, writeSave, resetSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup } from './save.js';
@@ -63,6 +64,8 @@ export function loadScript(src) {
 }
 
 async function boot() {
+  // keeps the touch buttons and the steering pad out of Android's Back-gesture edge strips (CSS --edge-guard)
+  document.documentElement.classList.toggle('android', IS_ANDROID);
   App.save = loadSave();
   App.saveProblem = saveProblem();
   App.saveError = saveMessage(App.saveProblem);
@@ -106,6 +109,7 @@ async function boot() {
   App.audioState = audioState;
   initTouch($('#touch-steer'), { push: $('#t-push'), brake: $('#t-brake'), hop: $('#t-hop'), item: $('#t-item') });
   $('#t-pause').addEventListener('click', () => togglePause(true));
+  App.backGuard = initBackGuard({ live: backGuardLive, caught: backCaught });
   initTouchMode();
   App.hud.el.skipB.addEventListener('click', () => { if (skipReady()) skipToResults(); });
   window.addEventListener('resize', () => App.renderer.resize());
@@ -116,7 +120,7 @@ async function boot() {
   window.addEventListener('pagehide', onAway);
   window.addEventListener('pageshow', onBack);
   window.addEventListener('blur', pauseRace);
-  installHooks(App, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(window.THREE), stepTierDown });
+  installHooks(App, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(window.THREE), stepTierDown, backGuard: (o) => App.backGuard.state(o) });
   window.TR_APP = { App, KartView };
   // the finish ceremony and ambient motion
   await loadScript('assets/finale.js').catch((e) => console.warn(e.message));
@@ -441,6 +445,7 @@ function poseOf(k) { return { x: k.x, y: k.y, z: k.z, yaw: k.yaw }; }
 function setScene(name) { App.scene = name; document.body.dataset.scene = name; }
 
 function gotoTitle() {
+  if (App.backGuard) App.backGuard.disarm();
   clearKarts();
   App.race = null;
   App.paused = false;
@@ -491,6 +496,24 @@ function pauseRace() {
 }
 function onAway() { pauseRace(); suspendAudio(); }
 function onBack() { App.last = 0; resumeAudio(); }
+
+// Android Back guard (ui/backguard.js): live from the countdown until the player's tub is over the line. The finish, the results
+// and the title are not guarded, so Back leaves them at once.
+function backGuardLive() {
+  const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
+  return App.scene === 'race' && !!me && r.phase !== 'done' && !me.finished;
+}
+// One stray Back was caught. Settings, How to play or Controls opened from the pause menu go back to it (the screen's own
+// Back); otherwise the race pauses (or stays paused: the pause menu's Back is Resume, which would restart a race the player
+// may be trying to leave) and the pause menu says how to leave. The next Back leaves the page.
+function backCaught() {
+  releaseTouch();
+  if (!backGuardLive()) return;
+  const cur = App.screens.cur;
+  if (cur && cur !== 'pause') { const b = App.screens.root.querySelector('[data-back]'); if (b) b.click(); return; }
+  if (!App.paused) togglePause(true);
+  if (App.screens.cur === 'pause') menuNote('Go back again to leave the race.');
+}
 
 // The Resume hold: the sim stands still, the camera and HUD live on, a 3-2-1 shows, and any key pressed meanwhile is forgotten.
 function resumeCountdown(dt) {
@@ -995,6 +1018,8 @@ function frameStep(t) {
   // frames the still-menu throttle left undrawn, for the tests to count by state
   if (still && !document.hidden) App.throttled++;
   const skipDraw = document.hidden || still;
+  // the finish line, the results or a quit ends the guard: step off its history entry
+  if (App.backGuard.armed && !App.backGuard.isLive()) App.backGuard.disarm();
   if (App.scene === 'race' && r) {
     if (!App.paused && !App.testPaused && App.resumeT > 0) resumeCountdown(dt);
     else if (!App.paused && !App.testPaused) {
