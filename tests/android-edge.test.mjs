@@ -116,7 +116,7 @@ export const tests = [
     },
   },
   {
-    name: 'android-05 on a short landscape screen no tap target overlaps another and no HUD block covers a touch button',
+    name: 'android-05 on a phone on its side no tap target overlaps another, no HUD block covers a touch button, Pause covers no HUD block and the first-run tip stays off the Steer pill and the buttons',
     viewports: ['mobile'],
     async run(t) {
       await freshProfile(t);
@@ -135,11 +135,14 @@ export const tests = [
       }, [TAPS, HUD]);
       for (const android of [false, true]) {
         await bg(t, { android });
-        for (const [w, h] of [[863, 256], [844, 300], [915, 412]]) {
+        // the site's player frame, short phones, and the usual phones on their side (2026-12-11: Pause covered the minimap's top
+        // at 291-500 px of height)
+        for (const [w, h] of [[863, 256], [844, 300], [844, 340], [740, 360], [844, 390], [896, 414], [915, 412], [932, 430]]) {
           await sizeTo(t, w, h);
           for (const lefty of [false, true]) {
             await setLefty(t, lefty);
             await race(t, { paused: true });
+            await t.game('act', 'skipCountdown'); await t.game('step', 30); await t.waitFrames(3); // the place tile fills in
             const tag = `${w}x${h}${lefty ? ' mirrored' : ''}${android ? ' android' : ''}`;
             const b = await boxes();
             t.expect(b.taps.length >= 6, `${tag}: tap targets found (${b.taps.map(([s]) => s).join(', ')})`);
@@ -152,7 +155,45 @@ export const tests = [
             for (const [s, r] of b.taps.filter(([s]) => /^#t-(item|hop|brake|push)$/.test(s))) {
               for (const [hs, hr] of b.hud) t.expect(!hit(r, hr), `${tag}: ${hs} does not cover ${s}`);
             }
-            if (h < 412) await t.shot(`short-${w}x${h}${lefty ? '-mirrored' : ''}${android ? '-android' : ''}`);
+            // Pause sits above the HUD: it covers no HUD block (the minimap was under it), and no two HUD blocks overlap
+            const pause = b.taps.find(([s]) => s === '#t-pause');
+            t.expect(!!pause, `${tag}: Pause shows`);
+            const map = b.hud.find(([s]) => s === '.hud-map');
+            t.expect(!!map && map[1].x0 >= -0.5 && map[1].x1 <= b.W + 0.5 && map[1].y0 >= -0.5 && map[1].y1 <= b.H + 0.5, `${tag}: the minimap shows, inside the viewport`);
+            t.expect(b.hud.some(([s]) => s === '.hud-tr:not(.empty)'), `${tag}: the place tile shows`);
+            for (const [hs, hr] of b.hud) if (pause) t.expect(!hit(pause[1], hr), `${tag}: #t-pause does not cover ${hs}`);
+            for (let i = 0; i < b.hud.length; i++) for (let j = i + 1; j < b.hud.length; j++) t.expect(!hit(b.hud[i][1], b.hud[j][1]), `${tag}: ${b.hud[i][0]} and ${b.hud[j][0]} do not overlap`);
+            if (h < 412 || w === 915) await t.shot(`short-${w}x${h}${lefty ? '-mirrored' : ''}${android ? '-android' : ''}`);
+          }
+          await setLefty(t, false);
+        }
+      }
+      // the first-run tip (tappable, on top of the touch controls): clear of the Steer pill and the four buttons. Mirrored it
+      // used to stay at 58 % of the width, over the Steer pill on the right (2026-12-11)
+      await t.game('act', 'menu', 'set', { k: 'seenIntro', v: 'false' });
+      for (const android of [false, true]) {
+        await bg(t, { android });
+        for (const [w, h] of [[863, 256], [844, 300], [915, 412]]) {
+          await sizeTo(t, w, h);
+          for (const lefty of [false, true]) {
+            await setLefty(t, lefty);
+            await t.game('newGame', { mode: 'quick', track: 'bathhouse-row', count: 8, paused: true }); await t.waitFrames(2);
+            await t.game('step', 20); await t.waitFrames(3);
+            const tag = `${w}x${h}${lefty ? ' mirrored' : ''}${android ? ' android' : ''} tip`;
+            const b = await t.page.evaluate(() => {
+              const box = (s) => { const e = document.querySelector(s); if (!e || e.hidden || e.closest('[hidden]')) return null; const r = e.getBoundingClientRect(); return r.width && r.height ? { x0: r.left, x1: r.right, y0: r.top, y1: r.bottom } : null; };
+              const o = { W: innerWidth, H: innerHeight };
+              for (const s of ['.hud-tip', '.t-steer-knob', '#t-item', '#t-hop', '#t-brake', '#t-push']) o[s] = box(s);
+              return o;
+            });
+            const tip = b['.hud-tip'];
+            t.expect(!!tip, `${tag}: the tip shows`);
+            if (!tip) continue;
+            t.expect(tip.x0 >= -0.5 && tip.x1 <= b.W + 0.5 && tip.y1 <= b.H + 0.5, `${tag}: inside the viewport`);
+            t.expect(!!b['.t-steer-knob'] && !hit(tip, b['.t-steer-knob']), `${tag}: clear of the Steer pill (tip ${tip.x0.toFixed(0)}..${tip.x1.toFixed(0)}, pill ${b['.t-steer-knob'] && b['.t-steer-knob'].x0.toFixed(0)}..${b['.t-steer-knob'] && b['.t-steer-knob'].x1.toFixed(0)})`);
+            for (const s of ['#t-item', '#t-hop', '#t-brake', '#t-push']) t.expect(!hit(tip, b[s]), `${tag}: clear of ${s}`);
+            await t.shot(`tip-${w}x${h}${lefty ? '-mirrored' : ''}${android ? '-android' : ''}`);
+            await t.game('scene', 'title'); await t.waitFrames(2);
           }
           await setLefty(t, false);
         }

@@ -664,3 +664,20 @@ body.clock-frozen *, body.clock-frozen *::before, body.clock-frozen *::after { t
   body.lefty .hud-map { right: auto; left: calc(max(10px, env(safe-area-inset-left)) + 146px); }
   html.android body.lefty .hud-map { right: auto; left: calc(max(10px, env(safe-area-inset-left), var(--edge-guard)) + 146px); }
 }
+/* A phone on its side with the touch controls on, 291-500 px high: Pause sits under the place tile at the right edge (left edge
+   below 340 px when Mirrored), and the minimap was under it there, so Pause covered the minimap's top. The minimap moves beside
+   Pause, towards the middle (Pause's 76 px and an 8 px gutter), still under the place tile. 290 px and lower keep the rule above. */
+@media (min-height: 291px) and (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  body.touch-on .hud-map { left: auto; right: calc(max(12px, env(safe-area-inset-right)) + 84px); }
+  html.android body.touch-on .hud-map { right: calc(max(12px, env(safe-area-inset-right), var(--edge-guard)) + 84px); }
+}
+@media (min-height: 291px) and (max-height: 340px) and (min-aspect-ratio: 1/1) {
+  body.lefty.touch-on .hud-map { right: auto; left: calc(max(12px, env(safe-area-inset-left)) + 84px); }
+  html.android body.lefty.touch-on .hud-map { right: auto; left: calc(max(12px, env(safe-area-inset-left), var(--edge-guard)) + 84px); }
+}
+/* The first-run tip (assets/teach.js) sits at 58 % of the width on a touch screen held sideways, beside the buttons and off the
+   Steer pill. Mirrored puts the steering pad on the right, so the tip moves to the matching place on the left (43 %, not 42 %:
+   at 740 px Android's inset buttons end at 172 px, and the tip's left edge, 23 % in at 42 %, would touch Hop and Push). */
+@media (pointer: coarse) and (min-aspect-ratio: 4/5) {
+  body.lefty .hud-tip { left: 43%; }
+}

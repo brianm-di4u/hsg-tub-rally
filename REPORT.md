@@ -198,9 +198,9 @@ Chrome has no side-edge Back, so only Android was affected.
   edge beside the buttons. Mirrored, the lap box, water gauge and pips covered all four buttons at both sizes; below 340 px
   the HUD now changes sides with the buttons (lap, gauge and pips on the right; place, minimap and Pause on the left), as the
   standard layout in mirror. Taller screens are unchanged.
-- Not changed: at 915×412 (and 844×300) Pause sits over the top of the minimap (cosmetic: the minimap is not a tap target). During the
+- Not changed here: at 915×412 (and 844×300) Pause sat over the top of the minimap; fixed in the next section. During the
   first-run tips the tip box (bottom centre, tappable) reaches into the steering pad's half; it shows only until the tips
-  are done or skipped.
+  are done or skipped (Mirrored moved off the Steer pill in the next section).
 - Canvas context loss: the race draws with WebGL, and its existing `webglcontextlost`/`webglcontextrestored` handling
   (three.js rebuilds its resources; the renderer refits its targets; a notice shows while lost) is unchanged. The 2D HUD
   canvases are small (the largest, the 150 px minimap, keeps one 150×150 offscreen copy of the course line, rebuilt per
@@ -214,6 +214,68 @@ at 863×256, 844×300 and 915×412, standard and Mirrored, on and off Android, n
 touch button; the same sizes off Android keep the old places with nothing cut off; a caught Back pauses the race with the note, Back from
 Settings returns to the pause menu, the next Back leaves to the previous page; no guard on the title, disarmed by Quit and at
 the finish.
+
+## Fix: short-landscape layout, Pause over the minimap (2026-12-11)
+
+**Problem.** On a phone on its side with the touch controls on (291 to 500 px of height: 915×412, 932×430, 896×414,
+844×390, 740×360, 844×340, 844×300), Pause sits under the place tile at the right edge and the minimap was under it there
+too, so Pause covered the top 34 px of the minimap (Pause 98–142, minimap from 108), in the standard and Mirrored layouts, on
+and off Android. Cosmetic (the minimap is not a tap target), but it looked broken. 863×256 was already fixed (below 290 px the
+minimap sits on the bottom edge beside the buttons).
+
+**Change** (`src/styles/main.css`, last two blocks). With `body.touch-on`, from 291 to 500 px of height, the minimap moves
+beside Pause, towards the middle: its right edge sits Pause's 76 px plus an 8 px gutter in from Pause's edge
+(`max(12px, safe area) + 84px`; on Android `max(12px, safe area, 32px) + 84px`). Same size and height as before (74 px,
+60 px below 340 px; top 108 px, under the place tile). Mirrored below 340 px, where Pause is on the left, it moves the same way
+from the left edge. Nothing else moves.
+
+| size (CSS px) | minimap before (x, y, size) | after | Pause (unchanged) |
+|---|---|---|---|
+| 915×412 | 831, 108, 74 | 745, 108, 74 | 827–903 × 98–142 |
+| 915×412 Android | 831, 108, 74 | 725, 108, 74 | 807–883 × 98–142 |
+| 844×300 | 774, 108, 60 | 688, 108, 60 | 756–832 × 98–142 |
+| 844×300 Android | 774, 108, 60 | 668, 108, 60 | 736–812 × 98–142 |
+| 844×300 Mirrored | 10, 108, 60 | 96, 108, 60 | 12–88 × 98–142 |
+| 844×300 Mirrored Android | 10, 108, 60 | 116, 108, 60 | 32–108 × 98–142 |
+| 740×360 | 656, 108, 74 | 570, 108, 74 | 652–728 × 98–142 |
+
+915×412 Mirrored keeps Pause and the minimap on the right (the HUD swaps sides only below 340 px), so it moves as the
+standard layout. In a running race the minimap is clear of the place tile (10–98), the item tile, the landmark name and the
+countdown, and of the touch buttons (top 290 at 915×412, 198 at 844×300).
+
+**Unchanged elsewhere.** The boxes of Pause, the touch buttons, the steering pad, the minimap, the lap, place, item and gauge
+tiles, the centre column and the WebGL canvas were measured before (origin/main) and after at 412×915, 390×844, 1024×768,
+863×256 (standard and Mirrored, on and off Android, mobile viewport), 1280×800, 1440×900, 915×412 and 863×256 (desktop
+viewport, no touch controls), and with the first-run tip showing: identical. Only the minimap at the 291–500 px landscape
+sizes with touch on changed.
+
+**Tests.** `tests/android-edge.test.mjs` android-05 now runs the race (past the countdown, so the place tile shows) at
+863×256, 844×300, 844×340, 740×360, 844×390, 896×414, 915×412 and 932×430, standard and Mirrored, on and off Android, and
+also checks that Pause covers no HUD block and that no two HUD blocks overlap.
+
+**First-run tip box, Mirrored.** In landscape on a touch screen the tip (`assets/teach.js`) is centred at 58 % of the width,
+at most min(400 px, 38 % of the width) wide: beside the buttons and off the Steer pill, though its left part reaches about
+8–12 % of the width into the steering pad (357–704 px against a pad ending at 457 px at 915×412). Mirrored it stayed at 58 %,
+over the Steer pill on the right. Now `body.lefty .hud-tip { left: 43%; }` (same `(pointer: coarse) and
+(min-aspect-ratio: 4/5)` condition as the 58 % rule, so portrait and desktop are unchanged) puts it at the matching place on
+the left. 43 %, not 42 %: at 740×360 on Android the Mirrored buttons end at 172 px and a tip 23 % in (170 px) would touch Hop
+and Push; 43 % clears them from 717 px wide.
+
+| Mirrored, tip x (y unchanged) | before | after | Steer pill (Android) |
+|---|---|---|---|
+| 915×412 | 357–704 | 220–567 | 616–756 (600–740) |
+| 844×300 | 329–650 | 203–523 | 563–703 (547–687) |
+| 863×256 | 337–664 | 207–535 | 577–717 (561–701) |
+
+Every other measured box (standard layout, portrait, desktop, and all boxes but the tip) is identical to the first commit.
+android-05 now also starts a first race with the tips at 863×256, 844×300 and 915×412, standard and Mirrored, on and off
+Android, and checks the tip is inside the screen and clear of the Steer pill and the four buttons.
+
+Still open, as before (standard and, now matching it, Mirrored): the tip's inner edge reaches 8–12 % of the width into the
+steering pad; at 863×256 it overlaps the minimap's inner edge (17 px standard, 9 px Mirrored; the minimap is not a tap
+target); and at 740×360 on Android the standard tip's right edge is 1.8 px over Item (from before this change; a tip at most
+36 % wide, or a little further from the buttons, would clear it). A tip that keeps fully out of the steering pad needs its
+Skip button under the text or more lines, as the gap beside the buttons is 200–310 px wide.
 
 ## Known gaps
 - Nobody has played it with real hands or listened to the audio yet; feel and mix are tuned from tests and sims.
