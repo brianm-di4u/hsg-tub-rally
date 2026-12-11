@@ -200,7 +200,7 @@ Chrome has no side-edge Back, so only Android was affected.
   standard layout in mirror. Taller screens are unchanged.
 - Not changed here: at 915×412 (and 844×300) Pause sat over the top of the minimap; fixed in the next section. During the
   first-run tips the tip box (bottom centre, tappable) reaches into the steering pad's half; it shows only until the tips
-  are done or skipped (still open, see the next section).
+  are done or skipped (Mirrored moved off the Steer pill in the next section).
 - Canvas context loss: the race draws with WebGL, and its existing `webglcontextlost`/`webglcontextrestored` handling
   (three.js rebuilds its resources; the renderer refits its targets; a notice shows while lost) is unchanged. The 2D HUD
   canvases are small (the largest, the 150 px minimap, keeps one 150×150 offscreen copy of the course line, rebuilt per
@@ -253,14 +253,29 @@ sizes with touch on changed.
 863×256, 844×300, 844×340, 740×360, 844×390, 896×414, 915×412 and 932×430, standard and Mirrored, on and off Android, and
 also checks that Pause covers no HUD block and that no two HUD blocks overlap.
 
-**Still open: the first-run tip box.** In landscape on a touch screen the tip is centred at 58 % of the width, at most
-min(400 px, 38 % of the width) wide, so its left part reaches about 8–12 % of the width into the steering pad (for example
-357–704 px against a pad ending at 457 px at 915×412; 329–650 against 422 at 844×300). Mirrored it is not mirrored, so it
-covers 50–77 % of the width, the inner half of the pad and the Steer pill. It shows only until the tips are done or skipped.
-No small change fixes it: the gap between the steering half and the buttons is 200–310 px wide at these sizes, so the tip
-would have to stack its Skip button under the text or wrap to four lines, and at 863×256 the minimap sits in that gap. A
-one-line rule (`body.lefty .hud-tip { left: 42%; }` in the coarse landscape block) would bring Mirrored to the standard
-layout's overlap and off the Steer pill; not made here.
+**First-run tip box, Mirrored.** In landscape on a touch screen the tip (`assets/teach.js`) is centred at 58 % of the width,
+at most min(400 px, 38 % of the width) wide: beside the buttons and off the Steer pill, though its left part reaches about
+8–12 % of the width into the steering pad (357–704 px against a pad ending at 457 px at 915×412). Mirrored it stayed at 58 %,
+over the Steer pill on the right. Now `body.lefty .hud-tip { left: 43%; }` (same `(pointer: coarse) and
+(min-aspect-ratio: 4/5)` condition as the 58 % rule, so portrait and desktop are unchanged) puts it at the matching place on
+the left. 43 %, not 42 %: at 740×360 on Android the Mirrored buttons end at 172 px and a tip 23 % in (170 px) would touch Hop
+and Push; 43 % clears them from 717 px wide.
+
+| Mirrored, tip x (y unchanged) | before | after | Steer pill (Android) |
+|---|---|---|---|
+| 915×412 | 357–704 | 220–567 | 616–756 (600–740) |
+| 844×300 | 329–650 | 203–523 | 563–703 (547–687) |
+| 863×256 | 337–664 | 207–535 | 577–717 (561–701) |
+
+Every other measured box (standard layout, portrait, desktop, and all boxes but the tip) is identical to the first commit.
+android-05 now also starts a first race with the tips at 863×256, 844×300 and 915×412, standard and Mirrored, on and off
+Android, and checks the tip is inside the screen and clear of the Steer pill and the four buttons.
+
+Still open, as before (standard and, now matching it, Mirrored): the tip's inner edge reaches 8–12 % of the width into the
+steering pad; at 863×256 it overlaps the minimap's inner edge (17 px standard, 9 px Mirrored; the minimap is not a tap
+target); and at 740×360 on Android the standard tip's right edge is 1.8 px over Item (from before this change; a tip at most
+36 % wide, or a little further from the buttons, would clear it). A tip that keeps fully out of the steering pad needs its
+Skip button under the text or more lines, as the gap beside the buttons is 200–310 px wide.
 
 ## Known gaps
 - Nobody has played it with real hands or listened to the audio yet; feel and mix are tuned from tests and sims.

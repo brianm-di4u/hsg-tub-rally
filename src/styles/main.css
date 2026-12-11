@@ -675,3 +675,9 @@ body.clock-frozen *, body.clock-frozen *::before, body.clock-frozen *::after { t
   body.lefty.touch-on .hud-map { right: auto; left: calc(max(12px, env(safe-area-inset-left)) + 84px); }
   html.android body.lefty.touch-on .hud-map { right: auto; left: calc(max(12px, env(safe-area-inset-left), var(--edge-guard)) + 84px); }
 }
+/* The first-run tip (assets/teach.js) sits at 58 % of the width on a touch screen held sideways, beside the buttons and off the
+   Steer pill. Mirrored puts the steering pad on the right, so the tip moves to the matching place on the left (43 %, not 42 %:
+   at 740 px Android's inset buttons end at 172 px, and the tip's left edge, 23 % in at 42 %, would touch Hop and Push). */
+@media (pointer: coarse) and (min-aspect-ratio: 4/5) {
+  body.lefty .hud-tip { left: 43%; }
+}
