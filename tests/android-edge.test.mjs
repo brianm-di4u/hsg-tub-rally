@@ -137,7 +137,7 @@ export const tests = [
         await bg(t, { android });
         // the site's player frame, short phones, and the usual phones on their side (2026-12-11: Pause covered the minimap's top
         // at 291-500 px of height)
-        for (const [w, h] of [[863, 256], [844, 300], [844, 340], [740, 360], [844, 390], [896, 414], [915, 412], [932, 430]]) {
+        for (const [w, h] of [[587, 275], [660, 360], [783, 304], [863, 256], [844, 300], [844, 340], [740, 360], [844, 390], [896, 414], [915, 412], [932, 430]]) {
           await sizeTo(t, w, h);
           for (const lefty of [false, true]) {
             await setLefty(t, lefty);
@@ -173,7 +173,7 @@ export const tests = [
       await t.game('act', 'menu', 'set', { k: 'seenIntro', v: 'false' });
       for (const android of [false, true]) {
         await bg(t, { android });
-        for (const [w, h] of [[863, 256], [844, 300], [915, 412]]) {
+        for (const [w, h] of [[587, 275], [660, 360], [783, 304], [863, 256], [844, 300], [915, 412]]) {
           await sizeTo(t, w, h);
           for (const lefty of [false, true]) {
             await setLefty(t, lefty);
