@@ -59,6 +59,8 @@ export function installHooks(App, api) {
     },
     isIdle() { return App.ready && App.loading === 0 && (!App.screens || App.screens.trans <= 0 || true); },
     step(n = 1) { for (let i = 0; i < n; i++) api.stepOnce(); return summary(); },
+    // Android Back guard (ui/backguard.js): backGuard({ android: true|false, arm: true }) -> { android, armed, onEntry, live, arms, caught }
+    backGuard: (o) => api.backGuard(o),
     pause() { App.testPaused = true; return true; },
     resume() { App.testPaused = false; App.paused = false; return true; },
     async scene(name) {

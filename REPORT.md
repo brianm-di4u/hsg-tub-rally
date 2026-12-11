@@ -166,6 +166,55 @@ best of at least +1.0.
 - **Determinism.** Review captures now freeze CSS transitions along with the render clock, so call-outs no longer
   break capture determinism.
 
+## Fix: Android Back gesture could leave the game (2026-12-10)
+
+**Cause.** Android's gesture navigation reads a touch that starts in the outer ~24 dp of either side edge and moves inward
+as Back (a CSS px is a dp in Android Chrome). Hop and Push sat 10 px from the right edge at every phone size, Pause 12 px,
+and the steering pad started at the left edge (the right edge when Mirrored), so a thumb that drifted while pressing Hop, or
+a steering drag that began at the edge, left the page; when the game was the tab's first page, Back closed the tab. iPhone
+Chrome has no side-edge Back, so only Android was affected.
+
+**What changed.**
+- `html.android` (set at boot from the user agent, `ui/backguard.js` `IS_ANDROID`) with `--edge-guard: 32px`. On Android
+  only: the touch buttons sit `max(10px, safe area, 32px)` from their edge (Hop and Push 10 → 32 px; Item and Brake keep
+  their place inside them, 54 px further in), Pause 12 → 32 px, and the steering pad starts 32 px in (0 → 32 px; it keeps
+  the rest of its half). Mirrored moves the same way on the other side. The menus' side padding is at least 32 px, which
+  moves the title's two button columns in from 16 to 32 px on an upright phone (28 → 32 px on its side). iOS and desktop
+  pixels are unchanged.
+- Back guard (`ui/backguard.js`, Android only). From the countdown until the player's tub is over the line, the first press
+  (pointerup, click or keydown) pushes one `{hsgGuard: 1}` history entry. A Back that uses it up lets go of every touch
+  control, then: from Settings, How to play or Controls opened in the pause menu it goes back to the pause menu; otherwise it
+  pauses the race (or keeps it paused: the pause menu's own Back is Resume, which would restart a race the player may be
+  trying to leave) and the pause menu says "Go back again to leave the race." The entry is not pushed again until the next
+  press, so a second Back leaves. Quit to title and the finish line step off the entry (`history.back()`, not counted as a
+  catch), so the title, the finish ceremony and the results are never guarded. No screen in this game closes on a press, so
+  the "dialog closed by the swipe's first touch" case of other games does not arise here.
+- Only a real press arms the guard (`isTrusted`), so the guard's own click on a screen's Back does not re-arm it.
+- Test hook `__game.backGuard({android, arm})` (MECHANICS).
+- Short landscape, all platforms (found on the way): at 863×256 (the site's landscape player) Pause overlapped the top of Hop,
+  so a thumb reaching for Hop could press Pause, and the minimap (74 px, from 108 px down) covered Hop too; at 844×300 the
+  minimap covered the top of Hop. Below 340 px of height the button rows are 44 px tall (was 52; still a full touch target,
+  6 px gap, 8 px from the bottom) and the minimap is 60 px; below 290 px the minimap moves from under Pause to the bottom
+  edge beside the buttons. Mirrored, the lap box, water gauge and pips covered all four buttons at both sizes; below 340 px
+  the HUD now changes sides with the buttons (lap, gauge and pips on the right; place, minimap and Pause on the left), as the
+  standard layout in mirror. Taller screens are unchanged.
+- Not changed: at 915×412 (and 844×300) Pause sits over the top of the minimap (cosmetic: the minimap is not a tap target). During the
+  first-run tips the tip box (bottom centre, tappable) reaches into the steering pad's half; it shows only until the tips
+  are done or skipped.
+- Canvas context loss: the race draws with WebGL, and its existing `webglcontextlost`/`webglcontextrestored` handling
+  (three.js rebuilds its resources; the renderer refits its targets; a notice shows while lost) is unchanged. The 2D HUD
+  canvases are small (the largest, the 150 px minimap, keeps one 150×150 offscreen copy of the course line, rebuilt per
+  course); Chrome normally keeps 2D canvases that small off the GPU, so they are not expected to be lost with it, and
+  nothing was added for them.
+
+**Tests.** `tests/android-edge.test.mjs` (mobile viewport, coarse pointer): edge distances on the title, Settings, team, class and course
+screens, the pause menu and in a race at
+412×915, 915×412 and 863×256, standard and Mirrored, with Pause checked against the touch buttons and the HUD beside it;
+at 863×256, 844×300 and 915×412, standard and Mirrored, on and off Android, no two tap targets overlap and no HUD block covers a
+touch button; the same sizes off Android keep the old places with nothing cut off; a caught Back pauses the race with the note, Back from
+Settings returns to the pause menu, the next Back leaves to the previous page; no guard on the title, disarmed by Quit and at
+the finish.
+
 ## Known gaps
 - Nobody has played it with real hands or listened to the audio yet; feel and mix are tuned from tests and sims.
 - The visual gaps left after the brick campaign are listed in its section above.

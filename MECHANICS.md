@@ -57,6 +57,8 @@ the last 30% of the race and off in Time Trial.
 ## Input
 `ui/input.js`: keyboard (remappable), Gamepad API polling each frame, touch (left-half drag steer; hold
 buttons). One intent per tick: steer, push, brake, hop (held), back (held), item (edge).
+On Android (`html.android`) the touch buttons, Pause and the steering pad keep 32 px clear of both side edges, the strips where
+a swipe inward is the system Back gesture; `releaseTouch()` lets go of every touch control when the Back guard catches a Back.
 
 ## Rendering (`gfx/`)
 - `renderer.js`: canvas backing store at 240/480/native lines; CSS bilinear upscale; gamma-space colours; no tone mapping.
@@ -78,3 +80,6 @@ No `Math.random` in the sim.
 `pause()`, `resume()`, `scene(name)` (title, race, help, settings, pause), `newGame({track, team, classId,
 laps, seed, mode, paused, count, noItems})`, `act(name, …)`: `input` (held player input), `hit`, `water`,
 `teleport`, `skipCountdown`, `camSnap`, `camAt`, `landmark`, `hash`.
+`backGuard({android, arm})` → `{android, armed, onEntry, live, arms, caught}`: the Android Back guard (`ui/backguard.js`);
+`android: true|false` turns the Android behaviour (guard and the `html.android` edge insets) on or off for tests, `arm: true`
+arms it at once if a race is live.
