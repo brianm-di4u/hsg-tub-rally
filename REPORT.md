@@ -292,3 +292,7 @@ Skip button under the text or more lines, as the gap beside the buttons is 200â€
 ## Harness requests
 - `t.shot` could accept a hide-HUD option for review frames.
 - A per-test GPU flag (some 3D tests only make sense on the real GPU).
+
+## Mobile landscape player, 2026-12-11
+
+The first-run cue fits between the steering pill and action buttons at narrow widths, including Android gesture padding and mirrored controls. On frames at most 290 px tall and 820 px wide the minimap moves next to Pause. The Android edge tests include post-rail frame sizes.
