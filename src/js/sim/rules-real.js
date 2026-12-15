@@ -109,7 +109,11 @@ function stepTask(race, k, inp, drv, dt) {
   } else {
     inp = inp || {};
     if (def.kind === 'auto') { if (T.t >= def.secs) T.ok = true; }
-    else if (def.kind === 'mash') { const p = inp.push > 0.5; if (p && !T.last) T.n++; T.last = p; if (T.n >= def.need) T.ok = true; }
+    else if (def.kind === 'mash') {
+      const p = inp.push > 0.5;
+      if (inp.pushP ?? (p && !T.last)) T.n++;
+      T.last = p; if (T.n >= def.need) T.ok = true;
+    }
     else if (def.kind === 'alt') { const s = inp.steer < -0.5 ? -1 : inp.steer > 0.5 ? 1 : 0; if (s && s !== T.last) { T.n++; T.last = s; } if (T.n >= def.need) T.ok = true; }
     else if (def.kind === 'hold') { T.hold = inp.hop ? T.hold + dt : 0; if (T.hold >= def.secs) T.ok = true; }
     else if (def.kind === 'timing') {

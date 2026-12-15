@@ -272,9 +272,8 @@ body:not(.touch-on) .set-row.touch-only { display: none; }
   .t-btns { grid-template-columns: 70px 70px; gap: 8px; bottom: 12px; }
   .tb { width: 70px; height: 56px; font-size: 14px; }
   .t-steer { top: 55%; }
-  .t-steer em, .t-steer-knob { bottom: 70px; }
+  .t-steer-knob { bottom: 70px; }
   .t-steer em { bottom: 50px; }
-  .hud-bl { bottom: auto; }
 }
 
 .hud-timec { height: 21px; width: auto; image-rendering: pixelated; }
@@ -299,20 +298,11 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
   .panel { max-height: calc(100dvh - 16px); padding: 10px 14px; gap: 8px; border-width: 3px; border-radius: 14px; }
   .panel > canvas:first-child { max-height: 34px; width: auto; }
   .sub { font-size: 13px; margin: -4px 0 0; }
-  .panel.teams { max-width: min(760px, 70vw); }
-  .team-grid { grid-template-columns: repeat(6, 1fr); gap: 5px; }
-  .tcard { min-height: 40px; padding: 4px 6px; font-size: 11px; }
-  .tcard b { font-size: 11px; }
-  .tcard small { font-size: 10px; }
   .team-info h3 { font-size: 16px; margin: 0; }
-  .team-info p { font-size: 12px; line-height: 1.25; }
-  .stats { gap: 3px 12px; margin-top: 4px; }
   .rtable { font-size: 12px; }
   .rtable th, .rtable td { padding: 2px 6px; }
   .card-row { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
   .ccard { min-height: 0; padding: 8px 10px; }
-  .menu.row .mbtn { min-height: 40px; }
-  .hud-center { top: 18%; }
 }
 @media (any-pointer: coarse) and (max-height: 500px) and (min-aspect-ratio: 1/1) {
   .t-btns { right: max(10px, env(safe-area-inset-right)); bottom: 10px; grid-template-columns: 66px 66px; gap: 8px; }
@@ -320,8 +310,6 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
   .t-steer { top: 40%; }
   .t-steer-knob { bottom: 18px; }
   .t-steer em { bottom: 46px; }
-  .hud-bl { bottom: auto; top: 58px; transform: scale(calc(0.85 * var(--hud-user, 1))); transform-origin: top left; }
-  .hud-map { right: auto; left: 50%; bottom: 8px; width: 84px; height: 84px; transform: translateX(-50%); }
 }
 
 /* steer pill: filled and outlined so it reads at 3:1 or better on any road */
@@ -345,15 +333,9 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
   .scr-teams .team-info p { font-size: 12px; }
 }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .panel.teams { max-width: min(560px, 56vw); }
-  .team-grid { grid-template-columns: repeat(4, 1fr); }
   /* HUD: water gauge below the lap/time block, minimap top right under the place badge */
   .hud-bl { bottom: auto; top: 86px; transform: scale(calc(0.75 * var(--hud-user, 1))); transform-origin: top left; }
   .hud-map { top: 82px; bottom: auto; left: auto; right: max(10px, env(safe-area-inset-right)); width: 74px; height: 74px; transform: none; }
-}
-@media (any-pointer: coarse) and (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .hud-bl { bottom: auto; top: 86px; transform: scale(calc(0.75 * var(--hud-user, 1))); transform-origin: top left; }
-  .hud-map { right: max(10px, env(safe-area-inset-right)); left: auto; top: 82px; bottom: auto; width: 74px; height: 74px; transform: none; }
 }
 
 /* the logo drop shadow applies to the logo art only (it doubled the tagline) */
@@ -405,10 +387,7 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
 /* team select: the confirm and back bricks stay pinned to the bottom of the panel while the team list scrolls
    (on phones the panel is shorter than its contents) */
 .panel.teams > .menu.row, .panel.courses > .menu.row { position: sticky; bottom: 0; z-index: 2; margin-top: 4px; padding: 16px 0 8px; background: linear-gradient(180deg, rgba(24,63,99,0) 0, var(--lake-deep) 12px); }
-@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .panel.teams > .menu.row { display: flex; padding: 12px 0 2px; }
-  .panel.teams > .menu.row .mbtn { font-size: 14px; min-height: 36px; padding: 4px 12px; }
-}
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { .panel.teams > .menu.row { display:flex } }
 @media (max-aspect-ratio: 4/5) { .panel.teams > .menu.row { flex-wrap: nowrap; gap: 10px; } .panel.teams > .menu.row .mbtn { font-size: 15px; padding: 8px 12px; } }
 /* phone team select: everything fits above the pinned buttons without scrolling */
 @media (max-aspect-ratio: 4/5) {
@@ -420,27 +399,18 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
 }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
   .scr-teams .panel.teams > canvas:first-child { max-height: 24px; }
-  .scr-teams .team-info p:first-of-type { display: none; }
   .scr-teams .team-info p { font-size: 11px; line-height: 1.25; }
-  .scr-teams .stats { margin-top: 2px; }
-  .scr-teams .team-grid .tcard { min-height: 34px; }
+  .scr-teams .stats { margin-top:2px }
 }
-/* phone landscape team select: two columns, the team grid on the left and the details, stats and buttons on the
-   right, so everything fits the short screen without scrolling */
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .scr-teams .panel.teams { display: grid; grid-template-columns: 1.35fr 1fr; grid-template-rows: auto 1fr auto; column-gap: 12px; row-gap: 6px; max-width: min(640px, 64vw); overflow: hidden; }
+  .scr-teams .panel.teams { display: grid; grid-template-rows: auto 1fr auto; column-gap: 12px; row-gap: 6px; max-width:min(600px,62vw); max-height:none; overflow:visible; }
   .scr-teams .panel.teams > canvas:first-child { grid-column: 1 / -1; justify-self: center; }
-  .scr-teams .panel.teams > .team-grid { grid-column: 1; grid-row: 2 / 4; grid-template-columns: repeat(3, 1fr); align-self: start; }
+  .scr-teams .panel.teams > .team-grid { grid-column: 1; grid-row: 2 / 4; grid-template-columns: repeat(3,minmax(0,1fr)); gap:4px; overflow-wrap:anywhere; align-self: start; }
   .scr-teams .panel.teams > .team-info { grid-column: 2; grid-row: 2; }
   .scr-teams .panel.teams > .menu.row { grid-column: 2; grid-row: 3; position: static; padding: 4px 0 0; background: none; margin: 0; justify-content: flex-start; }
-  .scr-teams .team-info p:first-of-type { display: block; }
   .scr-teams .stats { grid-template-columns: 1fr; gap: 2px; }
   .scr-teams .stat { font-size: 11px; }
   .scr-teams .stat span { width: 62px; }
-}
-@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .scr-teams .panel.teams > .menu.row { flex-wrap: nowrap; gap: 8px; }
-  .scr-teams .panel.teams > .menu.row .mbtn { font-size: 12.5px; white-space: nowrap; padding: 4px 10px; min-height: 34px; }
 }
 
 /* ---------- loop 5: race readouts on bevelled tiles (the same plastic tile as the water gauge) ---------- */
@@ -455,13 +425,8 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
 .hud-bl .hud-pips { padding: 3px 4px 2px; margin-top: 6px; }
 .pip { text-shadow: none; }
 .hud-tr.empty { visibility: hidden; }
-/* phone landscape team select: a 4 × 3 grid of short cards, so all twelve fit beside the details */
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .scr-teams .panel.teams { max-width: min(700px, 74vw); grid-template-columns: 1.5fr 1fr; }
-  .scr-teams .panel.teams > .team-grid { grid-template-columns: repeat(4, 1fr); gap: 4px; }
-  .scr-teams .team-grid .tcard { min-height: 0; padding: 3px 4px; font-size: 10px; line-height: 1.1; gap: 0; }
-  .scr-teams .team-grid .tcard b { font-size: 10px; }
-  .scr-teams .team-grid .tcard small { font-size: 9px; }
+  .scr-teams .team-grid .tcard { min-height:44px; padding:3px 4px; line-height:1.1; gap:0 }
   .scr-teams .team-grid .tcard .tsw { width: 18px; height: 8px; border-width: 2px; margin-bottom: 1px; }
 }
 
@@ -470,12 +435,11 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
 @media (max-aspect-ratio: 4/5) { .scr-teams .panel.teams { padding-top: 36px; } }
 /* loop 6: portrait water gauge clears the (now tiled) lap readout; landscape team panel leaves room for the tub */
 @media (max-aspect-ratio: 4/5) { .hud-bl { top: 90px; } }
-@media (max-height: 500px) and (min-aspect-ratio: 1/1) { .scr-teams .panel.teams { max-width: min(600px, 62vw); } }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
   .scr-teams .panel.teams { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   .scr-teams .team-info, .scr-teams .team-info p { min-width: 0; overflow-wrap: anywhere; }
   .scr-teams .panel.teams > .menu.row { flex-wrap: wrap; gap: 12px 6px; }
-  .scr-teams .panel.teams > .menu.row .mbtn { font-size: 11.5px; padding: 4px 8px; white-space: normal; }
+  .scr-teams .panel.teams > .menu.row .mbtn { font-size: 11.5px; padding: 4px 8px; min-height:44px; }
 }
 
 /* loop 6: the minimap and the water gauge on the same opaque slate tiles as the lap and place readouts */
@@ -517,7 +481,6 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
 /* loop 9: phone landscape team select: three columns of name-only cards (the division shows in the details beside
    them), names kept whole across their hyphens */
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .scr-teams .panel.teams > .team-grid { grid-template-columns: repeat(3, 1fr); }
   .scr-teams .team-grid .tcard b { font-size: 11px; }
   .scr-teams .team-grid .tcard small { font-size: 0; }
   .scr-teams .team-grid .tcard small .lk { font-size: 9px; }
@@ -552,7 +515,7 @@ body.reduced-motion .mbtn:is(:focus,:active), body.reduced-motion .tb.on { trans
 @media (max-height: 640px) {
   .title-wrap { gap: 10px; }
   .scr-title .menu { gap: 12px 10px; }
-  .scr-title .mbtn { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
+  .scr-title .mbtn { min-height: 44px; padding-top: 6px; padding-bottom: 6px; }
   .scr-title .menu > .mbtn:first-child { min-height: 46px; }
 }
 
@@ -599,7 +562,7 @@ body.reduced-motion .mbtn:is(:focus,:active), body.reduced-motion .tb.on { trans
 
 /* ---------- wave 3, batch C ---------- */
 /* P-N06: Quick Race setup chips under the course list */
-.race-opts { justify-content: center; gap: 6px 16px; }
+.race-opts { display:flex; flex-wrap:wrap; justify-content: center; gap: 8px 16px; }
 .opt-grp { display: flex; align-items: center; gap: 6px; }
 .opt-grp > b { color: var(--gold); font-weight: 800; margin-right: 2px; }
 .race-opts .chip { min-width: 44px; padding: 8px 10px; }
@@ -644,58 +607,236 @@ body.reduced-motion .mbtn:is(:focus,:active), body.reduced-motion .tb.on { trans
 .award-list .aw-win { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
 .award-list .aw-win small { color: var(--mist); font-weight: 600; font-size: 12px; line-height: 1.3; text-wrap: balance; }
 
-/* Short landscape screens (a phone on its side in the site's player leaves ~256 px, some phones ~300 px). Pause and the minimap
-   hung over the top of Hop, so a thumb reaching for Hop could press Pause, and Mirrored put the buttons under the lap box, the
-   water gauge and the pips. Below 340 px the button rows are 44 px tall (still a full touch target) and the minimap 60 px. */
-@media (max-height: 340px) and (min-aspect-ratio: 1/1) {
-  .t-btns { bottom: 8px; gap: 6px; grid-template-columns: 66px 66px; }
-  .tb { width: 66px; height: 44px; font-size: 13px; }
-  .hud-map { width: 60px; height: 60px; }
-  /* Mirrored: the HUD changes sides with the buttons (lap, gauge and pips on the right; place, minimap and Pause on the left) */
-  body.lefty .hud-tl { left: auto; right: max(12px, env(safe-area-inset-right)); transform-origin: top right; }
-  body.lefty .hud-bl { left: auto; right: max(10px, env(safe-area-inset-right)); transform-origin: top right; }
-  body.lefty .hud-tr { right: auto; left: max(12px, env(safe-area-inset-left)); transform-origin: top left; }
-  body.lefty .hud-map { right: auto; left: max(10px, env(safe-area-inset-left)); }
-  body.lefty.racing.touch-on .t-pause { right: auto; left: max(12px, env(safe-area-inset-left)); }
-  html.android body.lefty.racing.touch-on .t-pause { right: auto; left: max(12px, env(safe-area-inset-left), var(--edge-guard)); }
+/* Keep secondary lessons and race labels out of the active task. */
+.hud-tip { position:absolute; left:50%; transform:translateX(-50%); top:var(--cue); z-index:3; display:flex; align-items:center; gap:10px; width:max-content; max-width:min(620px,92vw); padding:5px 8px; border-radius:12px; border:3px solid var(--ink); background:#101E30; color:white; font:600 17px/1.2 Jost,sans-serif; pointer-events:auto }
+.hud-tip[hidden],.hud-call:not(.show),.hud:has(.hud-task.show) .hud-center:not(:has(.resuming)),
+.hud:has(.retrieving,.resuming,.hud-task.show,.hud-skip:not([hidden])) .hud-tip,
+.hud:has(.resuming) .hud-task,.hud-center:has(.hud-skip:not([hidden]))>:not(.hud-skip),
+.hud:has(.hud-tip:not([hidden])) .hud-center:not(:has(.resuming,.retrieving,.hud-skip:not([hidden])))>:not(.hud-count),
+.hud-center:has(.hud-call.show) p,.hud-center:has(.hud-start.show) .hud-fact,
+.hud-center:has(.hud-fact.show,.hud-start.show) .hud-lm { display:none }
+.hud-tip button { flex:none; min-width:44px; min-height:44px; padding:6px 10px; border-radius:10px; border:2px solid var(--ink); background:#1E4E79; color:white; font:600 14px Jost,sans-serif }
+.hud-tip span { min-height:44px; display:grid; align-items:center }
+.controls .set-row .chip { min-width:9em }
+.controls .sub { margin:0 }
+.hud { --cue:calc(var(--top) + 119px * var(--hud-k)); }
+.hud-center,.hud-task { top:var(--cue) }
+.hud-tip button,.hud-tip span { flex-shrink:1 }
+.hud-tip button { flex:none }
+.hud-volume b { display:none }
+.hud-task .t-time { font:600 16px/1 Jost,sans-serif; font-variant-numeric:tabular-nums }
+.hud-task .t-name { font-family:Jost,sans-serif }
+.hud-effects { top:var(--cue); right:var(--edge) }
+.hud-center { pointer-events:none }
+.hud-call,.hud-fact,.hud-lm { background-color:#102339 }
+.hud:has(.hud-tip:not([hidden])) .hud-count { top:74px; position:absolute }
+body.racing.touch-on .t-steer { box-sizing:border-box }
+body .hud-task:not(.show) { visibility:hidden }
+.screens :is(.menu,.sheet) { scroll-behavior:auto }
+@media (orientation:landscape) and (min-height:501px) {
+  body.touch-on .hud-bl { bottom:calc(var(--deck) + var(--map) + 10px); left:var(--edge) }
+  .hud-tr { top:var(--top); right:var(--edge) }
+  .hud-tl { top:var(--top); left:var(--edge) }
+  .hud-center,.hud-task { top:var(--cue) }
+  .hud-task { padding-top:14px; gap:2px }
+  .hud-effects { top:calc(var(--top) + 95px * var(--hud-k)) }
 }
-/* Below 290 px the minimap no longer fits between Pause and the buttons: it sits beside the buttons, on the bottom edge. */
-@media (max-height: 290px) and (min-aspect-ratio: 1/1) {
-  .hud-map { top: auto; bottom: 8px; right: calc(max(10px, env(safe-area-inset-right)) + 146px); }
-  html.android .hud-map { right: calc(max(10px, env(safe-area-inset-right), var(--edge-guard)) + 146px); }
-  body.lefty .hud-map { right: auto; left: calc(max(10px, env(safe-area-inset-left)) + 146px); }
-  html.android body.lefty .hud-map { right: auto; left: calc(max(10px, env(safe-area-inset-left), var(--edge-guard)) + 146px); }
-}
-/* A phone on its side with the touch controls on, 291-500 px high: Pause sits under the place tile at the right edge (left edge
-   below 340 px when Mirrored), and the minimap was under it there, so Pause covered the minimap's top. The minimap moves beside
-   Pause, towards the middle (Pause's 76 px and an 8 px gutter), still under the place tile. 290 px and lower keep the rule above. */
-@media (min-height: 291px) and (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  body.touch-on .hud-map { left: auto; right: calc(max(12px, env(safe-area-inset-right)) + 84px); }
-  html.android body.touch-on .hud-map { right: calc(max(12px, env(safe-area-inset-right), var(--edge-guard)) + 84px); }
-}
-@media (min-height: 291px) and (max-height: 340px) and (min-aspect-ratio: 1/1) {
-  body.lefty.touch-on .hud-map { right: auto; left: calc(max(12px, env(safe-area-inset-left)) + 84px); }
-  html.android body.lefty.touch-on .hud-map { right: auto; left: calc(max(12px, env(safe-area-inset-left), var(--edge-guard)) + 84px); }
-}
-/* The first-run tip (assets/teach.js) sits at 58 % of the width on a touch screen held sideways, beside the buttons and off the
-   Steer pill. Mirrored puts the steering pad on the right, so the tip moves to the matching place on the left (43 %, not 42 %:
-   at 740 px Android's inset buttons end at 172 px, and the tip's left edge, 23 % in at 42 %, would touch Hop and Push). */
-@media (pointer: coarse) and (min-aspect-ratio: 4/5) {
-  body.lefty .hud-tip { left: 43%; }
-}
+.hud-warn[data-edge="ahead"] { top:var(--cue); left:18%; margin-left:0 }
+.hud-item .tk-l { font-size:13px }
+.screens button { scroll-margin:8px }
+.screens :is(.mbtn,.chip,.ccard,.tcard) { min-height:44px; min-width:44px }
+.screens button:focus { outline:3px solid white; outline-offset:-4px; transform:none }
+.screens .chip:focus,.screens .tcard:focus,.screens .ccard:focus { outline-offset:1px }
+.screens .mbtn:focus { outline-color:var(--ink) }
+.screens .chip.sel,.screens .tcard.sel { background:#245773; color:white }
+.screens .tcard.sel small { color:#E9FBFF }
 
-/* Inside the landscape player the 38vw tip could cover Item and Brake.
-   Centre it between the steering pill (25vw + 86 on Android) and buttons (172 from edge). */
-@media (pointer: coarse) and (max-width: 820px) and (orientation: landscape) {
-  body.touch-on .hud-tip {
-    left: calc(62.5% - 43px); width: min(320px, 75vw - 272px); max-width: none;
-    gap: 5px; padding: 6px; font-size: 14px;
-  }
-  body.lefty.touch-on .hud-tip { left: calc(37.5% + 43px); }
-  body.touch-on .hud-tip button { padding-inline: 6px; }
+.sheet { display:contents }
+@media (max-width:430px) and (orientation:portrait) {
+  body { --edge:max(10px,env(safe-area-inset-left),env(safe-area-inset-right),var(--edge-guard,0px));
+    }
+  .screens { padding: max(10px,env(safe-area-inset-top)) var(--edge) calc(18px + env(safe-area-inset-bottom)); overflow-wrap:anywhere }
+  .scr-title .menu,.logo,.logo canvas,.sheet>*,.panel .menu { max-width:100% }
+  .scr-title .menu { gap:14px 8px }
+  .scr-title .mbtn { font-size:16px; letter-spacing:0 }
+  .panel,.scr-teams .panel.teams { width:100%; min-width:0; max-height:100%; overflow:hidden; gap:8px; padding:34px 8px 12px }
+  body[data-podium] .screens.scr-results .panel { overflow:hidden }
+  .panel>canvas { flex:none; max-height:34px; object-fit:contain }
+  .sheet,.scr-teams .team-grid { padding:7px; overflow:auto; touch-action:pan-y pinch-zoom; scroll-padding:8px; width:100% }
+  .sheet { display:flex; flex-direction:column; align-items:center; gap:12px }
+  .sheet>* { flex:none }
+  .scr-teams .panel.teams { margin-bottom:0; max-height:min(100%,max(500px,76dvh)); overflow:hidden }
+  .scr-teams .team-grid { grid-template-columns:repeat(auto-fit,minmax(90px,1fr)); gap:8px; min-height:116px; grid-auto-rows:max-content }
+  .scr-teams .team-grid .tcard > * { flex:none }
+  .scr-teams .team-grid .tcard b { white-space:normal; overflow-wrap:anywhere }
+  .scr-teams .tcard b,.scr-teams .team-info p { font-size:13px }
+  .scr-teams .team-info { padding:0 }
+  .help-cols,.card-row { width:100%; grid-template-columns:100% }
+  .panel>.menu.row,.panel.teams>.menu.row,.panel.courses>.menu.row { position:static; flex:none; width:100%; padding:10px 0 0; gap:16px 6px }
+  .panel .menu .mbtn { font-size:15px; padding:6px; min-width:48px; max-width:100% }
+  .set-row.two>span { width:100% }
+  .chip { min-width:44px; padding:5px 7px; max-width:100% }
+  .race-opts { max-width:100% }
+  .opt-grp { flex-wrap:wrap; justify-content:center }
+  .panel .rtable :is(td,th) { white-space:normal; padding:5px 2px; letter-spacing:0 }
+  .records .medal:before { display:none }
+  .scr-rowResult tr { display:grid; grid-template-columns:6% 32% 24% 20% 18% }
+  .scr-rowResult td:last-child { grid-column:1/-1 }
+  .scr-rowResult :is(td,th):last-child:empty { display:none }
+  .panel .rtable .clean,.dq { display:inline-block; margin:0 }
+
+  .scr-teams .team-grid .tcard { height:auto; min-height:48px; padding:4px; white-space:normal }
+  .scr-teams .team-grid .tcard b { font-size:14px; max-width:100%; overflow-wrap:anywhere }
+  .scr-teams .team-grid .tcard .tsw { height:8px; flex:none }
+  .scr-teams .team-grid .tcard small { font-size:12px }
+  .scr-teams .team-info { flex:none; max-height:47dvh; overflow:auto; touch-action:pan-y; padding-bottom:5px }
+  .scr-teams .team-info p { line-height:1.17 }
+  .scr-teams .team-info h3 { font-size:17px; margin:2px 0 }
+  .scr-teams .team-info .stat-note { font-size:12px }
+  .scr-teams .panel.teams { gap:6px }
+  .scr-teams .panel.teams>.menu.row { padding-top:16px }
+  .scr-teams .panel.teams>.menu.row { flex-wrap:nowrap }
+  .panel.teams>.menu.row .mbtn:first-child { min-width:0; flex:1; white-space:normal }
+  .panel.teams>.menu.row .mbtn:last-child { flex:none; white-space:nowrap }
+  .panel .stat span { width:60px }
 }
-@media (max-width: 820px) and (max-height: 290px) and (orientation: landscape) {
-  body.touch-on .hud-bl { transform: scale(calc(.61 * var(--hud-user, 1))); }
-  body.touch-on .hud-map { bottom: auto; top: 98px; right: calc(max(12px, env(safe-area-inset-right), var(--edge-guard, 0px)) + 84px); }
-  html body.lefty.touch-on .hud-map { right: auto; left: calc(max(12px, env(safe-area-inset-left), var(--edge-guard, 0px)) + 84px); }
+@media (orientation:landscape) and (max-height:500px) {
+  .screens .panel { max-height:100%; padding:23px 12px 8px; overflow:hidden; gap:5px }
+  .screens .panel > canvas { max-height:24px; flex:none; object-fit:contain }
+  .panel .sheet { display:flex; flex-direction:column; align-items:center; width:100%; gap:10px; padding:6px; overflow:auto; touch-action:pan-y }
+  .panel .sheet>* { flex:none; max-width:100% }
+  .screens .panel>.menu.row { position:static; flex:none; padding:3px; margin:0; gap:7px; flex-wrap:wrap }
+  .screens .panel>.menu.row .mbtn { font-size:14px; padding:4px 10px; min-height:44px }
+  .scr-teams .panel.teams { max-height:100%; grid-template-rows:auto minmax(0,1fr) auto; width:min(680px,92vw); max-width:100% }
+  .scr-teams .panel.teams>.team-grid,.scr-teams .team-info { max-height:100%; padding:6px; overflow:auto; touch-action:pan-y }
+  .scr-teams .panel.teams>.team-grid { grid-auto-rows:max-content }
+  .scr-teams .panel.teams>.team-grid .tcard > * { flex:none }
+  .scr-teams .panel.teams>.team-info { padding:0 3px 6px }
+  .scr-teams .team-info h3 { margin:0 }
+  .scr-teams .team-info p { line-height:1.15 }
+  .scr-teams .stats { grid-template-columns:1fr 1fr; gap:3px }
+  .scr-teams .panel.teams>.menu.row { padding-top:13px }
+  .scr-teams .panel.teams>.team-grid .tcard { min-height:48px; height:auto; white-space:normal }
+}
+body { --top:max(var(--safe-top,env(safe-area-inset-top)),4px);
+  --bottom:max(8px,var(--safe-bottom,env(safe-area-inset-bottom)));
+  --side:max(env(safe-area-inset-left),env(safe-area-inset-right),var(--edge-guard,0px));
+  --edge:max(10px,var(--side)); --w:min(76px,(50vw - var(--edge) - 12px)/2);
+  --h:clamp(44px,(32dvh - var(--bottom) - 59px)/2,58px); --deck:calc(var(--bottom) + var(--h)*2 + 11px);
+  --map:min(var(--w),max(46px,32dvh - var(--deck) - 2px)) }
+body.racing.touch-on[data-screen] .touch { display:none }
+body .t-btns { bottom:var(--bottom); right:var(--edge); grid-template-columns:repeat(2,var(--w)); gap:5px; pointer-events:none }
+body .tb { width:var(--w); height:var(--h); font:600 14px Jost,sans-serif; padding:0; pointer-events:auto; background-color:#224D74 }
+body .tb-push { background-color:#20623F }
+body .tb-brake { background-color:#963A27 }
+body .tb-item { background-color:#913F71 }
+.tb.on { transform:none; box-shadow:inset 0 0 0 3px var(--steam) }
+html body.racing.touch-on .t-pause { top:auto; right:var(--edge); bottom:var(--deck); min-width:44px; width:var(--w); height:var(--map); padding:0; font:600 14px Jost,sans-serif; background:#1E4E79 }
+html body.lefty.racing.touch-on .t-pause { left:calc(var(--edge) + var(--w) + 5px); right:auto }
+body.touch-on .hud-map { width:var(--map); height:var(--map); top:auto; left:auto; bottom:var(--deck); right:calc(var(--edge) + var(--w) + 5px); transform:none }
+body.lefty.touch-on .hud-map { left:var(--edge); right:auto }
+html body.racing .t-steer { left:var(--side); top:auto; bottom:var(--bottom); width:calc(50% - var(--side) - 3px); height:calc(2*var(--h) + 5px) }
+html body.racing.lefty .t-steer { left:auto; right:var(--side) }
+body .t-steer-knob { width:min(70%,124px); height:44px; left:calc(50% + var(--steer,0)*14%); transform:translateX(-50%); bottom:28px }
+body .t-steer em { bottom:8px }
+body.touch-on .hud-warn[data-edge="behind"] { bottom:var(--deck); left:25%; margin-left:-59px; width:118px }
+body.touch-on.lefty .hud-warn[data-edge="behind"] { left:75% }
+@media (orientation:portrait), (max-height:500px) {
+  .hud { --k:var(--hud-user,1); --row:clamp(32px,(28dvh - var(--top) - 60px)/2,66px);
+    --cue:calc(var(--top) + 2*var(--row) + 7px) }
+  .hud-tl,.hud-tr,.hud-item { top:var(--top); padding:1px; width:35vw; height:var(--row); transform:none;
+    display:flex; align-items:center; justify-content:center; flex-direction:column }
+  .hud-tl { left:1vw }
+  .hud-tr { left:37.5vw; right:auto; width:25vw }
+  .hud-tl canvas,.hud-tr canvas,.hud-tr.par canvas { display:block; margin:0; max-width:100%; height:auto; max-height:min(var(--k)*var(--row)*.37,(var(--row) - 8px)/2) }
+  .hud-tl .hud-time { max-width:100%; margin:0 }
+  .hud-tr:not(.par) canvas { width:100%; max-height:100%; object-fit:contain }
+  .hud-item { left:auto; right:1vw; gap:0 2px; flex-flow:row wrap }
+  .hud-item .bubble { width:clamp(20px,35vw - 80px,var(--row) - 10px); height:auto; aspect-ratio:1; grid-template:100%/100%; border-width:1px }
+  .hud-item:not(.has) .bubble::after { font-size:10px; letter-spacing:0 }
+  .hud-item.has { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:minmax(0,1fr); align-items:center; justify-items:center; padding:0 2px 15px }
+  .hud-item.has .bubble { width:min(100%,var(--row) - 22px); max-width:100%; height:auto }
+  .hud-item.has .item-name { position:absolute; inset:auto 0 2px; width:auto; height:13px; white-space:nowrap; letter-spacing:0; line-height:13px }
+  .hud-item.has .item-icon { min-height:0; max-height:100%; display:block }
+  .hud-item.has .tickets { min-height:0; grid-column:2; gap:2px; height:100%; align-items:center }
+  .hud-item.has .tickets { line-height:1; white-space:nowrap }
+  .hud-item.has .tickets .tk-l { line-height:1 }
+  .hud-item.survival.has { grid-template-columns:100% }
+  .hud-item.has .item-icon { aspect-ratio:1 }
+  .hud-item.has .tickets .tk-l { min-height:0 }
+  .hud-item.has .tickets .tk-n { line-height:1 }
+  @media (max-width:345px) {
+    .hud-item .tickets .tk-l { font-size:14px }
+    .hud-item.has .item-name { font-size:11px }
+  }
+  .hud-item.has .bubble,.hud-item .tickets { min-width:0 }
+  .item-icon { width:100%; height:100%; min-width:0 }
+  .hud-item .tickets { width:auto; flex-wrap:nowrap; font-size:14px; padding:0; gap:2px }
+  .hud-item .tickets .tk-l { flex:auto; font-size:calc(14px*var(--k)); text-transform:none; letter-spacing:0 }
+  .tk-ico { display:none }
+  .hud-item .item-name:empty { display:none }
+  .hud-item .item-name { position:static; width:100%; font:600 12px/1 Jost; margin:0 }
+  .hud-bl { display:flex; gap:4px; width:min(84vw,380px); height:calc(var(--row)/var(--k)); left:50%;
+    top:calc(var(--top) + var(--row) + 3px); bottom:auto; transform:translateX(-50%) scale(var(--k)); transform-origin:top center; justify-content:center }
+  .hud-volume { display:flex; position:relative; flex:none; width:clamp(67px,22vw,102px); min-width:0; height:100%; justify-content:center }
+  .hud-water { height:100%; width:100%; border-width:1px; }
+  .hud-volume b { position:absolute; bottom:0; left:0; right:0; display:block; text-align:center; font:600 13px/1.05 Jost,sans-serif; color:white; background:#102339; border-radius:0 0 6px 6px }
+  .hud-volume.survival { width:110px }
+  .hud-bl .hud-pips { flex:1; align-items:center; justify-content:space-evenly; padding:0 2px; gap:2px; margin:0 }
+  .pip { min-width:0; width:auto; padding:0; font-size:14px }
+  .pip i { height:clamp(6px,var(--row) - 30px,15px); margin-bottom:0 }
+  .hud-center,.hud-task,.hud-tip { top:var(--cue); bottom:auto }
+  .hud-tip { width:calc(100% - 2*var(--edge)); max-width:none; gap:4px; padding:1px; font:600 14px/1.05 Jost }
+  .hud-tip button { font:600 14px Jost; padding:2px 5px }
+  .hud-tip span { padding-inline:3px }
+  .starting .hud-tr { visibility:hidden }
+  .starting.scrub .hud-tr:not(.empty) { visibility:visible; justify-content:flex-end }
+  .starting.scrub .hud-tr:not(.empty) .hud-place { height:45%; object-fit:contain }
+  .starting.scrub .hud-tr .hud-par { display:none }
+  .hud.starting.scrub .hud-center .hud-count { margin-top:calc(-.23 * var(--row)); height:calc(.42 * var(--row)); object-fit:contain }
+  .hud .hud-center .hud-count,.hud:has(.hud-tip:not([hidden])) .hud-center .hud-count { position:absolute; top:calc(-1.5*var(--row) - 7px); transform:translateY(-50%); width:24vw; height:auto; max-height:var(--row); object-fit:contain }
+  .hud-task { display:grid; max-width:96vw; box-sizing:border-box; grid-template-columns:1fr auto; width:96%; padding:1px 4px; gap:1px; background-position:0 -12px }
+  .hud-task .t-name,.hud-call { font-size:15px; line-height:1; letter-spacing:0 }
+  .hud-task .t-how,.hud-fact,.hud-start,.hud-lm { font:600 14px/1.05 Jost; letter-spacing:0 }
+  .hud-task .t-how { grid-row:2; grid-column:1/-1 }
+  .hud-task .t-meter { grid-column:1/-1; height:10px; width:100% }
+  .hud-call,.hud-fact,.hud-start,.hud-lm { padding:3px; max-width:96vw; background-position:0 -12px }
+  .hud-call.boost::after { display:none }
+  .hud-effects { right:auto; left:var(--edge); top:auto; bottom:var(--deck); font-size:14px }
+  body.lefty .hud-effects { left:auto; right:var(--edge) }
+  body .hud-warn[data-edge] { width:94px; height:24px; flex-direction:row; margin:0; transform:none; font-size:11px; letter-spacing:0; gap:2px; justify-content:center }
+  .hud-warn b { padding:3px }
+  .hud-warn i { width:9px; height:14px; margin:0 }
+  .hud-warn[data-edge="ahead"] i,.hud-warn[data-edge="behind"] i { margin:0 }
+  body .hud-warn:is([data-edge="left"],[data-edge="right"],[data-edge="ahead"]) { top:var(--cue); left:3px }
+  body .hud-warn[data-edge="right"] { left:auto; right:3px }
+  body.touch-on .hud-warn[data-edge="behind"] { left:var(--edge); bottom:calc(var(--deck) + var(--map) - 24px); margin:0; width:94px }
+  body.touch-on.lefty .hud-warn[data-edge="behind"] { left:auto; right:var(--edge) }
+  .hud:has(.hud-warn:not([hidden],[data-edge="behind"])) :is(.hud-tip,.hud-center p,.hud-call:not(.retrieving,.resuming)) { display:none }
+  .hud:has(.hud-warn:not([hidden],[data-edge="behind"])) :is(.hud-task,.retrieving,.resuming) { position:absolute; width:calc(100% - 104px); left:auto; right:3px; transform:none }
+  .hud:has(.hud-warn[data-edge="right"]) :is(.hud-task,.retrieving,.resuming) { left:3px; right:auto }
+}
+@media (max-height:500px) and (orientation:landscape) {
+  .hud { --row:clamp(44px,14dvh,62px); --cue:calc(var(--row) + var(--top) + 5px); --unit:calc((100vw - 2*var(--side))/100) }
+  .hud-tl,.hud-tr,.hud-item { width:calc(19*var(--unit)); }
+  .hud-tl { left:var(--side) }
+  .hud-tr { left:calc(var(--side) + 20*var(--unit)); width:calc(13*var(--unit)) }
+  .hud-item { right:var(--side); width:calc(22*var(--unit)) }
+  .hud-bl { top:var(--top); left:calc(var(--side) + 55.5*var(--unit)); width:calc(36*var(--unit)) }
+  .hud .hud-center .hud-count,.hud:has(.hud-tip:not([hidden])) .hud-center .hud-count { left:calc(var(--side) + 20*var(--unit)); top:calc(-.5*var(--row) - 5px); width:calc(13*var(--unit)) }
+  .hud-center,.hud-tip,.hud-task { width:min(60vw,100vw - 2*var(--edge) - 4*var(--w) - 26px); left:50%; transform:translateX(-50%) }
+  .hud-task.show { transform:translateX(-50%) }
+  .hud .hud-center .hud-count,.hud:has(.hud-tip:not([hidden])) .hud-center .hud-count { left:50%; translate:calc(-23.5*var(--unit) - 50%) 0 }
+  .hud-tip { font-size:13px }
+  .hud-tip span { flex:1 }
+  body .hud-warn[data-edge] { top:var(--cue) }
+  body.touch-on .hud-warn[data-edge="behind"] { top:auto }
+  body .hud-center { width:100%; left:0; transform:none }
+  body .hud-center > :not(.hud-count) { max-width:calc(100vw - 2*var(--edge) - 4*var(--w) - 26px) }
+  .hud-item:not(.has) .bubble { max-width:26% }
+  .hud-item.has .bubble { max-width:calc(var(--row) - 21px) }
+  .hud-bl .pip { font-size:12px }
+  .hud-volume { width:64px }
+  .hud-bl .hud-pips { flex:1 0 auto }
+  body .t-steer-knob { bottom:26px }
 }

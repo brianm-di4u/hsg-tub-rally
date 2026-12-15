@@ -54,6 +54,44 @@ export class Screens {
     if (note.textContent !== text) note.textContent = text;
   }
   show(name, data = {}) {
+    const p = this.root.firstElementChild;
+    if (p && this.cur === name && ['settings','teams','cups','courses','controls'].includes(name)) {
+      const draft = document.createElement('template');
+      draft.innerHTML = TEMPLATES[name](this.app, data);
+      if (name === 'controls') {
+        p.querySelector('.sub').textContent = draft.content.querySelector('.sub').textContent;
+        for (const key of draft.content.querySelectorAll('[data-a]')) {
+          const live = p.querySelector('[data-a="' + key.dataset.a + '"]');
+          live.className = key.className; live.textContent = key.textContent;
+        }
+        return;
+      }
+      const buttons = draft.content.querySelectorAll('[aria-pressed]');
+      p.querySelectorAll('[aria-pressed]').forEach((b,i) => {
+        b.className = buttons[i].className;
+        b.setAttribute('aria-pressed', buttons[i].getAttribute('aria-pressed'));
+      });
+      p.querySelector('[data-menu-note]')?.remove();
+      if (name === 'settings') {
+        this.setMotion(this.app.reducedMotion);
+        p.querySelectorAll('.set-note').forEach(n => n.remove());
+        draft.content.querySelectorAll('.set-note').forEach(n => {
+          const k = n.previousElementSibling.querySelector('button').dataset.k;
+          p.querySelector('[data-k="' + k + '"]').parentNode.after(n);
+        });
+      }
+      if (name === 'teams') {
+        p.querySelector('.team-info').replaceWith(draft.content.querySelector('.team-info'));
+        p.querySelector('[data-act=teamOk]').textContent = draft.content.querySelector('[data-act=teamOk]').textContent;
+      }
+      if (p.querySelector('.setup-toggle')) {
+        const old = p.querySelector('.setup-toggle'), next = draft.content.querySelector('.setup-toggle');
+        old.textContent = next.textContent;
+        old.setAttribute('aria-expanded', next.getAttribute('aria-expanded'));
+        p.querySelector('.race-opts').hidden = draft.content.querySelector('.race-opts').hidden;
+      }
+      return;
+    }
     // a screen redrawing itself (a chip pressed in Settings) is not a new screen
     const previous = this.cur;
     if (previous !== name) { this.shownAt = performance.now(); this.spaceCarry = this.spaceDown; }
@@ -62,12 +100,24 @@ export class Screens {
     this.root.innerHTML = html;
     this.root.className = 'screens ' + (html ? 'on scr-' + name : '');
     if (name === 'settings') this.setMotion(this.app.reducedMotion);
+    this.root.scrollTop = 0;
+    const panel = this.root.querySelector('.panel:not(.teams)');
+    if (panel) {
+      const sheet = document.createElement('div');
+      sheet.className = 'sheet';
+      const middle = panel.querySelectorAll(':scope > :not(canvas,.menu.row)');
+      panel.firstElementChild.after(sheet);
+      sheet.append(...middle);
+    }
     document.body.dataset.screen = name;
     this.root.querySelectorAll('canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
     this.root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
     // the screen's own choice of first button wins over the first one in the page (S2-13)
     const first = this.root.querySelector('[autofocus]') || this.root.querySelector('button');
-    if (first) first.focus({ preventScroll: true });
+    if (first) {
+      first.focus({ preventScroll: true });
+      if (first.closest('.sheet')?.clientHeight) first.scrollIntoView({ block: 'nearest' });
+    }
     // Move only the heading. Hit targets and the measured results panel stay put.
     this.entrance?.cancel();
     if (previous && previous !== name && !this.app.reducedMotion) {
@@ -92,7 +142,9 @@ export class Screens {
     else if (m.ok && i >= 0) { btns[i].click(); return true; }
     else if (m.cancel) { const back = this.root.querySelector('[data-back]'); if (back) back.click(); return true; }
     else return false;
-    btns[Math.max(0, i)].focus();
+    const target = btns[Math.max(0, i)];
+    target.focus();
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     // S4-22: focus moved by arrow key or d-pad
     sfx('tick');
     return true;
@@ -139,7 +191,7 @@ const CONTROLS = {
     'Drag anywhere on the {side} half of the screen to steer.',
     'Hold <b>Push</b> to run (Auto-push in Settings does it for you). Hold <b>Brake</b> to slow down.',
     'Hold <b>Hop</b> while steering into a turn to <b>power slide</b>; let go for a steam boost (Warm, then Hot).',
-    'Tap <b>Item</b> to use your item. Hold <b>Brake</b> while you tap it to throw it backwards. <b>Pause</b> is at the top right.'] },
+    'Tap <b>Item</b> to use your item. Hold <b>Brake</b> while you tap it to throw it backwards. <b>Pause</b> is above Hop.'] },
   gamepad: { name: 'Gamepad', lines: [
     'Stick or D-pad steer · A or RT push · B or LT brake',
     'RB hop. Hold it while steering into a turn to <b>power slide</b>; let go for a steam boost (Warm, then Hot).',
@@ -161,7 +213,7 @@ function waterResult(r) {
   if (r.dry && Math.round(r.gal) >= MIN_FINISH_GAL) return 'LOW · &lt;10 gal';
   return (r.gal > 0 && r.gal < 1 ? r.gal.toFixed(1) : r.gal.toFixed(0)) + ' gal';
 }
-function cleanLine(r)  {
+function cleanLine(r) {
   if (!r || r.estimated) return '';
   if (r.clean) return `<p class="clean-note" role="status"><b class="clean">CLEAN</b> Clean Finish: ${MIN_FINISH_GAL} gallons or more and all four items, for a bonus point.</p>`;
   const why = [];

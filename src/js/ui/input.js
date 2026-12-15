@@ -52,6 +52,7 @@ export function initInput(onKey) {
     e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
+    if (a === 'push' && !document.body.dataset.screen) I.pushP = true;
     if (a === 'item') I.itemP = true;
     if (a === 'hop' && !document.body.dataset.screen) I.hopP = true;
     if (a === 'pause') I.pauseP = true;
@@ -86,6 +87,8 @@ export function pollGamepads() {
     pad.hop = pad.hop || now.rb; pad.back = pad.back || now.y; pad.item = pad.item || now.lb || now.x;
     if ((now.lb || now.x) && !(prev.lb || prev.x)) I.itemP = true;
     if (now.rb && !prev.rb) I.hopP = true;
+    if ((now.a && !prev.a) || (rtV > .5 && !(prev.rtV > .5))) I.pushP = true;
+    now.rtV = rtV;
     if (now.start && !prev.start) I.pauseP = true;
     const m = I.menu;
     if (now.up && !prev.up) m.up = true; if (now.down && !prev.down) m.down = true;
@@ -100,39 +103,50 @@ export function pollGamepads() {
 // Touch: the left half of the screen is a steering pad (drag left/right from where the thumb lands); the right
 // side has hold buttons. Acts on pointer events (touch and pen), never on synthesized clicks.
 let touchEls = null;
+const contacts = new Map();
 export function initTouch(zone, btns) {
   const t = I.touch;
   let x0 = 0;
   touchEls = { zone, btns };
   zone.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse' || t.id != null) return;
     e.preventDefault(); t.id = e.pointerId; x0 = e.clientX; t.steer = 0;
     try { zone.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ }
     I.last = 'touch'; recompute();
   });
   zone.addEventListener('pointermove', (e) => {
     if (e.pointerId !== t.id) return;
-    const span = Math.max(60, zone.clientWidth * 0.22);
+    const span = Math.min(zone.clientWidth * .42, Math.max(60, zone.clientWidth * .22));
     t.steer = Math.max(-1, Math.min(1, (e.clientX - x0) / span));
     if (Math.abs(t.steer) < 0.08) t.steer = 0;
     zone.style.setProperty('--steer', t.steer.toFixed(2));
     recompute();
   });
   const end = (e) => { if (e.pointerId !== t.id) return; t.id = null; t.steer = 0; zone.style.setProperty('--steer', '0'); recompute(); };
-  zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
+  zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end); zone.addEventListener('lostpointercapture', end);
   const hold = (el, key, edge) => {
     if (!el) return;
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (err) { /* ok */ } t[key] = true; if (edge) I[edge] = true; I.last = 'touch'; recompute(); });
-    const off = () => { el.classList.remove('on'); t[key] = false; recompute(); };
+    el.addEventListener('pointerdown', (e) => {
+      if (contacts.has(el) || el.disabled) return;
+      contacts.set(el, e.pointerId);
+      e.preventDefault(); el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (err) { /* ok */ } t[key] = true; if (edge) I[edge] = true; I.last = 'touch'; recompute(); });
+    const off = e => {
+      if (contacts.get(el) !== e.pointerId) return;
+      contacts.delete(el);
+      if (e.type === 'pointercancel' && edge) I[edge] = false;
+      el.classList.remove('on'); t[key] = false; recompute();
+    };
     el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off);
   };
-  hold(btns.push, 'push'); hold(btns.brake, 'brake'); hold(btns.hop, 'hop', 'hopP'); hold(btns.item, 'item', 'itemP');
+  hold(btns.push, 'push', 'pushP'); hold(btns.brake, 'brake'); hold(btns.hop, 'hop', 'hopP'); hold(btns.item, 'item', 'itemP');
 }
 
 // Let go of every touch control at once (the Android Back guard: the system took the swipe, so its pointer may never come up).
 export function releaseTouch() {
+  I.pushP = I.itemP = I.hopP = false;
   const t = I.touch;
   t.id = null; t.steer = 0; t.push = false; t.brake = false; t.hop = false; t.item = false;
+  contacts.clear();
   if (touchEls) {
     touchEls.zone.style.setProperty('--steer', '0');
     for (const el of Object.values(touchEls.btns)) if (el) el.classList.remove('on');
@@ -146,7 +160,8 @@ export function readIntent() {
   const brake = I.brake || !!p.brake;
   const push = I.push ? 1 : p.pushV || 0;
   const out = { steer: I.steer || p.steer || 0, push: I.autoPush ? (brake ? 0 : 1) : push, brake, hop: I.hop || !!p.hop || I.hopP, back: I.back || !!p.back, item: I.itemP, asked: true };
-  I.itemP = false; I.hopP = false;
+  out.pushP = !!I.pushP;
+  I.pushP = I.itemP = I.hopP = false;
   return out;
 }
 export function consumeMenu() { const m = { ...I.menu }; for (const k of Object.keys(I.menu)) I.menu[k] = false; return m; }

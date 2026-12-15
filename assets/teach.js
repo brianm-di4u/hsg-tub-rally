@@ -28,15 +28,8 @@
     { id: 'water', go: (c) => c.race.time > 4 && c.me.water.gal < 10, end: () => false, max: 5 },
   ];
   const T = { on: false, cur: null, said: null, shown: null, done: {}, age: 0, gap: 0, steerT: 0, el: null, txt: null, h: null, onSeen: null };
-  // the tip sits low on a wide screen, and across the middle of a tall one; clear of the HUD numbers and the controls
-  const css = '.hud-tip{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;z-index:3;display:flex;align-items:center;gap:10px;max-width:min(620px,92vw);padding:8px 8px 8px 16px;border-radius:12px;border:3px solid var(--ink);background:rgba(16,20,34,0.86);color:#fff;font:800 17px/1.25 var(--font-ui);pointer-events:auto}'
-    + '.hud-tip[hidden]{display:none}.hud-tip button{flex:none;min-width:44px;min-height:44px;padding:6px 12px;border-radius:10px;border:2px solid var(--ink);background:rgba(30,78,121,0.95);color:#fff;font:800 14px var(--font-ui)}'
-    + '@media (max-aspect-ratio:4/5){.hud-tip{bottom:auto;top:40%;font-size:15px;width:calc(100vw - 24px);max-width:440px}}'
-    + '@media (pointer:coarse) and (min-aspect-ratio:4/5){.hud-tip{left:58%;max-width:min(400px,38vw);font-size:15px}}'
-    + '.controls .set-row .chip{min-width:9em}.controls .sub{margin:0}';
   function dom(h) {
     if (T.el && T.el.isConnected) return;
-    const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     T.el = document.createElement('div'); T.el.className = 'hud-tip'; T.el.hidden = true;
     T.el.innerHTML = '<span></span><button type="button" tabindex="-1">Skip tips</button>';
     h.root.appendChild(T.el);
@@ -65,6 +58,10 @@
     // once per sim step: c = { race, me, steer, hop, brake, dev, auto, binds, lefty }
     tipStep(c) {
       if (!T.on) return;
+      if (c.me.task || c.me.state === 'circle' || c.me.finished) {
+        T.el.hidden = true;
+        return;
+      }
       T.steerT = Math.abs(c.steer) > 0.6 ? T.steerT + 1 / 60 : 0;
       if (T.gap > 0) T.gap -= 1 / 60;
       if (!T.cur && T.gap <= 0) { const n = SEQ.find((s) => !T.done[s.id] && s.go(c, T)); if (n) { T.cur = n.id; T.age = 0; } }

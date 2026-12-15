@@ -232,7 +232,7 @@ export const tests = [
         await t.page.evaluate(() => document.documentElement.style.setProperty('--hud-user', '1'));
         await t.waitFrames(2);
         // the bigger labels do not grow the row into the READY / GO banner below it, nor into the item tray beside it
-        const clash = await t.page.evaluate(() => { const p = document.querySelector('.hud-pips').getBoundingClientRect(), c = document.querySelector('.hud-center').getBoundingClientRect(), i = document.querySelector('.hud-item').getBoundingClientRect(); return { inside: p.left >= 0 && p.right <= innerWidth, belowClear: p.bottom <= c.top, trayClear: p.right <= i.left || p.bottom <= i.top }; });
+        const clash = await t.page.evaluate(() => { const p = document.querySelector('.hud-pips').getBoundingClientRect(), c = document.querySelector('.hud-center').getBoundingClientRect(), i = document.querySelector('.hud-item').getBoundingClientRect(); return { inside: p.left >= 0 && p.right <= innerWidth, belowClear: p.bottom <= c.top, trayClear: i.bottom <= p.top && i.right <= innerWidth && i.top >= 0 }; });
         t.expect(clash.inside && clash.belowClear && clash.trayClear, 'the pip row is inside the screen and clear of the banner and the tray: ' + JSON.stringify(clash));
         await shot(t, 'S2-15', 'hud');
       } else {

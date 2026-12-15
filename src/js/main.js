@@ -127,7 +127,7 @@ async function boot() {
   App.backGuard = initBackGuard({ live: backGuardLive, caught: backCaught });
   initTouchMode();
   App.hud.el.skipB.addEventListener('click', () => { if (skipReady()) skipToResults(); });
-  window.addEventListener('resize', () => App.renderer.resize());
+  window.addEventListener('resize', () => { releaseTouch(); App.renderer.resize(); });
   // three.js re-creates its own resources after a lost context; the app tells the player and refits its render targets
   $('#gl').addEventListener('webglcontextlost', (e) => { e.preventDefault(); App.glLost = true; showGlNotice('Graphics were interrupted. Waiting for the browser to restore them...'); });
   $('#gl').addEventListener('webglcontextrestored', () => { App.glLost = false; App.last = 0; applyMotion(); App.renderer.resize(true); showGlNotice(''); });
@@ -199,7 +199,19 @@ function saveMessage(problem) {
 const pauseKeyLive = () => App.scene === 'race' && !!App.race && App.race.phase !== 'done' && (!App.screens.cur || App.screens.cur === 'pause');
 
 function onKey(e) {
+  if (e.repeat && (e.code === 'Escape' || e.code === 'Backspace')) return true;
   if (App.capture && App.screens.cur === 'controls' && window.TR_TEACH) return window.TR_TEACH.capture(e, App.capture, controlsScreen);
+  if (App.screens.cur && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    const page = /^Page(Up|Down)$/.test(e.code);
+    if (page || (['credits', 'records', 'help'].includes(App.screens.cur) && /^Arrow(Up|Down)$/.test(e.code))) {
+      const box = App.screens.root.querySelector('.sheet');
+      const pane = box?.clientHeight ? box : App.screens.root.querySelector('.panel');
+      if (pane && pane.scrollHeight > pane.clientHeight) {
+        pane.scrollBy(0, (e.code.endsWith('Up') ? -1 : 1) * (page ? .85 * pane.clientHeight : 56));
+        return true;
+      }
+    }
+  }
   if (App.scene === 'race' && e.code === 'KeyT' && !e.repeat && window.TR_TEACH) window.TR_TEACH.tipSkip();
   if (skipReady() && !e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) { skipToResults(); return true; }
   if (pauseKeyLive() && (e.code === 'Escape' || e.code === 'KeyP')) {
@@ -434,6 +446,7 @@ export async function startRace(opts = {}) {
   playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : (trackData(o.track) || {}).env?.music || ((TRACK_BY_ID[o.track] || {}).cup === 'ouachita' ? 'grass' : 'rag'));
   document.body.classList.add('racing');
   App.hud.root.classList.add('on');
+  App.hud.clearCall();
   App.hud.last = {}; App.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
   App.hud.lmT = 0; App.hud.el.lm.classList.remove('show'); App.lmSeen = new Set(); App.lmS = null;
   if (window.TR_TEACH) { if (tips && window.TR_TEACH.api) window.TR_TEACH.tipStart(App.hud, () => persistSave({ settings: { seenIntro: true } })); else window.TR_TEACH.tipStop(); }
@@ -509,7 +522,7 @@ function audioFrame(r, dt, live) {
 function pauseRace() {
   if (App.scene === 'race' && App.race && App.race.phase !== 'done' && !App.paused) togglePause(true);
 }
-function onAway() { pauseRace(); stopHaptics(); suspendAudio(); }
+function onAway() { releaseTouch(); pauseRace(); stopHaptics(); suspendAudio(); }
 function onBack() { App.last = 0; applyMotion(); resumeAudio(); }
 
 // Android Back guard (ui/backguard.js): live from the countdown until the player's tub is over the line. The finish, the results
@@ -533,15 +546,16 @@ function backCaught() {
 // The Resume hold: the sim stands still, the camera and HUD live on, a 3-2-1 shows, and any key pressed meanwhile is forgotten.
 function resumeCountdown(dt) {
   App.resumeT = Math.max(0, App.resumeT - dt);
-  INPUT.itemP = false; INPUT.hopP = false;
+  INPUT.pushP = INPUT.itemP = INPUT.hopP = false;
   const n = Math.ceil(App.resumeT / (RESUME_HOLD / 3) - 1e-6);
-  if (n > 0 && n !== App.resumeN) { App.resumeN = n; App.hud.flash('RESUMING ' + n, 'lap', RESUME_HOLD / 3 + 0.05); }
+  if (!n && App.hud.el.call.classList.contains('resuming')) App.hud.clearCall();
+  if (n > 0 && n !== App.resumeN) { App.resumeN = n; App.hud.flash('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
 }
 
 function togglePause(force) {
   if (App.scene !== 'race' || !App.race || App.race.phase === 'done') return;
   App.paused = force ?? !App.paused;
-  if (App.paused) stopHaptics();
+  if (App.paused) { releaseTouch(); stopHaptics(); }
   if (App.paused) { App.resumeT = 0; App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact(); App.screens.show('pause', { fact: App.pauseFact }); } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.screens.hide(); }
 }
 
@@ -588,7 +602,7 @@ function showSaveStatus() {
     b.addEventListener('click', () => onMenu('resetSave'));
     p.append(' ', b);
   }
-  (App.screens.root.querySelector('.panel, .title-wrap') || App.screens.root).appendChild(p);
+  (App.screens.root.querySelector('.sheet') || App.screens.root.querySelector('.panel, .title-wrap') || App.screens.root).appendChild(p);
 }
 
 function onMenu(act, data) {
@@ -869,12 +883,11 @@ function playerFeedback(me) {
     if (e.type === 'incoming') { sfxPan('alert', (App.mirror ? -1 : 1) * e.side * 0.7); App.hud.say('Incoming'); }
     // S5-19: wall, bump, land, boost, fumble; the rest are not felt
     haptic(e.type === 'wall' ? (e.v > 3 ? 'wall' : '') : e.type === 'charge' ? (e.stage >= 2 ? 'hot' : 'warm') : e.type);
-    if (e.type === 'boost') { App.hud.flash(e.kind === 'hot' ? 'HOT STEAM!' : e.kind === 'start' ? 'GREAT START!' : 'WARM STEAM', 'boost', 1); App.cam.punch = e.kind === 'hot' ? 6 : 4; App.cam.shake = Math.max(App.cam.shake, 0.25); }
+    if (e.type === 'boost') { App.hud.flash(e.kind === 'hot' ? 'HOT STEAM!' : e.kind === 'start' ? 'GREAT START!' : e.kind === 'whim' ? 'JUDGES’ HEAD START!' : 'WARM STEAM', 'boost', 1); App.cam.punch = e.kind === 'hot' ? 6 : 4; App.cam.shake = Math.max(App.cam.shake, 0.25); }
     else if (e.type === 'falsestart') App.hud.flash('FALSE START! Too early on Push', 'bad', 1.6);
-    else if (e.type === 'fumble') { App.hud.flash('Dropped the ' + (e.item || 'item') + '! Circle the tub!', 'bad', 1.6); App.cam.shake = 0.8; App.views[me.id].flash = 1; }
+    else if (e.type === 'fumble') { App.cam.shake = 0.8; App.views[me.id].flash = 1; }
     // S2-02: say what it is
     else if (e.type === 'pickup' && ITEMS[e.item] && !(App.hud.callT > 0)) App.hud.flash(ITEMS[e.item].name + ': ' + ITEMS[e.item].tip, 'lap', 1.6);
-    else if (e.type === 'taskFail') App.hud.flash('Judges say no! Dropped the ' + (e.item || 'item') + '. Circle the tub!', 'bad', 1.8);
     else if (e.type === 'wall' && e.v > 7) App.cam.shake = Math.min(1, e.v / 14);
     else if (e.type === 'land' && e.v > 7) App.cam.shake = 0.4;
     else if (e.type === 'hit') {
