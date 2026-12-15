@@ -30,7 +30,6 @@ export class Screens {
     this.root = root;
     this.app = app;
     this.cur = null;
-    this.trans = 0;
     this.shownAt = 0; this.spaceDown = false; this.spaceCarry = false;
     // in the capture phase, before the focused button's own key handling
     window.addEventListener('keydown', (e) => { if (e.code === 'Space') { this.spaceDown = true; if (this.spaceBlocked()) e.preventDefault(); } }, true);
@@ -38,22 +37,49 @@ export class Screens {
     window.addEventListener('keyup', (e) => { if (e.code === 'Space') { if (this.spaceBlocked()) e.preventDefault(); this.spaceDown = false; this.spaceCarry = false; } }, true);
   }
   spaceBlocked() { return !!this.cur && (this.spaceCarry || performance.now() - this.shownAt < SPACE_GRACE); }
+  setMotion(reduced) {
+    this.app.reducedMotion = reduced;
+    if (reduced) this.entrance?.cancel();
+    if (this.cur !== 'settings') return;
+    const s = this.app.save.settings;
+    for (const b of this.root.querySelectorAll('[data-k="reducedMotion"]')) {
+      const active = b.dataset.v === String(reduced);
+      b.classList.toggle('sel', active);
+      b.setAttribute('aria-pressed', String(active));
+      b.setAttribute('aria-describedby', 'motion-note');
+    }
+    const note = this.root.querySelector('#motion-note');
+    const source = s.reducedMotion == null ? 'Following system. ' : '';
+    const text = source + (reduced && s.vibration ? 'Motion is Reduced, so Vibration is off too.' : 'Motion is ' + (reduced ? 'Reduced.' : 'Full.'));
+    if (note.textContent !== text) note.textContent = text;
+  }
   show(name, data = {}) {
     // a screen redrawing itself (a chip pressed in Settings) is not a new screen
-    if (this.cur !== name) { this.shownAt = performance.now(); this.spaceCarry = this.spaceDown; }
+    const previous = this.cur;
+    if (previous !== name) { this.shownAt = performance.now(); this.spaceCarry = this.spaceDown; }
     this.cur = name;
     const html = TEMPLATES[name] ? TEMPLATES[name](this.app, data) : '';
     this.root.innerHTML = html;
     this.root.className = 'screens ' + (html ? 'on scr-' + name : '');
+    if (name === 'settings') this.setMotion(this.app.reducedMotion);
     document.body.dataset.screen = name;
     this.root.querySelectorAll('canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
     this.root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
     // the screen's own choice of first button wins over the first one in the page (S2-13)
     const first = this.root.querySelector('[autofocus]') || this.root.querySelector('button');
     if (first) first.focus({ preventScroll: true });
-    this.trans = 0.25;
+    // Move only the heading. Hit targets and the measured results panel stay put.
+    this.entrance?.cancel();
+    if (previous && previous !== name && !this.app.reducedMotion) {
+      const heading = this.root.querySelector('.panel > canvas[data-pixel]:first-child, .logo');
+      const back = name === 'title' || name === 'pause' || previous === 'controls';
+      this.entrance = heading?.animate?.([{ transform: 'translateX(' + (back ? -8 : 8) + 'px)' }, { transform: 'none' }], { duration: 135, easing: 'ease-out' });
+    }
   }
-  hide() { this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen; }
+  hide() {
+    this.entrance?.cancel(); this.entrance = null;
+    this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen;
+  }
   // arrow-key / d-pad focus movement across visible buttons
   nav(m) {
     if (!this.cur) return false;
@@ -461,8 +487,8 @@ ${rivalsHelp()}
       <div class="set-row two"><span>Ambience</span>${opt('ambience', 'true', 'On', String(s.ambience))}${opt('ambience', 'false', 'Off', String(s.ambience))}</div>
       ${s.sound === false && (s.music !== false || s.ambience !== false) ? '<p class="set-note" role="status">Sound is Off, so Music and Ambience are silent too.</p>' : ''}
       <div class="set-row two"><span>Vibration</span>${opt('vibration', 'true', 'On', String(s.vibration))}${opt('vibration', 'false', 'Off', String(s.vibration))}</div>
-      ${s.vibration !== false && (s.reducedMotion ?? !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) ? '<p class="set-note" role="status">Motion is Reduced, so Vibration is off too.</p>' : ''}
-      <div class="set-row two"><span>Motion</span>${opt('reducedMotion', 'false', 'Full', String(s.reducedMotion))}${opt('reducedMotion', 'true', 'Reduced', String(s.reducedMotion))}</div>
+      <div class="set-row two"><span>Motion</span>${opt('reducedMotion', 'false', 'Full', String(app.reducedMotion))}${opt('reducedMotion', 'true', 'Reduced', String(app.reducedMotion))}</div>
+      <p role="status" id="motion-note"></p>
       <div class="set-row two"><span>Race tips</span>${opt('seenIntro', 'false', 'Show', String(s.seenIntro))}${opt('seenIntro', 'true', 'Hide', String(s.seenIntro))}</div>
       <div class="set-row two"><span>Controls</span><button type="button" class="chip" data-act="controls">Change keys</button></div>
       <nav class="menu row">${btn('back', 'Done', 'data-back')}</nav>

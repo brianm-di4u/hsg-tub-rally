@@ -439,7 +439,7 @@ export class KartView {
     this.mat.uniforms.uParts.value[i].compose(t.v, t.q, t.s);
   }
   // k: kart sim state (interpolated pose passed separately), dt: frame time
-  update(k, pose, dt, time) {
+  update(k, pose, dt, time, reduced = false) {
     const { x, y, z, yaw } = pose;
     const v = k.vf;
     // acceleration from the change in speed, smoothed (the sim steps at its own rate, so frame to frame it jumps)
@@ -451,7 +451,7 @@ export class KartView {
     this.roll += (rollT - this.roll) * Math.min(1, dt * 8);
     const pitchT = k.boostT > 0 ? -0.06 : 0;
     this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 6);
-    const bounce = Math.abs(v) > 1 ? Math.sin(time * 18 + k.id) * 0.012 * Math.min(1, Math.abs(v) / 10) : 0;
+    const bounce = !reduced && Math.abs(v) > 1 ? Math.sin(time * 18 + k.id) * 0.012 * Math.min(1, Math.abs(v) / 10) : 0;
     const driftYaw = k.drift ? k.drift * -0.32 : 0;
     const M = this.mesh.matrix;
     this.tmp.e.set(this.pitch, yaw + driftYaw * 0.6, this.roll, 'YXZ');
@@ -489,7 +489,7 @@ export class KartView {
     this.setPart(CAP_LA, al[0], al[1], al[2], P.armRx + armUp - k.steer * 0.25, 0, 0);
     this.setPart(CAP_RA, ar[0], ar[1], ar[2], P.armRx + armDn + k.steer * 0.25, 0, 0);
     // attendants: push-run behind the tub, or circle it after a fumble (real rule 7)
-    const ph = k.runPhase;
+    const ph = reduced && Math.abs(v) <= 0.5 ? 0 : k.runPhase;
     const ring = task && task.id === 'ring';
     const circling = k.state === 'circle' || ring;
     if (ring) this.circleA = tt * (Math.PI * 2 / 1.8);
@@ -534,7 +534,8 @@ export class KartView {
       sl[3] += ((tZ - sl[2]) * 70 - sl[3] * 4.5) * h; sl[2] += sl[3] * h;
     }
     const wx = Math.max(-0.34, Math.min(0.34, -w.tf * 1.8 + sl[0])), wz = Math.max(-0.34, Math.min(0.34, w.tr * 1.8 + sl[2]));
-    this.setPart(WATER, 0, wy + Math.sin(time * 9 + k.id) * Math.min(0.03, (Math.abs(sl[1]) + Math.abs(sl[3])) * 0.02), 0, wx, 0, wz, ws, 1, ws);
+    const ripple = reduced ? 0 : Math.sin(time * 9 + k.id) * Math.min(0.03, (Math.abs(sl[1]) + Math.abs(sl[3])) * 0.02);
+    this.setPart(WATER, 0, wy + ripple, 0, wx, 0, wz, ws, 1, ws);
     if (this.charge) {
       const ch = k.drift ? k.charge || 0 : 0, w = Math.min(1, ch / 0.85), h = Math.max(0, Math.min(1, (ch - 0.85) / 1.05)), u = this.charge.material.uniforms;
       u.uFill.value = Math.min(1, ch / 1.9);
@@ -545,7 +546,7 @@ export class KartView {
     // the marker stays upright whatever the tub's lean and drift: undo the body rotation, then spin about the vertical
     if (this.marker) { this.marker.position.y = 2.2 + Math.sin(time * 3) * 0.08; this.marker.quaternion.copy(this.tmp.body).invert().multiply(this.tmp.spin.setFromAxisAngle(this.tmp.up, time * 1.5)); }
     // hit flash
-    this.flash = Math.max(0, this.flash - dt * 3);
+    this.flash = reduced ? 0 : Math.max(0, this.flash - dt * 3);
     this.mat.uniforms.uFlash.value.setScalar(this.flash * 0.6);
   }
 }

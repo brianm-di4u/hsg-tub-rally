@@ -141,6 +141,7 @@ function projection(raw) {
   st.lefty = st.lefty === true;
   // S5-19: on for a touch device unless the player turned it off
   st.vibration = typeof st.vibration === 'boolean' ? st.vibration : d.settings.vibration;
+  if (typeof st.reducedMotion !== 'boolean') st.reducedMotion = null;
   st.steerAssist = st.steerAssist === true;
   st.hudScale = Number.isFinite(st.hudScale) && st.hudScale >= 0.7 && st.hudScale <= 1.4 ? st.hudScale : 1;
   st.keys = cleanKeys(st.keys);

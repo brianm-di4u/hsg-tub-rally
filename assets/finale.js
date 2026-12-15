@@ -82,7 +82,7 @@
   function stepSteam(dt) {
     const P = S.plume, cam = App.renderer.camera.position, on = motionOn();
     P.pts.visible = on;
-    if (!on) { for (let k = 0; k < NP; k++) P.age[k] = P.life[k]; return; }
+    if (!on) { P.live = 0; for (let k = 0; k < NP; k++) P.age[k] = P.life[k]; return; }
     S.near -= dt;
     if (S.near <= 0) { S.near = 0.5; for (const e of S.emit) e.on = (e.x - cam.x) ** 2 + (e.z - cam.z) ** 2 < 95 * 95; }
     for (const e of S.emit) {
@@ -200,7 +200,7 @@
     for (let i = 0; i < C.n; i++) {
       const dx = C.pos[i * 2] - (me ? me.x : 0), dz = C.pos[i * 2 + 1] - (me ? me.z : 0);
       const tgt = on ? (all ? (dx * dx + dz * dz < reach * reach * 4 ? 1 : 0) : Math.max(0, 1 - Math.sqrt(dx * dx + dz * dz) / reach)) : 0;
-      const cur = C.boost[i], nv = cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? 5 : 1.2));
+      const cur = C.boost[i], nv = App.reducedMotion ? 0 : cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? 5 : 1.2));
       if (Math.abs(nv - cur) > 0.002) { C.boost[i] = nv; ch = true; }
       if (nv > 0.3) up++;
     }
@@ -225,7 +225,11 @@
       S.cere = { race: r, t: 0, place, start, rad0: Math.min(9, Math.hypot(cam.x - me.x, cam.z - me.z)), acc: 0, beads: 0 };
       if (motionOn()) confetti(me.x, me.y + 2.6, me.z, place <= 3 ? 28 : 8, 1.6);
       else if (!App.reducedMotion) confetti(me.x, me.y + 2.6, me.z, 6, 1.4);
-      else confetti(me.x, me.y + 2.6, me.z, 4, 1.2);
+      else {
+        // A steady finish accent instead of a shower. No upward impulse or gravity.
+        S.cere.beads = 4;
+        App.fx.burst(me.x, me.y + 2.6, me.z, 4, CONFETTI[0], { speed: 0, up: 0, grav: 0, size: 0.12, life: 1, spread: 1.2 });
+      }
     }
     const C = S.cere; if (!C || !me) return;
     C.t += dt;
@@ -309,7 +313,7 @@
     for (const g of [App.ghostView, App.parView]) if (g) g.mesh.visible = false;
     for (const v of P.views) {
       const hop = reduced ? 0 : v.place === 0 ? Math.abs(Math.sin(P.t * 4.2)) * 0.14 : Math.sin(P.t * 2.4 + v.place) * 0.03 + 0.03;
-      v.view.update(v.k, { x: v.x, y: v.y + hop, z: v.z, yaw: P.fwd + Math.PI + (reduced ? 0 : Math.sin(P.t * 0.6 + v.place) * 0.12), groundY: v.y }, dt, App.time);
+      v.view.update(v.k, { x: v.x, y: v.y + hop, z: v.z, yaw: P.fwd + Math.PI + (reduced ? 0 : Math.sin(P.t * 0.6 + v.place) * 0.12), groundY: v.y }, dt, App.motionTime, reduced);
     }
     App.footBlobs.set(P.views.map((v) => v.view));
     if (!reduced && P.t < 3.5 && motionOn()) { P.acc += dt; while (P.acc > 0.2) { P.acc -= 0.2; const f = P.views[0]; confetti(f.x, f.y + 3.4, f.z, 4, 3.6, 2.5); } }
@@ -345,7 +349,7 @@
   // ------------------------------------------------------------------ the frame hook
   function tick() {
     if (S.dead) return;
-    const now = App.time, frozen = App.paused || (App.testPaused && App.clock == null);
+    const now = App.time, frozen = App.paused || App.resumeT > 0 || (App.testPaused && App.clock == null);
     const dt = frozen ? 0 : Math.min(0.25, Math.max(0, now - S.last)); S.last = now; S.clock += dt;
     if (App.world !== S.world) {
       S.world = App.world; S.kids = 0; S.near = 0;

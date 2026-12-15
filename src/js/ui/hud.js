@@ -235,6 +235,7 @@ export class Hud {
     const g = this.el.icon.getContext('2d');
     g.clearRect(0, 0, 48, 48);
     this.el.item.classList.toggle('has', !!id);
+    this.el.item.classList.toggle('pop', !!id && !this.still);
     // S2-02
     this.el.iname.textContent = id && ITEMS[id] ? ITEMS[id].name : '';
     if (!id) return;

@@ -28,7 +28,7 @@ import { makeRng } from './rng.js';
 import { trackData, TRACK_BY_ID, TRACKS, builtIds } from './data/tracks.js';
 import { CUP_BY_ID } from './data/cups.js';
 import { TEAMS, TEAM_BY_ID, CLASSES } from './data/teams.js';
-import { haptic, setHaptics } from './ui/haptics.js';
+import { haptic, setHaptics, stopHaptics } from './ui/haptics.js';
 import { initInput, initTouch, releaseTouch, pollGamepads, readIntent, consumeMenu, consumePause, setBindings, getBindings, I as INPUT } from './ui/input.js';
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud } from './ui/hud.js';
@@ -44,6 +44,7 @@ export const App = {
   track: null, world: null, sky: null, views: [], race: null, raceOpts: null,
   paused: false, testPaused: false, acc: 0, time: 0, last: 0, loading: 0, prev: [], held: null,
   reducedMotion: false, lastDraw: -1, drawn: 0, throttled: 0, steps: 0, ready: false, lookBack: false,
+  get motionTime() { return this.reducedMotion ? 0 : this.time; },
 };
 
 const $ = (s) => document.querySelector(s);
@@ -63,6 +64,20 @@ export function loadScript(src) {
   });
 }
 
+const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+function applyMotion() {
+  const s = App.save.settings, reduced = s.reducedMotion ?? !!motionQuery?.matches;
+  if (reduced && !App.reducedMotion) {
+    App.fx.clear();
+    App.frameEvents.length = 0;
+    App.hud.el.item.classList.remove('pop');
+  }
+  App.reducedMotion = App.hud.still = reduced;
+  document.body.classList.toggle('reduced-motion', reduced);
+  setHaptics(s.vibration, reduced);
+  App.screens.setMotion(reduced);
+}
+
 async function boot() {
   // keeps the touch buttons and the steering pad out of Android's Back-gesture edge strips (CSS --edge-guard)
   document.documentElement.classList.toggle('android', IS_ANDROID);
@@ -74,11 +89,9 @@ async function boot() {
   await loadScript('assets/pack-core.js');
   await loadScript('assets/tracks.js');
   App.loading--;
-  const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  App.reducedMotion = App.save.settings.reducedMotion ?? (mq ? mq.matches : false);
   applyInputSettings(App.save.settings);
   // tips name buttons, not keys
-  if (mq && window.matchMedia('(pointer: coarse)').matches) INPUT.last = 'touch';
+  if (window.matchMedia?.('(pointer: coarse)').matches) INPUT.last = 'touch';
   App.loading++;
   await loadPackTextures();
   // the Blender crews: optional (a missing pack or an old browser keeps the crews built in code)
@@ -105,7 +118,9 @@ async function boot() {
   App.screens.app = { save: App.save, onMenu, cup: savedCup() };
   initInput(onKey);
   initAudio(App.save.settings);
-  setHaptics(App.save.settings.vibration, App.reducedMotion);
+  applyMotion();
+  if (motionQuery?.addEventListener) motionQuery.addEventListener('change', applyMotion);
+  else motionQuery?.addListener?.(applyMotion);
   App.audioState = audioState;
   initTouch($('#touch-steer'), { push: $('#t-push'), brake: $('#t-brake'), hop: $('#t-hop'), item: $('#t-item') });
   $('#t-pause').addEventListener('click', () => togglePause(true));
@@ -115,7 +130,7 @@ async function boot() {
   window.addEventListener('resize', () => App.renderer.resize());
   // three.js re-creates its own resources after a lost context; the app tells the player and refits its render targets
   $('#gl').addEventListener('webglcontextlost', (e) => { e.preventDefault(); App.glLost = true; showGlNotice('Graphics were interrupted. Waiting for the browser to restore them...'); });
-  $('#gl').addEventListener('webglcontextrestored', () => { App.glLost = false; App.renderer.resize(true); showGlNotice(''); });
+  $('#gl').addEventListener('webglcontextrestored', () => { App.glLost = false; App.last = 0; applyMotion(); App.renderer.resize(true); showGlNotice(''); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) onAway(); else onBack(); });
   window.addEventListener('pagehide', onAway);
   window.addEventListener('pageshow', onBack);
@@ -494,8 +509,8 @@ function audioFrame(r, dt, live) {
 function pauseRace() {
   if (App.scene === 'race' && App.race && App.race.phase !== 'done' && !App.paused) togglePause(true);
 }
-function onAway() { pauseRace(); suspendAudio(); }
-function onBack() { App.last = 0; resumeAudio(); }
+function onAway() { pauseRace(); stopHaptics(); suspendAudio(); }
+function onBack() { App.last = 0; applyMotion(); resumeAudio(); }
 
 // Android Back guard (ui/backguard.js): live from the countdown until the player's tub is over the line. The finish, the results
 // and the title are not guarded, so Back leaves them at once.
@@ -526,6 +541,7 @@ function resumeCountdown(dt) {
 function togglePause(force) {
   if (App.scene !== 'race' || !App.race || App.race.phase === 'done') return;
   App.paused = force ?? !App.paused;
+  if (App.paused) stopHaptics();
   if (App.paused) { App.resumeT = 0; App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact(); App.screens.show('pause', { fact: App.pauseFact }); } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.screens.hide(); }
 }
 
@@ -541,10 +557,8 @@ function persistSave(intent) {
   const result = intent && intent.reset ? resetSave(App.save) : writeSave(App.save, intent), s = App.save.settings;
   if (App.renderer && App.renderer.mode !== s.res) App.renderer.setMode(s.res);
   applyInputSettings(s);
-  const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  App.reducedMotion = s.reducedMotion ?? !!(mq && mq.matches);
+  applyMotion();
   setAudio(s);
-  setHaptics(s.vibration, App.reducedMotion);
   App.saveProblem = result.stored ? null : result.problem;
   App.saveError = saveMessage(App.saveProblem);
   // a newer build's save is explained once by showSaveStatus, not flashed on every change
@@ -720,7 +734,7 @@ function onMenu(act, data) {
       let v = data.v;
       if (v === 'true') v = true; else if (v === 'false') v = false; else if (data.k === 'hudScale' || data.k === 'volume' || data.k === 'musicVol') v = +v;
       persistSave({ settings: { [data.k]: v } });
-      App.screens.show('settings');
+      if (data.k !== 'reducedMotion') App.screens.show('settings');
       break;
     }
     default: break;
@@ -992,11 +1006,12 @@ function frame(t) {
   requestAnimationFrame(frame);
   try { frameStep(t); } catch (e) {
     if (String(e) !== lastFrameError) { lastFrameError = String(e); console.error(e); }
-    try { if (!App.glLost) App.renderer.render(App.time); } catch (e2) { /* the next frame tries again */ }
+    try { if (!App.glLost) App.renderer.render(App.motionTime); } catch (e2) { /* the next frame tries again */ }
   }
 }
 
 function frameStep(t) {
+  if (document.hidden) { App.last = 0; return; }
   const t0 = performance.now();
   const now = t / 1000;
   let dt = App.last ? now - App.last : 0;
@@ -1004,7 +1019,7 @@ function frameStep(t) {
   dt = Math.min(0.25, Math.max(0, dt));
   // review captures freeze the render clock (act('clock')): animation, particles and HUD timers hold still, and
   // moving the frozen clock forward hands exactly that step to one frame (motion strips)
-  if (App.clock != null) { dt = Math.min(0.25, Math.max(0, App.clock - App.time)); App.time = App.clock; } else App.time += dt;
+  if (App.clock != null) dt = Math.min(0.25, Math.max(0, App.clock - App.time));
   pollGamepads();
   if (INPUT.padPress) { INPUT.padPress = false; wakeAudio(); }
   setMuffle(!!App.paused && App.scene === 'race');
@@ -1014,10 +1029,16 @@ function frameStep(t) {
   else if (m.ok && skipReady()) skipToResults();
   showSaveStatus();
   const r = App.race;
+  // Capture the hold before decrementing the countdown. Its final frame is still frozen.
+  const held = App.scene === 'race' && (App.paused || App.resumeT > 0);
+  if (held !== App.visualHold) {
+    App.visualHold = held;
+    App.hud.root.classList.toggle('held', held);
+  }
+  if (!held) App.time = App.clock ?? App.time + dt;
   const still = App.reducedMotion && App.scene !== 'race' && App.clock == null && now - App.lastDraw < 0.1;
   // frames the still-menu throttle left undrawn, for the tests to count by state
-  if (still && !document.hidden) App.throttled++;
-  const skipDraw = document.hidden || still;
+  if (still) App.throttled++;
   // the finish line, the results or a quit ends the guard: step off its history entry
   if (App.backGuard.armed && !App.backGuard.isLive()) App.backGuard.disarm();
   if (App.scene === 'race' && r) {
@@ -1028,8 +1049,8 @@ function frameStep(t) {
       while (App.acc >= DT && n < 15) { stepOnce(); App.acc -= DT; n++; }
       if (n === 15) App.acc = 0;
     }
-    const alpha = App.paused || App.testPaused ? 1 : App.acc / DT;
-    drawRace(r, alpha, dt);
+    const alpha = App.testPaused ? 1 : App.acc / DT;
+    drawRace(r, alpha, held ? 0 : dt, held);
     skipPrompt();
     audioFrame(r, dt, !App.paused && !App.testPaused && !(App.resumeT > 0));
     const down = App.governor.frame(dt, !App.paused && !App.testPaused, App.cpuMs, r.phase !== 'countdown');
@@ -1038,10 +1059,10 @@ function frameStep(t) {
   } else {
     tubLoop(null, dt, false);
     rivalLoop(null, [], false, dt);
-    if (!skipDraw) drawAttract(dt);
+    if (!still) drawAttract(dt);
   }
   // S6-07: a menu under Reduced motion is a still scene, so it is drawn ten times a second at most; a hidden page is not drawn at all
-  if (skipDraw) return;
+  if (still || App.glLost) return;
   App.lastDraw = now; App.drawn++;
   // the shadow map follows the action: a little ahead of the chased tub, or ahead of the attract camera
   if (App.shadow) {
@@ -1049,7 +1070,7 @@ function frameStep(t) {
     if (p) App.renderer.shadowFocus = [p.x + Math.sin(p.yaw) * 12, p.y, p.z + Math.cos(p.yaw) * 12];
     else { cam.getWorldDirection(SHADOW_DIR); App.renderer.shadowFocus = [cam.position.x + SHADOW_DIR.x * 22, cam.position.y - 4, cam.position.z + SHADOW_DIR.z * 22]; }
   }
-  App.renderer.render(App.time);
+  App.renderer.render(App.motionTime);
   const ms = performance.now() - t0;
   App.cpuMs = App.cpuMs == null ? ms : App.cpuMs * 0.9 + ms * 0.1;
 }
@@ -1062,7 +1083,7 @@ function crowded(r) {
   const me = r.karts[r.player], L = App.track.length, reach = r.time < 6 ? 25 : 10;
   return !!me && r.karts.filter((o) => o !== me && ((o.s - me.s + L) % L) < reach).length >= 3;
 }
-function drawRace(r, alpha, dt) {
+function drawRace(r, alpha, dt, held) {
   const tr = App.track;
   r.karts.forEach((k, i) => {
     const p = App.prev[i] || k;
@@ -1071,7 +1092,7 @@ function drawRace(r, alpha, dt) {
     // the ground's normal under the tub, from the surface 1.2 m either side (lays the contact shadow and ring on it)
     const hx = tr.surface(pose.x + 1.2, pose.z, k.s).h - tr.surface(pose.x - 1.2, pose.z, k.s).h, hz = tr.surface(pose.x, pose.z + 1.2, k.s).h - tr.surface(pose.x, pose.z - 1.2, k.s).h;
     const gl = Math.hypot(hx, 2.4, hz); pose.gn = [-hx / gl, 2.4 / gl, -hz / gl];
-    App.views[i].update(k, pose, App.paused ? 0 : dt, App.time);
+    App.views[i].update(k, pose, dt, App.motionTime, App.reducedMotion);
     // a rival tub in the sightline from the chase camera to the player's tub steps aside (fades out over a short band,
     // since a half-faded tub that close reads as a ghost) so the player's own tub stays in view; never in close-ups
     if (i !== r.player && r.player >= 0) {
@@ -1090,7 +1111,7 @@ function drawRace(r, alpha, dt) {
   drawGhost(App.par, App.parView, r, dt);
   const lookBack = INPUT.back || (INPUT.pad && INPUT.pad.back);
   if (App.camPose) {
-    App.cam.update(App.camPose.k, App.camPose.pose, dt || 1 / 60, {
+    App.cam.update(App.camPose.k, App.camPose.pose, held ? 0 : dt || 1 / 60, {
       crowded: crowded(r), fxDt: dt, lookBack, time: App.time, reducedMotion: App.reducedMotion, baseFov: App.renderer.baseFov, portrait: App.renderer.size.h > App.renderer.size.w,
       groundAt: (x, z) => tr.surface(x, z, App.camPose.k.s).h,
     });
@@ -1113,10 +1134,9 @@ function drawRace(r, alpha, dt) {
   }
   App.fx.setScale(App.renderer.size.h);
   // effects hold still while paused, except when a review capture steps the frozen clock (motion strips)
-  App.fx.update(r, tr, App.paused || (App.testPaused && App.clock == null) ? 0 : dt, App.time, App.reducedMotion, App.frameEvents);
+  App.fx.update(r, tr, (App.testPaused && App.clock == null) ? 0 : dt, App.motionTime, App.reducedMotion, held ? [] : App.frameEvents);
   App.frameEvents.length = 0;
   if (App.sky) App.sky.position.copy(App.renderer.camera.position).setY(0);
-  App.hud.still = App.reducedMotion;
   App.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !App.raceOpts.autoplay ? startHint() : '';
   App.hud.update(r, tr, r.player >= 0 ? r.karts[r.player] : null, dt);
 }
@@ -1130,7 +1150,7 @@ function drawGhost(G, view, r, dt) {
   gp.groundY = gp.y;
   const gk = App._ghostK || (App._ghostK = { id: 99, vf: 16, yawRate: 0, drift: 0, steer: 0, boostT: 0, air: false, state: 'run', items: { towel: true, mat: true, soap: true, loofah: true }, runPhase: 0, water: { gal: 30, cap: 38, tf: 0, tr: 0 } });
   gk.runPhase = r.time * 9;
-  view.update(gk, gp, dt, App.time);
+  view.update(gk, gp, dt, App.motionTime, App.reducedMotion);
   view.shadow.visible = false;
 }
 
@@ -1148,9 +1168,9 @@ function drawAttract(dt) {
     // the chosen team's tub, turning on the road in front of the camera
     const ps = s + 11, pc = tr.at(ps), pp = tr.point(ps, 1.2);
     const pose = { x: pp.x, y: pp.y, z: pp.z, yaw: reduce ? 0.6 : App.time * 0.7, groundY: pp.y };
-    App.preview.k.runPhase = App.time * 3;
+    App.preview.k.runPhase = App.motionTime * 3;
     App.preview.pose = pose;
-    App.preview.view.update(App.preview.k, pose, dt, App.time);
+    App.preview.view.update(App.preview.k, pose, dt, App.motionTime, App.reducedMotion);
     App.footBlobs.set([App.preview.view]);
     // on wide screens the menu panel sits on the left, so aim left of the tub to show it on the right; on tall
     // (portrait) screens the panel fills the bottom, so step back and aim below the tub to lift it into the top third

@@ -179,9 +179,9 @@ export class Fx {
   }
   update(race, track, dt, time, reduced, events = []) {
     if (!race) return;
-    this.bobT += dt;
+    if (!reduced) this.bobT += dt;
     // continuous emitters only run while time moves (paused or frozen frames stay identical)
-    const live = dt > 0;
+    const live = !reduced && dt > 0;
     // emitters fire once per 60 Hz tick of elapsed time, so a long frame (or a motion-strip step) emits as much
     const reps = live ? Math.max(1, Math.min(10, Math.round(dt * 60))) : 0;
     // pickups: hidden ones shrink to zero size
@@ -193,7 +193,7 @@ export class Fx {
     }
     if (this.ticketMesh) {
       const a = this.ticketMesh.geometry.getAttribute('iSize');
-      S.tickets.forEach((t, i) => { const w = t.on ? 1.1 * Math.abs(Math.cos(this.bobT * 3 + i)) + 0.15 : 0; a.setXY(i, w, t.on ? 0.7 : 0); });
+      S.tickets.forEach((t, i) => { const w = t.on ? (reduced ? 1.25 : 1.1 * Math.abs(Math.cos(this.bobT * 3 + i)) + 0.15) : 0; a.setXY(i, w, t.on ? 0.7 : 0); });
       a.needsUpdate = true;
     }
     // thrown items
@@ -204,9 +204,9 @@ export class Fx {
       const m = this.mesh(kind, used[kind]++);
       m.visible = true;
       m.position.set(o.x, o.y + (kind === 'slick' ? 0.04 : 0), o.z);
-      if (kind === 'duck') { const c = track.at(o.s); m.rotation.y = Math.atan2(c.tx, c.tz); m.position.y += Math.abs(Math.sin(o.t * 12)) * 0.12; }
+      if (kind === 'duck') { const c = track.at(o.s); m.rotation.y = Math.atan2(c.tx, c.tz); if (!reduced) m.position.y += Math.abs(Math.sin(o.t * 12)) * 0.12; }
       if (kind === 'soap' || kind === 'loofah') m.rotation.y = Math.atan2(o.vx, o.vz);
-      if (kind === 'slick') { m.scale.setScalar(Math.min(1, 0.4 + o.t * 2)); if (live && !reduced && this.rand() < 0.3) this.burst(o.x, o.y + 0.1, o.z, 1, [0.85, 0.65, 1], { speed: 0.6, up: 1.5, size: 0.14, life: 0.5, spread: 2.6 }); }
+      if (kind === 'slick') { m.scale.setScalar(reduced ? 1 : Math.min(1, 0.4 + o.t * 2)); if (live && this.rand() < 0.3) this.burst(o.x, o.y + 0.1, o.z, 1, [0.85, 0.65, 1], { speed: 0.6, up: 1.5, size: 0.14, life: 0.5, spread: 2.6 }); }
     }
     // shields and globes around tubs
     for (const k of race.karts) {
@@ -223,7 +223,7 @@ export class Fx {
       // trail instead of one clump at the tub
       const age = ((reps - 1 - rr) / reps) * dt;
       this.emitAge = age; this.emitShift = age > 0 ? [-fx * k.vf * age, -fz * k.vf * age] : null;
-      if (k.water.spillFx > 0.05 && !reduced) this.burst(k.x, k.y + 1.0, k.z, Math.ceil(k.water.spillFx * 3), [0.55, 0.82, 0.95], { speed: 2.5, up: 3, size: 0.2, life: 0.6 });
+      if (k.water.spillFx > 0.05) this.burst(k.x, k.y + 1.0, k.z, Math.ceil(k.water.spillFx * 3), [0.55, 0.82, 0.95], { speed: 2.5, up: 3, size: 0.2, life: 0.6 });
       // power slide: wheel spray while charging, then steam that grows and warms with each stage
       if (k.drift) {
         // stage 0 throws water spray, stage 1 white steam, stage 2 hot steam; all of it trails behind the tub
@@ -237,7 +237,7 @@ export class Fx {
         for (const sgn of [-1, 1]) this.burst(k.x - fx * 0.75 + fz * 0.5 * sgn, k.y + 0.25, k.z - fz * 0.75 - fx * 0.5 * sgn, 2 + st, col, { speed: steam ? 0.3 : 0.7, up: steam ? 1.3 + w * 0.5 + st * 0.3 : 0.9 + w * 0.6, size: 0.22 + w * 0.08 + st * 0.1, life: steam ? 0.6 + st * 0.1 : 0.3 + w * 0.15, grav: steam ? -1.8 : 6, grow: steam ? 2.2 : 0, vx: fz * sgn * out - fx * (steam ? 0.9 : 0.4), vz: -fx * sgn * out - fz * (steam ? 0.9 : 0.4), spread: 0.1 });
       }
       // boost trail from the rear wheels, coloured by its kind: hot steam orange, warm steam white, hose blue
-      if ((k.boostT > 0 || k.hoseT > 0) && !reduced) {
+      if (k.boostT > 0 || k.hoseT > 0) {
         const bc = k.hoseT > 0 ? [0.6, 0.85, 1] : k.boostKind === 'hot' ? [1, 0.96, 0.92] : [0.96, 0.96, 0.98];
         for (const sgn of [-1, 1]) this.burst(k.x - fx * 0.8 + fz * 0.5 * sgn, k.y + 0.35, k.z - fz * 0.8 - fx * 0.5 * sgn, 2, bc, { speed: 0.5, up: 1.1, size: 0.28, life: 0.5, grav: -1.2, vx: -fx * 2.2, vz: -fz * 2.2, spread: 0.12, grow: 2.6 });
       }
@@ -245,10 +245,10 @@ export class Fx {
       }
     }
     this.emitAge = 0; this.emitShift = null;
-    for (const { k, e } of events) {
+    if (!reduced) for (const { k, e } of events) {
       // small and brief, so the crew stays in view
-      if (e.type === 'hit' || e.type === 'fumble') this.burst(k.x, k.y + 1.1, k.z, reduced ? 4 : 8, [0.62, 0.86, 0.97], { speed: 4.5, up: 5, size: 0.12, life: 0.45 });
-      if (e.type === 'boost' && (e.kind === 'hot' || e.kind === 'warm')) { const bf = Math.sin(k.yaw), bz = Math.cos(k.yaw); this.burst(k.x - bf * 0.9, k.y + 0.4, k.z - bz * 0.9, reduced ? 6 : 16, e.kind === 'hot' ? [1, 0.95, 0.9] : [0.97, 0.98, 1], { speed: 2.4, up: 2.2, size: 0.3, life: 0.55, grav: -0.6 }); }
+      if (e.type === 'hit' || e.type === 'fumble') this.burst(k.x, k.y + 1.1, k.z, 8, [0.62, 0.86, 0.97], { speed: 4.5, up: 5, size: 0.12, life: 0.45 });
+      if (e.type === 'boost' && (e.kind === 'hot' || e.kind === 'warm')) { const bf = Math.sin(k.yaw), bz = Math.cos(k.yaw); this.burst(k.x - bf * 0.9, k.y + 0.4, k.z - bz * 0.9, 16, e.kind === 'hot' ? [1, 0.95, 0.9] : [0.97, 0.98, 1], { speed: 2.4, up: 2.2, size: 0.3, life: 0.55, grav: -0.6 }); }
       if (e.type === 'pickup') this.burst(k.x, k.y + 1.6, k.z, 10, [0.9, 0.8, 1], { speed: 2, up: 2, size: 0.18, life: 0.5, grav: 0 });
       if (e.type === 'ticket') this.burst(k.x, k.y + 1.4, k.z, 5, [0.95, 0.76, 0.19], { speed: 1.5, up: 2, size: 0.15, life: 0.4, grav: 2 });
       if (e.type === 'bribe') this.burst(k.x, k.y + 1.6, k.z, 14, [0.95, 0.76, 0.19], { speed: 3, up: 4, size: 0.2, life: 0.8 });
@@ -260,15 +260,34 @@ export class Fx {
     for (let k = 0; k < MAXP; k++) {
       if (this.life[k] <= 0) { this.ps[k] = 0; continue; }
       this.life[k] -= dt;
+      // Only the fixed finish decoration remains in Reduced, with no travel or scaling.
+      if (reduced) { if (this.life[k] <= 0) this.ps[k] = 0; continue; }
       this.pv[k * 3 + 1] -= this.grav[k] * dt;
       this.pp[k * 3] += this.pv[k * 3] * dt; this.pp[k * 3 + 1] += this.pv[k * 3 + 1] * dt; this.pp[k * 3 + 2] += this.pv[k * 3 + 2] * dt;
       // rising steam swells as it goes; every bead shrinks away over its last quarter instead of popping off
       const age = this.maxLife[k] - this.life[k], q = Math.min(1, this.life[k] / (0.25 * this.maxLife[k]));
       this.ps[k] = this.life[k] <= 0 ? 0 : this.ps0[k] * (1 + this.grow[k] * age) * q * (2 - q);
     }
+    // Keep the active spray and thrust readable without a moving trail. These
+    // points are fixed to the tub. In Reduced only the finish uses live slots.
+    if (reduced) {
+      let i = MAXP;
+      for (const k of race.karts) {
+        const spray = k.sprayT > 0, thrust = k.boostT > 0 || k.hoseT > 0;
+        if (!spray && !thrust) continue;
+        const x = Math.sin(k.yaw), z = Math.cos(k.yaw);
+        for (let j = thrust ? -2 : 0; j < (spray ? 8 : 0); j++) {
+          const d = j < 0 ? -1.1 : 1.5 + j * 1.5, side = j < 0 ? (j + 1.5) : 0;
+          const o = --i * 3;
+          this.pp[o] = k.x + x * d + z * side; this.pp[o + 1] = k.y + (j < 0 ? 0.4 : 1); this.pp[o + 2] = k.z + z * d - x * side;
+          this.pc[o] = j < 0 ? 1 : 0.35; this.pc[o + 1] = 0.82; this.pc[o + 2] = 1;
+          this.ps[i] = j < 0 ? 0.28 : 0.17;
+        }
+      }
+    }
     const geo = this.points.geometry;
     geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.attributes.aSize.needsUpdate = true;
   }
   setScale(h) { this.points.material.uniforms.uScale.value = h * 1.2; }
-  clear() { this.life.fill(0); this.ps.fill(0); }
+  clear() { this.life.fill(0); this.ps.fill(0); this.next = 0; }
 }

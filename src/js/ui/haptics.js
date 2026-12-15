@@ -11,8 +11,22 @@ export const HAPTICS = {
   warm: { ms: 10, pad: [0.1, 0.4] },
   hot: { ms: 10, pad: [0.15, 0.7] },
 };
-const state = { on: false, reduced: false, count: 0, last: '' };
-export function setHaptics(on, reduced) { state.on = !!on; state.reduced = !!reduced; }
+const state = { on: false, reduced: false, count: 0, last: '', until: 0, motors: [] };
+export function setHaptics(on, reduced) {
+  state.on = !!on; state.reduced = !!reduced;
+  // Stop a pattern already in flight as well as gating the next event.
+  if (!on || reduced) stopHaptics();
+}
+export function stopHaptics() {
+  if (state.until > performance.now()) {
+    try { navigator.vibrate?.(0); } catch (e) { /* optional device */ }
+    for (const motor of state.motors) {
+      try { motor.reset?.()?.catch?.(() => {}); } catch (e) { /* disconnected */ }
+    }
+  }
+  state.until = 0;
+  state.motors.length = 0;
+}
 export const hapticInfo = () => ({ on: state.on, reduced: state.reduced, count: state.count, last: state.last });
 // the longest a pad buzz lasts, in ms (a pattern's pauses count, so a boost rumbles for its whole length)
 const total = (ms) => (Array.isArray(ms) ? ms.reduce((a, b) => a + b, 0) : ms);
@@ -20,11 +34,17 @@ export function haptic(name) {
   const h = HAPTICS[name];
   if (!h || !state.on || state.reduced) return;
   state.count++; state.last = name;
+  const duration = Math.max(40, total(h.ms));
+  state.until = performance.now() + duration;
+  state.motors.length = 0;
   try { if (navigator.vibrate) navigator.vibrate(h.ms); } catch (e) { /* some browsers refuse outside a gesture */ }
   try {
     for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
       const a = p && p.connected && (p.vibrationActuator || (p.hapticActuators && p.hapticActuators[0]));
-      if (a && a.playEffect) a.playEffect('dual-rumble', { duration: Math.max(40, total(h.ms)), strongMagnitude: h.pad[0], weakMagnitude: h.pad[1] }).catch(() => {});
+      if (a && a.playEffect) {
+        state.motors.push(a);
+        a.playEffect('dual-rumble', { duration, strongMagnitude: h.pad[0], weakMagnitude: h.pad[1] }).catch(() => {});
+      }
     }
   } catch (e) { /* no rumble motor */ }
 }

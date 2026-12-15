@@ -35,7 +35,7 @@ canvas[data-pixel], .hud canvas { image-rendering: pixelated; }
 .hud-tr { position: absolute; right: max(12px, env(safe-area-inset-right)); top: 10px; transform: scale(var(--hud-k)); transform-origin: top right; }
 .hud-item { position: absolute; left: 50%; top: 10px; transform: translateX(-50%) scale(var(--hud-k)); transform-origin: top center; display: flex; align-items: center; gap: 8px; }
 .hud-item .bubble { width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.95), rgba(190,240,255,0.55) 35%, rgba(240,170,255,0.45) 75%, rgba(255,255,255,0.25)); border: 3px solid rgba(26,20,16,0.85); box-shadow: 0 3px 0 rgba(0,0,0,0.35); }
-.hud-item.has .bubble { animation: pop 0.25s ease-out; }
+.hud-item.pop .bubble { animation: pop 0.25s ease-out; }
 .hud-item .tickets { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 10px; background: rgba(16,20,34,0.72); border: 2px solid var(--ink); font-size: 18px; }
 .tk-ico { width: 22px; height: 14px; background: linear-gradient(90deg, #F2C230 0 70%, #E8E0CC 70%); border: 2px solid var(--ink); border-radius: 2px; }
 @keyframes pop { from { transform: scale(0.6); } to { transform: scale(1); } }
@@ -63,7 +63,6 @@ canvas[data-pixel], .hud canvas { image-rendering: pixelated; }
 .hud-warn.still i { animation: none; }
 .hud-warn b { padding: 4px 8px; border-radius: 6px; background: rgba(110,30,22,0.94); border: 2px solid var(--ink); }
 @keyframes warn-pulse { from { opacity: 0.4; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .hud-warn i { animation: none; } }
 .hud-warn[data-edge="left"] { left: max(10px, env(safe-area-inset-left)); top: 44%; transform-origin: left center; }
 .hud-warn[data-edge="right"] { right: max(10px, env(safe-area-inset-right)); top: 44%; flex-direction: row-reverse; transform-origin: right center; }
 .hud-warn[data-edge="right"] i { transform: scaleX(-1); }
@@ -159,7 +158,7 @@ kbd { display: inline-block; padding: 0 5px; border: 2px solid var(--ink); borde
 /* C4-15: the Touch layout row is only for a device whose on-screen controls can show (body.touch-on, as set by P-N02) */
 body:not(.touch-on) .set-row.touch-only { display: none; }
 .set-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; }
-.set-note { margin: -2px 0 0; color: var(--mist); font-size: 13px; font-weight: 700; }
+.set-note, #motion-note { margin: -2px 0 0; color: var(--mist); font-size: 13px; font-weight: 700; }
 .set-row > span { width: 110px; font-weight: 800; color: var(--gold); }
 .chip { min-height: 44px; padding: 8px 14px; border-radius: 12px; border: 3px solid var(--ink); background: var(--lake-deep); color: #fff; font: 700 15px var(--font-ui); cursor: pointer; }
 .chip.sel { background: var(--shallows); box-shadow: inset 0 0 0 2px var(--steam); }
@@ -171,7 +170,6 @@ body:not(.touch-on) .set-row.touch-only { display: none; }
   .set-row > span { width: 100%; }
   .set-row.two > span { width: 6.5em; } /* two choices fit beside their label: keeps Settings on one phone screen */
 }
-@media (prefers-reduced-motion: reduce) { .hud-call { transition: none; } .hud-item.has .bubble { animation: none; } }
 
 /* ---------- portrait phones: two-row top HUD, smaller badges, minimap up top ---------- */
 @media (max-aspect-ratio: 4/5) {
@@ -253,7 +251,6 @@ body:not(.touch-on) .set-row.touch-only { display: none; }
 .award-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; width: min(520px, 90vw); }
 .award-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,0.25); font-weight: 700; }
 .award-list li b { color: var(--gold); }
-@media (prefers-reduced-motion: reduce) { .hud-task { transition: none; } }
 .fact-line, .voice { margin: 8px 0 0; font-style: italic; font-size: 14px; line-height: 1.35; color: var(--mist); text-wrap: balance; }
 .ccard .fact { font-style: italic; font-size: 13px; line-height: 1.3; color: #3A2E22; }
 .ccard:not(.postcard) .fact { color: var(--mist); }
@@ -537,7 +534,9 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
 @media (min-height: 501px) and (min-aspect-ratio: 1/1) { .hud-center { top: 124px; } .hud-task { top: 122px; } }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .hud-task { top: 100px; } }
 /* review captures freeze the render clock; the HUD's CSS transitions and animations jump to their end state with it */
-body.clock-frozen *, body.clock-frozen *::before, body.clock-frozen *::after { transition: none !important; animation: none !important; }
+body:is(.clock-frozen,.reduced-motion) *, body:is(.clock-frozen,.reduced-motion) *::before, body:is(.clock-frozen,.reduced-motion) *::after { transition: none !important; animation: none !important; }
+body.reduced-motion .mbtn:is(:focus,:active), body.reduced-motion .tb.on { transform: none; }
+#hud.held * { animation-play-state: paused; transition: none; }
 
 /* an empty item orb reads as an empty slot, not a dark ball */
 .hud-item:not(.has) .bubble { opacity: 1; background: rgba(16,30,48,0.55); border: 3px dashed rgba(233,251,255,0.7); }
