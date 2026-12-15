@@ -76,11 +76,11 @@ export function installHooks(App, api) {
       switch (name) {
         // held player input for following steps
         case 'input': App.held = args[0] || null; return true;
-        case 'hit': if (k) { const ok = fumble(k, r.rng.items, args[0] ?? 3); api.kartEvents(k); return ok; } return false;
+        case 'hit': if (k) { const first = k.events.length, ok = fumble(k, r.rng.items, args[0] ?? 3); api.kartEvents(k, first); return ok; } return false;
         // hand a kart (the player's by default) a sim event (wall, land, charge...) as a step would
         case 'event': {
           const t = args[1] != null && r ? r.karts[args[1]] : k;
-          if (t) { const ev = { ...args[0] }; t.events.push(ev); api.kartEvents(t); t.events.splice(t.events.indexOf(ev), 1); return true; }
+          if (t) { const ev = { ...args[0] }; t.events.push(ev); api.kartEvents(t, t.events.length - 1); t.events.splice(t.events.indexOf(ev), 1); return true; }
           return false;
         }
         // run one frame of race sound as if the race were live

@@ -17,6 +17,7 @@ const M0 = 85 + 80 + 38 * GAL_KG;
 const HOP_V = 3.4;
 // protected window after the fumble circle ends (s)
 const HIT_IMMUNE_T = 1.0;
+export const CIRCLE_T = 1.4;
 // power-slide charge thresholds (s)
 export const WARM_T = 0.85, HOT_T = 1.9;
 // Wall contact (S1-01). A touch costs speed once, in proportion to how square it is; staying against a wall
@@ -69,7 +70,10 @@ export function stepKart(k, inp, track, dt, env = {}) {
     k.stateT -= dt;
     if (k.stateT <= 0) {
       if (k.state === 'rescue') respawn(k, track);
-      if (k.state === 'circle') k.hitImmune = HIT_IMMUNE_T;
+      if (k.state === 'circle') {
+        k.hitImmune = HIT_IMMUNE_T;
+        if (k.dropped && !k.items[k.dropped]) k.events.push({ type: 'regrip', item: k.dropped });
+      }
       k.state = 'run';
       if (k.dropped) { k.items[k.dropped] = true; k.dropped = null; }
     }
@@ -257,7 +261,7 @@ export function fumble(k, rng, gal = 3) {
   const held = Object.keys(k.items).filter((id) => k.items[id]);
   const pick = held.length ? held[rng ? rng.int(held.length) : 0] : null;
   if (pick) { k.items[pick] = false; k.dropped = pick; }
-  k.state = 'circle'; k.stateT = 1.4; k.drift = 0; k.charge = 0; k.boostT = 0;
+  k.state = 'circle'; k.stateT = CIRCLE_T; k.drift = 0; k.charge = 0; k.boostT = 0;
   k.stats_.hits++; k.stats_.fumbles++;
   jolt(k.water, 0, 0, gal);
   k.events.push({ type: 'fumble', item: pick });

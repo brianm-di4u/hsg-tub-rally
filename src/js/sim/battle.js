@@ -29,6 +29,13 @@ function stepBattle(race, track, inputs, dt) {
     k.rowDist = k.water.gal;
     if (k.water.gal <= 0.2 && race.phase === 'race') {
       k.out = true; k.finished = true; k.finishT = race.time; k.state = 'run'; k.held = null;
+      // Race movement runs before elimination. A drain on the same tick cancels the catch.
+      const catchAt = k.events.findIndex(e => e.type === 'regrip');
+      if (catchAt >= 0) {
+        k.dropped = k.events.splice(catchAt, 1)[0].item;
+        k.items[k.dropped] = false;
+      }
+      k.hitImmune = 0;
       B.out.push(k.id);
       k.events.push({ type: 'drained' });
       race.events.push({ type: 'drained', kart: k.id });

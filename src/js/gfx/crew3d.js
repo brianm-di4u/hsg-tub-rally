@@ -78,6 +78,7 @@ export function buildCrewGeo(THREE, teamId, lod) {
     for (const n of ns) { nv += n.m.nv; ni += n.m.ni; }
     const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), part = new Float32Array(nv);
     const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    const cargo = [];
     let v0 = 0, i0 = 0;
     for (const { place: [pname, owner, role, M], m } of ns) {
       const pi = PART[pname], du = role === 't' ? T.print : role === 'h' ? T.faces[owner] || [0, 0] : null;
@@ -99,6 +100,7 @@ export function buildCrewGeo(THREE, teamId, lod) {
         uv[(v0 + i) * 2] = u; uv[(v0 + i) * 2 + 1] = w;
         part[v0 + i] = pi;
       }
+      if (role === 'i') cargo.push({ slot: Number(owner[3]), start: 3 * v0, count: 3 * m.nv });
       for (let i = 0; i < m.ni; i++) idx[i0 + i] = m.I[i] + v0;
       v0 += m.nv; i0 += m.ni;
     }
@@ -109,6 +111,7 @@ export function buildCrewGeo(THREE, teamId, lod) {
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setAttribute('aPart', new THREE.BufferAttribute(part, 1));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.userData.cargo = cargo;
     g.computeBoundingSphere();
     return g;
   };

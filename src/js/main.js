@@ -873,9 +873,9 @@ function showTrophy() {
 
 // One fixed simulation tick for the current race.
 // sounds, call-outs and camera shake from the player's sim events this step
-function playerFeedback(me) {
-  for (const e of me.events) {
-    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', blocked: 'snap', drained: 'splash', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
+function playerFeedback(me, events = me.events) {
+  for (const e of events) {
+    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', blocked: 'snap', drained: 'splash', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
     // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage)
     if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
     if (e.type === 'use') sfx(USE_CUE[e.item] || 'menu');
@@ -885,7 +885,7 @@ function playerFeedback(me) {
     haptic(e.type === 'wall' ? (e.v > 3 ? 'wall' : '') : e.type === 'charge' ? (e.stage >= 2 ? 'hot' : 'warm') : e.type);
     if (e.type === 'boost') { App.hud.flash(e.kind === 'hot' ? 'HOT STEAM!' : e.kind === 'start' ? 'GREAT START!' : e.kind === 'whim' ? 'JUDGES’ HEAD START!' : 'WARM STEAM', 'boost', 1); App.cam.punch = e.kind === 'hot' ? 6 : 4; App.cam.shake = Math.max(App.cam.shake, 0.25); }
     else if (e.type === 'falsestart') App.hud.flash('FALSE START! Too early on Push', 'bad', 1.6);
-    else if (e.type === 'fumble') { App.cam.shake = 0.8; App.views[me.id].flash = 1; }
+    else if (e.type === 'fumble') App.cam.shake = 0.8;
     // S2-02: say what it is
     else if (e.type === 'pickup' && ITEMS[e.item] && !(App.hud.callT > 0)) App.hud.flash(ITEMS[e.item].name + ': ' + ITEMS[e.item].tip, 'lap', 1.6);
     else if (e.type === 'wall' && e.v > 7) App.cam.shake = Math.min(1, e.v / 14);
@@ -905,11 +905,12 @@ function playerFeedback(me) {
   }
 }
 // test hooks that act on a kart outside a sim step (act('hit')) hand its events to the frame here, as a step would
-function kartEvents(k) {
-  for (const e of k.events) App.frameEvents.push({ k, e });
+function kartEvents(k, first) {
+  const events = k.events.slice(first);
+  for (const e of events) App.frameEvents.push({ k, e });
   const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
-  if (me === k) playerFeedback(k);
-  else if (me) for (const e of k.events) rivalEvent(me, k, e, r.time);
+  if (me === k) playerFeedback(k, events);
+  else if (me) for (const e of events) rivalEvent(me, k, e, r.time);
 }
 
 // S2-04: the way to a GREAT START, in the words of the device in use (Push pressed in the last half second before SCRUB!

@@ -198,7 +198,9 @@ export class Hud {
       el.pips.style.display = el.tk.parentNode.style.display = arena ? 'none' : '';
     }
     // Stock and remaining thrust are different quantities. A shield block consumes a layer too.
+    const protectedGrip = !me.out && me.hitImmune > 0;
     const effects = [];
+    if (protectedGrip) effects.push('Protected');
     if (!me.out && me.boostT > 0 && me.boostKind === 'jet') effects.push('Jet ' + (Math.ceil(me.boostT * 10) / 10).toFixed(1) + 's');
     if (!me.out && me.shield > 0) effects.push('Guard ×' + me.shield);
     const effect = effects.join(' · ');
@@ -209,10 +211,10 @@ export class Hud {
     const uses = me.held === 'loofah' && me.shield ? me.shield : me.heldN;
     const itemKey = (me.held || '') + ':' + (uses || 0);
     const boost = !me.out && me.boostT > 0 && me.boostKind === 'jet';
-    if (itemKey !== L.item || boost !== L.boost || L.layers !== me.shield) {
-      L.boost = boost; L.layers = me.shield;
+    if (itemKey !== L.item || boost !== L.boost || L.layers !== me.shield || L.safe !== protectedGrip) {
+      L.safe = protectedGrip; L.boost = boost; L.layers = me.shield;
       el.itemStatus.textContent = [me.held ? ITEMS[me.held]?.name + ' ×' + uses : '',
-        boost ? 'Jet active' : '', me.shield ? 'Guard ×' + me.shield : ''].filter(Boolean).join('. ');
+        protectedGrip ? 'Protected' : '', boost ? 'Jet active' : '', me.shield ? 'Guard ×' + me.shield : ''].filter(Boolean).join('. ');
     }
     if (itemKey !== L.item) { L.item = itemKey; this.drawItem(me.held, uses); }
     if (me.tickets !== L.tk) { L.tk = me.tickets; el.tk.textContent = me.tickets; el.tkL.textContent = me.tickets === 1 ? 'ticket' : 'tickets'; }

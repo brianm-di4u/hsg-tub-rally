@@ -105,6 +105,7 @@ function stepTask(race, k, inp, drv, dt) {
   // AI does the task in a time set by difficulty
   if (drv) {
     const need = { auto: def.secs || 1.6, timing: 1.4, mash: 2.0, alt: 2.4, hold: 1.8 }[def.kind] * (1.25 - drv.cls.aggro * 0.4);
+    if (def.kind === 'auto') T.duration = need;
     if (T.t >= need) { if (T.flub) T.failed = true; else T.ok = true; }
   } else {
     inp = inp || {};

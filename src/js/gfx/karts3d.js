@@ -7,6 +7,8 @@
 // Real rules shown on every tub: five-person team (captain rides and steers, four attendants push, rule 5), each
 // attendant holds their item (rule 7), pushers wear a head covering and suspenders (rule 10), a flag on a pole of
 // at least 3 ft (rule 16) and a rubber duck in the tub (rule 19). Source: 2026 official rules.
+import { CIRCLE_T } from '../sim/kart.js';
+import { TASKS } from '../sim/rules-real.js';
 import { Geo, hex, mul, mix } from './geom.js';
 import { partMat, MAX_PARTS, shadowsOn, PAL } from './brickmat.js';
 import { partDepthMat } from './shadows.js';
@@ -211,7 +213,7 @@ function hatGeo(g, style, col, trim, y, D) {
 
 // one brick figure in part space: torso part (hip, torso with uniform print, head with face print, hat, arms,
 // mitten hands, held item) and two legs (pivot at the hip)
-function figureGeo(g, D, team, parts, item, face) {
+function figureGeo(g, D, team, parts, item, face, cargo) {
   const C = team.colors, skin = hex(C.skin), shirt = hex(C.shirt), pants = hex(PAL.black), shoe = hex('#2B2E33');
   const s = D.seg, l = D.limb, uni = cellUV(...teamCell(team.id)), fc = cellUV(...FACE_CELL[face]);
   g.setPart(parts[0]);
@@ -226,11 +228,12 @@ function figureGeo(g, D, team, parts, item, face) {
     g.rbox([x0 - 0.008, 0.29, 0.38], [x1 + 0.008, 0.45, 0.51], skin, 0.035, D.hand);
   }
   if (item) {
-    const ic = hex(ITEM_COL[item]);
+    const start = g.p.length, ic = hex(ITEM_COL[item]);
     if (item === 'towel') { g.rbox([0.27, 0.06, 0.4], [0.33, 0.44, 0.52], ic, 0.02, l); g.rbox([0.275, 0.12, 0.395], [0.325, 0.16, 0.525], hex(PAL.red), 0.01, 0); }
     else if (item === 'mat') g.rbox([0.28, 0.12, 0.3], [0.32, 0.46, 0.62], ic, 0.015, l);
     else if (item === 'soap') g.rbox([0.24, 0.44, 0.41], [0.37, 0.52, 0.53], ic, 0.03, D.hand);
     else g.rbox([0.23, 0.32, 0.4], [0.37, 0.46, 0.55], ic, 0.06, D.hand);
+    cargo.push({ slot: ITEM_ORDER.indexOf(item), start, count: g.p.length - start });
   }
   for (let k = 0; k < 2; k++) {
     g.setPart(parts[1 + k]);
@@ -314,8 +317,8 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
     g.rbox([-0.055, -0.06, 0.35], [0.055, 0.07, 0.47], hex(C.skin), 0.035, D.hand);
   }
   // --- attendants
-  const faces = ['smile', 'shout', 'grin', 'smile'];
-  ATT.forEach((parts, i) => figureGeo(g, D, team, parts, ITEM_ORDER[i], faces[i]));
+  const cargo = [], faces = ['smile', 'shout', 'grin', 'smile'];
+  ATT.forEach((parts, i) => figureGeo(g, D, team, parts, ITEM_ORDER[i], faces[i], cargo));
   // --- water surface (its own see-through mesh, same part palette)
   wg.setPart(WATER);
   const wcol = hex(PAL.transLightBlue);
@@ -323,7 +326,30 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
     const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
     wg.triN([Math.sin(a0) * W * 0.84, 0, Math.cos(a0) * L * 0.88], [Math.sin(a1) * W * 0.84, 0, Math.cos(a1) * L * 0.88], [0, 0, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], wcol);
   }
-  return { geo: g.build(THREE, { parts: true }), water: wg.build(THREE, { parts: true }) };
+  const geo = g.build(THREE, { parts: true });
+  geo.userData.cargo = cargo;
+  return { geo, water: wg.build(THREE, { parts: true }) };
+}
+
+// Each KartView owns both geometries. Collapse only the missing node's triangles to a point,
+// including painted trim. The caster shares farGeo, so it sees the very same vertex change.
+// No extra part, draw, shader branch or per-frame upload. Save the exact floats on loss.
+function syncCargo(geo, items) {
+  const pos = geo.attributes.position;
+  for (const node of geo.userData.cargo) {
+    const missing = items?.[ITEM_ORDER[node.slot]] === false;
+    if (missing === !!node.saved) continue;
+    const { start, count } = node;
+    if (missing) {
+      node.saved = pos.array.slice(start, start + count);
+      pos.array.fill(0, start, start + count);
+    } else {
+      pos.array.set(node.saved, start);
+      node.saved = null;
+    }
+    pos.addUpdateRange(start, count);
+    pos.needsUpdate = true;
+  }
 }
 
 let blobTex = null;
@@ -382,7 +408,7 @@ export class KartView {
     // callers dispose `geo` when the tub leaves the scene
     this.geo = { dispose: () => { this.near.dispose(); this.farGeo.dispose(); this.water.geometry.dispose(); } };
     if (!opts.ghost) { this.mesh.userData.caster = true; this.mesh.userData.depthMat = partDepthMat(THREE, this.mat.uniforms.uParts, MAX_PARTS); this.mesh.userData.depthGeo = this.farGeo; }
-    this.wheelA = 0; this.roll = 0; this.pitch = 0; this.flash = 0; this.circleA = 0;
+    this.wheelA = 0; this.roll = 0; this.pitch = 0; this.circleA = 0;
     // smoothed acceleration; water spring [x, vx, z, vz]
     this.vPrev = null; this.acc = 0; this.slosh = [0, 0, 0, 0];
     // world position under each pusher, for FootBlobs
@@ -492,8 +518,10 @@ export class KartView {
     const ph = reduced && Math.abs(v) <= 0.5 ? 0 : k.runPhase;
     const ring = task && task.id === 'ring';
     const circling = k.state === 'circle' || ring;
-    if (ring) this.circleA = tt * (Math.PI * 2 / 1.8);
-    else if (circling) this.circleA += dt * (Math.PI * 2 / 1.4); else this.circleA = 0;
+    const fraction = ring ? tt / (task.duration || TASKS.ring.secs) : circling ? 1 - k.stateT / CIRCLE_T : 0;
+    this.circleA = Math.min(1, Math.max(0, fraction)) * 2 * Math.PI;
+    syncCargo(this.near, k.items);
+    syncCargo(this.farGeo, k.items);
     const jacks = task && task.id === 'jacks', pushups = task && task.id === 'pushups';
     ATT.forEach((parts, i) => {
       let [ax, hip, az, face] = P.att[i];
@@ -505,14 +533,13 @@ export class KartView {
         ax = Math.sin(a) * 1.5; az = Math.cos(a) * 1.7;
         face = a + Math.PI / 2; leanF = 0.2;
       }
-      const dropped = k.items && !k.items[ITEM_ORDER[i]];
       const rp = ring ? tt * 9 : ph;
       let swing = Math.sin(rp * 2 + i * 1.7) * (Math.abs(v) > 0.5 || circling ? 0.75 : 0.05);
       let hop = Math.abs(Math.sin(rp * 2 + i * 1.7)) * (Math.abs(v) > 0.5 || circling ? 0.07 : 0);
       let splay = 0;
       if (jacks) { const j = Math.abs(Math.sin(tt * 6 + i * 0.5)); hop = j * 0.28; splay = j * 0.35; swing = 0; leanF = 0; }
       if (pushups) { leanF = 1.25; hop = -0.32 + Math.abs(Math.sin(tt * 4 + i * 0.6)) * 0.12; swing = 0.5; }
-      this.setPart(parts[0], ax, hip + hop, az, leanF, face, 0, 1, 1, dropped ? 0.96 : 1);
+      this.setPart(parts[0], ax, hip + hop, az, leanF, face, 0);
       this.setPart(parts[1], ax, hip + hop, az, swing, face, -splay);
       this.setPart(parts[2], ax, hip + hop, az, -swing, face, splay);
       const e = M.elements;
@@ -545,8 +572,5 @@ export class KartView {
     }
     // the marker stays upright whatever the tub's lean and drift: undo the body rotation, then spin about the vertical
     if (this.marker) { this.marker.position.y = 2.2 + Math.sin(time * 3) * 0.08; this.marker.quaternion.copy(this.tmp.body).invert().multiply(this.tmp.spin.setFromAxisAngle(this.tmp.up, time * 1.5)); }
-    // hit flash
-    this.flash = reduced ? 0 : Math.max(0, this.flash - dt * 3);
-    this.mat.uniforms.uFlash.value.setScalar(this.flash * 0.6);
   }
 }

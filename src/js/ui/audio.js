@@ -36,7 +36,7 @@ const SOFT_CLIP = (() => {
 // music dips this much under the big cues
 const DUCK_DB = 6, DUCK_MS = 300;
 // Per-cue output trim, found with audioRender so every gameplay cue peaks 0.25 to 0.45 at the shipped volume.
-const CUE_TRIM = { quack: 3.48, splash: 13.2, steam: 7.8, snap: 4.727, whistle: 2.303, cheer: 7.3, bump: 6.03, pickup: 3.096, ticket: 4.856, boost: 6.7, hit: 4.2, ready: 6.581, go: 4.4, menu: 16.265, tick: 11, confirm: 3.6, trophy: 2.2, lap: 2.55, finish: 2.2, finalLap: 3.66, charge: 8.188, land: 6.03, swish: 10.293, record: 2.35, unlock: 3.0, alert: 2.91, low: 3.42, dry: 5.42, fall: 10.3 };
+const CUE_TRIM = { quack: 3.48, splash: 13.2, steam: 7.8, snap: 4.727, whistle: 2.303, cheer: 7.3, bump: 6.03, pickup: 3.096, regrip: 3.096, ticket: 4.856, boost: 6.7, hit: 4.2, ready: 6.581, go: 4.4, menu: 16.265, tick: 11, confirm: 3.6, trophy: 2.2, lap: 2.55, finish: 2.2, finalLap: 3.66, charge: 8.188, land: 6.03, swish: 10.293, record: 2.35, unlock: 3.0, alert: 2.91, low: 3.42, dry: 5.42, fall: 10.3 };
 const DUCKS = { boost: 1, hit: 1, finish: 1.9, trophy: 1.9, record: 1 };
 // the crowd roars on a lap, the last lap and the finish
 const SWELLS = { lap: 0.5, finalLap: 0.8, finish: 1 };
@@ -225,6 +225,12 @@ export const SFX = {
     tone(130, 0.1 + 0.06 * s, { type: 'triangle', vol: 0.14 * s, slide: 0.5, filter: 500 + 900 * s, det: 8 });
     noise(0.05 + 0.07 * s, { vol: 0.13 * s, type: 'lowpass', freq: 350 + 1500 * s });
   },
+  // A short, dry two-note clasp on actual retrieval. No tail to mask the next pickup.
+  regrip() {
+    noise(0.035, { vol: 0.05, type: 'highpass', freq: 4200 });
+    tone(440, 0.085, { type: 'triangle', vol: 0.12, det: 7 });
+    tone(660, 0.09, { type: 'triangle', vol: 0.12, at: 0.046, det: 7 });
+  },
   pickup() {
     [660, 880, 1320].forEach((f, i) => tone(f, 0.09, { type: 'triangle', vol: 0.12, at: i * 0.05, det: 7, rev: 0.12 }));
     noise(0.04, { vol: 0.05, type: 'highpass', freq: 5000 }); tone(1760, 0.14, { type: 'sine', vol: 0.05, at: 0.12 });
@@ -310,7 +316,7 @@ export function sfx(name, ...a) {
 
 // Continuous tub sounds, driven every frame by the player's tub: footsteps tick faster with speed, a rumble
 // rises with speed, slosh follows spilling.
-let footT = 0, rumble = null, slide = null, tub = null;
+let footPhase = null, rumble = null, slide = null, tub = null;
 // Power-slide voice: a tone and a hiss that climb with the charge, so Warm and Hot can be heard coming.
 // output level of the whole voice (cues sit well above it)
 const SLIDE_LEVEL = 0.13;
@@ -386,9 +392,11 @@ export function tubLoop(k, dt, active) {
   rumble.g.gain.setTargetAtTime(air ? 0 : Math.min(0.12, v * 0.006), ctx.currentTime, air ? 0.03 : 0.08);
   rumble.f.frequency.setTargetAtTime(160 + v * 18, ctx.currentTime, 0.1);
   slideUpdate(k, active, ctx.currentTime, true);
-  if (!active || !k || v < 0.8 || k.state === 'judge' || air) return;
-  footT -= dt;
-  if (footT <= 0) { footT = Math.max(0.07, 0.34 - v * 0.012); noise(0.035, { vol: 0.05, freq: 500 + Math.random() * 300, q: 1.5 }); }
+  // The lead attendant lands at each zero of sin(2 * runPhase), even during a slow recovery.
+  if (!active || !k || (v < 0.8 && k.state !== 'circle') || k.state === 'judge' || air) { footPhase = null; return; }
+  const phase = Math.floor(k.runPhase * 2 / Math.PI);
+  if (footPhase != null && phase > footPhase) noise(0.035, { vol: 0.05, freq: 500 + Math.random() * 300, q: 1.5 });
+  footPhase = phase;
   if (k.water.spillFx > 0.25 && Math.random() < 0.06) sfx('splash');
 }
 
