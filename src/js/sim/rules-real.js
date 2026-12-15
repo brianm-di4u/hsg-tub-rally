@@ -8,9 +8,8 @@
 //    Bath Toss, jumping jacks, push-ups, yodeling) before pushing on.
 //  - Finish with ≥ 10 gallons and all four items, or be disqualified (rules 8–9). Bath tickets are bribes
 //    (rule 17); the judges may hand out a head start on a whim (rule 18).
-import { makeRace } from './race.js';
+import { makeRace, finishLoad } from './race.js';
 import { fumble } from './kart.js';
-import { MIN_FINISH_GAL } from './water.js';
 import { TEAMS } from '../data/teams.js';
 
 export const TASKS = {
@@ -89,7 +88,8 @@ export function stepRow(race, track, inputs, dt) {
     // finish line
     if (k.rowDist >= R.len) {
       k.finished = true; k.finishT = race.time; race.finishOrder.push(k.id);
-      const items = Object.values(k.items).every(Boolean), water = k.water.gal >= MIN_FINISH_GAL;
+      k.finishLoad = finishLoad(k);
+      const items = !k.finishLoad.lost.length, water = !k.finishLoad.dry;
       if (!items || !water) { R.dq[k.id] = !water ? 'under 10 gallons' : 'missing an attendant item'; k.events.push({ type: 'dq', why: R.dq[k.id] }); }
       race.events.push({ type: 'finish', kart: k.id });
     }
@@ -135,7 +135,7 @@ export function finishHeat(race) {
   race.phase = 'done';
   const R = race.row;
   const rows = race.karts.map((k) => ({ kart: k.id, team: k.team, human: k.human, time: k.finished ? k.finishT : null, dq: R.dq[k.id] || (!k.finished ? 'did not finish' : null),
-    gal: Math.round(k.water.gal * 10) / 10, items: Object.values(k.items).filter(Boolean).length, tickets: k.tickets, refilled: Math.round(k.water.refilled * 10) / 10 }));
+    ...(k.finishLoad || finishLoad(k)) }));
   rows.sort((a, b) => (a.dq ? 1 : 0) - (b.dq ? 1 : 0) || (a.time ?? 1e9) - (b.time ?? 1e9));
   rows.forEach((r, i) => { r.place = i + 1; });
   race.results = rows;

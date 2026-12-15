@@ -48,7 +48,10 @@ canvas[data-pixel], .hud canvas { image-rendering: pixelated; }
 .pip-mat i { background: repeating-linear-gradient(90deg, #3FA8C0 0 3px, #2A7F95 3px 6px); }
 .pip-soap i { background: #F7B6CE; border-radius: 9px; }
 .pip-loofah i { background: radial-gradient(circle at 30% 40%, #E9CC94 20%, #C49A55 70%); border-radius: 50%; }
-.pip.lost { opacity: 0.35; }
+.pip.lost { color: #FFD5CB; }
+.pip.lost i { position: relative; }
+.pip.lost i::after { content: ''; position: absolute; background: #fff; width: 120%; height: 3px; top: 42%; left: -10%; transform: rotate(-35deg); }
+.hud-effects { position: absolute; right: 10px; top: 94px; padding: 3px 6px; border-radius: 5px; background: #102339; color: #FFF6C8; font: 600 16px/1.1 Jost, sans-serif; }
 .pip.lost i { background: repeating-linear-gradient(45deg, #333 0 3px, #666 3px 6px); }
 .hud-map { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: 10px; width: 150px; height: 150px; transform: scale(var(--hud-k)); transform-origin: bottom right; opacity: 0.92; }
 .hud-center { position: absolute; left: 0; right: 0; top: 30%; display: flex; flex-direction: column; align-items: center; gap: 10px; }

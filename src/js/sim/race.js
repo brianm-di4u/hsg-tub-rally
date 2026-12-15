@@ -148,6 +148,14 @@ export function stepRace(race, track, inputs, dt = DT) {
   }
 }
 
+// Keep the same crossing facts while other tubs finish or the driver opens Results.
+export function finishLoad(k) {
+  const lost = Object.keys(k.items).filter(id => !k.items[id]);
+  return { gal: Math.round(k.water.gal * 10) / 10, dry: k.water.gal < MIN_FINISH_GAL,
+    lost, items: Object.keys(k.items).length - lost.length, tickets: k.tickets,
+    refilled: Math.round(k.water.refilled * 10) / 10 };
+}
+
 function updateLaps(race, track, k, prevS) {
   const L = track.length, s = k.s, cps = track.cps;
   if (k.finished) return;
@@ -164,7 +172,8 @@ function updateLaps(race, track, k, prevS) {
       race.events.push({ type: 'lap', kart: k.id, lap: k.lap });
       if (k.lap > race.laps) {
         k.finished = true; k.finishT = race.time; race.finishOrder.push(k.id);
-        k.clean = k.water.gal >= MIN_FINISH_GAL && Object.values(k.items).every(Boolean);
+        k.finishLoad = finishLoad(k);
+        k.clean = !k.finishLoad.dry && !k.finishLoad.lost.length;
         race.events.push({ type: 'finish', kart: k.id });
       }
     }
@@ -195,11 +204,9 @@ export function finishRace(race, track) {
   est.sort((a, b) => a.t - b.t);
   race.results = est.map(({ k, t }, i) => ({
     place: i + 1, kart: k.id, team: k.team, human: k.human, time: t, estimated: !k.finished,
-    gal: Math.round(k.water.gal * 10) / 10, items: Object.values(k.items).filter(Boolean).length,
-    // S2-09: what a missed Clean Finish needs said
-    lost: Object.keys(k.items).filter((id) => !k.items[id]), dry: k.water.gal < MIN_FINISH_GAL,
+    ...(k.finishLoad || finishLoad(k)),
     clean: k.finished ? !!k.clean : k.water.gal >= MIN_FINISH_GAL && Object.values(k.items).every(Boolean),
-    points: POINTS[i] ?? 0, tickets: k.tickets, bestLap: k.lapTimes.length ? Math.min(...k.lapTimes) : null,
+    points: POINTS[i] ?? 0, bestLap: k.lapTimes.length ? Math.min(...k.lapTimes) : null,
   }));
   race.results.forEach((r) => { if (r.clean) r.points += 1; });
 }

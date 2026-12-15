@@ -41,13 +41,16 @@ export class Hud {
       <div class="hud-tr empty"><small class="hud-par" aria-hidden="true" hidden>GOLD</small><canvas class="hud-place" aria-hidden="true"></canvas></div>
       <div class="hud-item" aria-hidden="true"><div class="bubble"><canvas class="item-icon" width="48" height="48"></canvas></div><div class="tickets"><span class="tk-ico"></span><b class="tk-n">0</b><small class="tk-l">tickets</small></div><small class="item-name" aria-hidden="true"></small></div>
       <div class="hud-bl"><canvas class="hud-water" width="150" height="96" aria-hidden="true"></canvas><div class="hud-pips" aria-hidden="true"></div></div>
+      <div class="hud-effects" aria-hidden="true" hidden></div>
+      <div class="sr-only" role="status" id="item-status"></div>
+      <div class="sr-only" role="status" id="water-status"></div>
       <canvas class="hud-map" width="150" height="150" aria-hidden="true"></canvas>
       <div class="hud-center"><canvas class="hud-count" aria-hidden="true"></canvas><div class="hud-call" role="status" aria-live="polite"></div><p class="hud-fact" aria-hidden="true"></p><p class="hud-start" aria-hidden="true"></p><p class="hud-lm" aria-hidden="true"></p><button type="button" class="hud-skip" hidden></button></div>
       <div class="hud-warn" aria-hidden="true" hidden><b>INCOMING</b><span><i></i><i></i><i></i></span></div>
       <div class="hud-task" role="status" aria-live="assertive"><b class="t-name"></b><span class="t-how"></span><canvas class="t-meter" width="220" height="26" aria-hidden="true"></canvas></div>
       <div class="sr-only" aria-live="polite" id="hud-sr"></div>`;
     const q = (s) => root.querySelector(s);
-    this.el = { warn: q('.hud-warn'), lap: q('.hud-lap'), time: q('.hud-time'), timeC: q('.hud-timec'), place: q('.hud-place'), water: q('.hud-water'), pips: q('.hud-pips'), map: q('.hud-map'), count: q('.hud-count'), call: q('.hud-call'), fact: q('.hud-fact'), start: q('.hud-start'), lm: q('.hud-lm'), skipB: q('.hud-skip'), iname: q('.item-name'), icon: q('.item-icon'), tk: q('.tk-n'), tkL: q('.tk-l'), parL: q('.hud-par'), sr: q('#hud-sr'), item: q('.hud-item'), task: q('.hud-task'), tname: q('.t-name'), thow: q('.t-how'), tmeter: q('.t-meter') };
+    this.el = { itemStatus: q('#item-status'), effects: q('.hud-effects'), waterStatus: q('#water-status'), use: document.getElementById('t-item'), warn: q('.hud-warn'), lap: q('.hud-lap'), time: q('.hud-time'), timeC: q('.hud-timec'), place: q('.hud-place'), water: q('.hud-water'), pips: q('.hud-pips'), map: q('.hud-map'), count: q('.hud-count'), call: q('.hud-call'), fact: q('.hud-fact'), start: q('.hud-start'), lm: q('.hud-lm'), skipB: q('.hud-skip'), iname: q('.item-name'), icon: q('.item-icon'), tk: q('.tk-n'), tkL: q('.tk-l'), parL: q('.hud-par'), sr: q('#hud-sr'), item: q('.hud-item'), task: q('.hud-task'), tname: q('.t-name'), thow: q('.t-how'), tmeter: q('.t-meter') };
     this.el.pips.innerHTML = Object.keys(ITEM_ICONS).map((k) => `<span class="pip pip-${k}" title="${ITEM_NAMES[k]}"><i></i><em>${ITEM_LABELS[k]}</em></span>`).join('');
     this.last = {};
     this.callT = 0;
@@ -146,10 +149,22 @@ export class Hud {
       el.place.parentNode.classList.toggle('empty', this.par == null && !ORD[me.place]);
     }
     // water gauge
+    const arena = !!race.battle, low = !arena && me.water.gal < MIN_FINISH_GAL;
     const gal = Math.round(me.water.gal * 2) / 2;
+    const amount = arena && me.out ? 'OUT' : low && me.water.gal >= 9.5 ? '<10 GAL'
+      : me.water.gal > 0 && me.water.gal < 1 ? me.water.gal.toFixed(1) + ' GAL' : Math.round(me.water.gal) + ' GAL';
+    const label = (low ? 'LOW ' : '') + amount;
+    if (arena !== L.arena || low !== L.low || !!me.out !== L.out) {
+      el.waterStatus.textContent = arena ? (me.out ? 'Out of water' : 'Survive above 0.2 gallons')
+        : low ? 'Low water, below ten gallons' : 'Water at or above ten gallons';
+    }
     // S1-15: the surface tilts with the slosh, and a spill says what caused it
     const tilt = Math.round(Math.max(-TILT_MAX, Math.min(TILT_MAX, me.water.tf)) * 40), spilling = me.water.spillFx > SPILL_SHOW;
-    if (gal !== L.gal || me.water.cap !== L.cap || tilt !== L.tilt || spilling !== L.spilling) { L.gal = gal; L.cap = me.water.cap; L.tilt = tilt; L.spilling = spilling; this.drawWater(me.water, tilt / 40, spilling); }
+    if (low !== L.low || label !== L.label || arena !== L.arena || gal !== L.gal || me.water.cap !== L.cap || tilt !== L.tilt || spilling !== L.spilling) {
+      Object.assign(L, { gal, cap: me.water.cap, tilt, spilling, low, label, arena, out: !!me.out });
+      el.water.setAttribute('aria-label', label);
+      this.drawWater(me.water, tilt / 40, spilling, low, arena, label);
+    }
     if (me.water.spillFx > SPILL_CALL && !(this.callT > 0) && (L.spillN || 0) < SPILL_CALLS && race.time - (L.spillAt ?? -99) >= SPILL_GAP && race.phase === 'race' && !race.battle) {
       L.spillN = (L.spillN || 0) + 1; L.spillAt = race.time;
       this.flash(spillHint(me), 'bad', 2);
@@ -162,9 +177,32 @@ export class Hud {
     }
     // held item and tickets (heats without items have neither, so the orb and the counter are not shown)
     const noOrb = !!race.noItems;
+    if (L.use !== (!noOrb || me.task?.id === 'toss')) {
+      L.use = !noOrb || me.task?.id === 'toss';
+      if (el.use) { el.use.style.visibility = L.use ? '' : 'hidden'; el.use.disabled = !L.use; }
+    }
+    if (arena !== L.survival) {
+      L.survival = arena;
+      el.pips.style.display = el.tk.parentNode.style.display = arena ? 'none' : '';
+    }
+    // Stock and remaining thrust are different quantities. A shield block consumes a layer too.
+    const effects = [];
+    if (!me.out && me.boostT > 0 && me.boostKind === 'jet') effects.push('Jet ' + (Math.ceil(me.boostT * 10) / 10).toFixed(1) + 's');
+    if (!me.out && me.shield > 0) effects.push('Guard ×' + me.shield);
+    const effect = effects.join(' · ');
+    if (effect !== L.effect) {
+      L.effect = effect; el.effects.hidden = !effect; el.effects.textContent = effect;
+    }
     if (noOrb !== L.noOrb) { L.noOrb = noOrb; el.item.style.display = noOrb ? 'none' : ''; }
-    const itemKey = (me.held || '') + ':' + (me.heldN || 0);
-    if (itemKey !== L.item) { L.item = itemKey; this.drawItem(me.held, me.heldN); }
+    const uses = me.held === 'loofah' && me.shield ? me.shield : me.heldN;
+    const itemKey = (me.held || '') + ':' + (uses || 0);
+    const boost = !me.out && me.boostT > 0 && me.boostKind === 'jet';
+    if (itemKey !== L.item || boost !== L.boost || L.layers !== me.shield) {
+      L.boost = boost; L.layers = me.shield;
+      el.itemStatus.textContent = [me.held ? ITEMS[me.held]?.name + ' ×' + uses : '',
+        boost ? 'Jet active' : '', me.shield ? 'Guard ×' + me.shield : ''].filter(Boolean).join('. ');
+    }
+    if (itemKey !== L.item) { L.item = itemKey; this.drawItem(me.held, uses); }
     if (me.tickets !== L.tk) { L.tk = me.tickets; el.tk.textContent = me.tickets; el.tkL.textContent = me.tickets === 1 ? 'ticket' : 'tickets'; }
     // minimap with every tub (rivals as dots, you as an arrow)
     this.drawMap(race, me);
@@ -200,36 +238,46 @@ export class Hud {
     }
     g.strokeStyle = '#FFF6C8'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2);
   }
-  drawWater(w, tilt = 0, spilling = false) {
+  drawWater(w, tilt, spilling, low, arena, label) {
     const c = this.el.water, g = c.getContext('2d'), W = c.width, H = c.height;
     g.clearRect(0, 0, W, H);
     const fill = w.cap ? w.gal / w.cap : 0;
     // tub silhouette (side view): rim, bowl, claw feet
     const x0 = 12, x1 = W - 12, top = 18, bot = 70;
-    g.fillStyle = 'rgba(16,20,34,0.72)'; roundRect(g, 2, 2, W - 4, H - 4, 12); g.fill();
     g.save();
     g.beginPath(); g.moveTo(x0, top); g.lineTo(x1, top); g.quadraticCurveTo(x1 - 4, bot, x1 - 26, bot); g.lineTo(x0 + 26, bot); g.quadraticCurveTo(x0 + 4, bot, x0, top); g.closePath();
     g.fillStyle = '#E9E4DA'; g.fill();
     g.clip();
     const wy = bot - (bot - top) * fill;
-    g.fillStyle = fill < MIN_FINISH_GAL / w.cap ? '#E2574C' : '#3FA8C0';
+    g.fillStyle = low ? '#E2574C' : '#3FA8C0';
     // the surface leans with the slosh: water banks up behind the tub when it accelerates (tf < 0)
     const lean = -tilt * TILT_SLOPE * (W / 2);
     g.beginPath(); g.moveTo(0, wy - lean); g.lineTo(W, wy + lean); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
     // stripes on the water (pattern cue, not colour alone)
     g.fillStyle = 'rgba(255,255,255,0.28)'; for (let x = -20; x < W; x += 12) { g.beginPath(); g.moveTo(x, wy); g.lineTo(x + 6, wy); g.lineTo(x + 6 - 30, bot + 10); g.lineTo(x - 30, bot + 10); g.fill(); }
+    if (low) {
+      // Cross the whole bowl even when there is too little liquid for a visible stripe.
+      g.strokeStyle = '#401D26'; g.lineWidth = 3; g.beginPath();
+      for (let x = -60; x < W; x += 14) {
+        g.moveTo(x, top); g.lineTo(x + 52, bot);
+        g.moveTo(x, bot); g.lineTo(x + 52, top);
+      }
+      g.stroke();
+    }
     // 10-gallon line
     const ly = bot - (bot - top) * (MIN_FINISH_GAL / w.cap);
     g.restore();
     g.strokeStyle = '#2A1A10'; g.lineWidth = 3; g.beginPath(); g.moveTo(x0, top); g.lineTo(x1, top); g.quadraticCurveTo(x1 - 4, bot, x1 - 26, bot); g.lineTo(x0 + 26, bot); g.quadraticCurveTo(x0 + 4, bot, x0, top); g.stroke();
-    g.setLineDash([5, 3]); g.strokeStyle = '#FFF6C8'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0 + 4, ly); g.lineTo(x1 - 4, ly); g.stroke(); g.setLineDash([]);
-    // the 10-gallon mark on its own dark tile inside the gauge, large enough to read at a glance on a phone
-    g.fillStyle = '#2A1A10'; g.beginPath(); g.roundRect(x1 - 30, ly - 9, 24, 18, 4); g.fill();
-    g.fillStyle = '#FFF6C8'; g.font = 'bold 14px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('10', x1 - 18, ly + 5); g.textAlign = 'left';
+    if (!arena) {
+      g.setLineDash([5, 3]); g.strokeStyle = '#FFF6C8'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0 + 4, ly); g.lineTo(x1 - 4, ly); g.stroke(); g.setLineDash([]);
+      // the 10-gallon mark on its own dark tile inside the gauge, large enough to read at a glance on a phone
+      g.fillStyle = '#2A1A10'; g.beginPath(); g.roundRect(x1 - 30, ly - 9, 24, 18, 4); g.fill();
+      g.fillStyle = '#FFF6C8'; g.font = 'bold 14px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('10', x1 - 18, ly + 5); g.textAlign = 'left';
+    }
     for (const fx of [x0 + 22, x1 - 22]) { g.fillStyle = '#C9A24A'; g.fillRect(fx - 4, bot, 8, 7); }
     if (spilling) { g.fillStyle = '#FF9A8C'; g.font = 'bold 12px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('SPILLING', W / 2, 14); }
-    g.fillStyle = '#FFFFFF'; g.font = 'bold 15px system-ui, sans-serif'; g.textAlign = 'center';
-    g.fillText(`${w.gal.toFixed(0)} GAL`, W / 2, H - 6); g.textAlign = 'left';
+    g.fillStyle = '#FFFFFF'; g.font = '600 20px Jost, sans-serif'; g.textAlign = 'center';
+    g.fillText(label, W / 2, H - 5); g.textAlign = 'left';
   }
   drawItem(id, n) {
     const g = this.el.icon.getContext('2d');
@@ -240,12 +288,24 @@ export class Hud {
     this.el.iname.textContent = id && ITEMS[id] ? ITEMS[id].name : '';
     if (!id) return;
     drawItemIcon(g, id, 24, 24, 18);
-    if (n > 1) { g.fillStyle = '#1A1410'; g.beginPath(); g.roundRect(26, 30, 22, 18, 5); g.fill(); g.fillStyle = '#FFFFFF'; g.font = 'bold 15px system-ui'; g.textAlign = 'center'; g.fillText('×' + n, 37, 44); g.textAlign = 'left'; }
+    if (n > 1 || id === 'jet3' || id === 'loofah') { g.fillStyle = '#1A1410'; g.beginPath(); g.roundRect(26, 30, 22, 18, 5); g.fill(); g.fillStyle = '#FFFFFF'; g.font = 'bold 15px system-ui'; g.textAlign = 'center'; g.fillText('×' + n, 37, 44); g.textAlign = 'left'; }
   }
   drawMap(race, me) {
     if (!this.mapCache) return;
     const c = this.el.map, g = c.getContext('2d');
     g.clearRect(0, 0, c.width, c.height);
+    if (race.row) {
+      const x = d => 12 + 126 * (this.mirror ? 1 - d : d);
+      g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.moveTo(12, 75); g.lineTo(138, 75); g.stroke();
+      g.fillStyle = '#71DDF0';
+      for (const st of race.row.stops) g.fillRect(x(this.track.ds(race.row.s0, st.s) / race.row.len) - 2, 54, 4, 42);
+      for (const k of race.karts) {
+        const px = x(Math.max(0, Math.min(1, k.rowDist / race.row.len)));
+        g.fillStyle = k === me ? '#FFDC69' : '#fff';
+        g.fillRect(px - 7, k === me ? 72 : 49 - k.id * 14, 14, 14);
+      }
+      return;
+    }
     g.drawImage(this.mapCache, 0, 0);
     for (const k of race.karts) {
       if (k === me) continue;
