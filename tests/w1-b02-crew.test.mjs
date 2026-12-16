@@ -282,15 +282,21 @@ export const tests=[
       const a=TR_APP.App,r=a.race,v=a.views[r.player],k=r.karts[r.player],cam=a.renderer.camera;
       const old=cam.position.clone(), trace=[];
       try {
-        for(const d of [15,55,15]){
-          cam.position.set(k.x,k.y+d,k.z);
+        // LOD uses horizontal road distance. Straddle High's 40 m boundary in both directions.
+        for(const d of [15,39.9,40.1,55,39.9,15]){
+          cam.position.set(k.x+d,k.y,k.z);
           v.update(k,{x:k.x,y:k.y,z:k.z,groundY:k.y,yaw:k.yaw},0,a.motionTime);
-          trace.push([v.mesh.geometry===v.near,v.mesh.geometry===v.mesh.userData.depthGeo,v.circleA]);
+          trace.push([d,v.mesh.geometry===v.near,v.mesh.geometry===v.mesh.userData.depthGeo,v.circleA]);
+          const g=v.mesh.geometry, nodes=g.userData.cargo;
+          if(nodes.length!==4||nodes.some(n=>g.attributes.position.array.subarray(n.start,n.start+n.count).every(x=>x===0)!==(n.slot===0)))
+            throw Error('High accessory mismatch at '+d);
         }
       } finally {cam.position.copy(old);}
       return [!!a.shadow,trace];
     });
-    t.equal(pass,[true,[[true,false,s.angle],[false,true,s.angle],[true,false,s.angle]]],'shared High caster and fixed orbit across distance');
+    t.log('High XZ distance, near, depth, angle',JSON.stringify(pass));
+    t.equal(pass,[true,[[15,true,false,s.angle],[39.9,true,false,s.angle],[40.1,false,true,s.angle],
+      [55,false,true,s.angle],[39.9,true,false,s.angle],[15,true,false,s.angle]]],'shared High caster and fixed orbit across distance');
     await t.game('step',77);check(t,await frame(t,'high-back',true),null);
     await closeup(t,'high-back');
   }},
