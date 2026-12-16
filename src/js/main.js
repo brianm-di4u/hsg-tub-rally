@@ -644,6 +644,19 @@ function selectMenu(act, data) {
     case 'rowIntroBack': App.screens.show('rowIntro', { team: F.team, bracket: App.row.bracket }); break;
     case 'rowFinal': startRace({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: App.row.bracket.final, label: 'Final', classId: F.classId }); break;
     case 'rowAwards': showRowAwards(); break;
+    case 'rowRetry': {
+      const R = App.row, previous = R.heats.indexOf(App.race);
+      if (previous >= 0) R.heats.length = previous;
+      if (App.race.row.label === 'Semifinal') R.bracket.final = null;
+      R.bracket.champion = null;
+      startRace({ ...App.raceOpts });
+      break;
+    }
+    case 'fanVote':
+      App.row.vote = data.id;
+      showRowAwards();
+      App.screens.root.querySelector('[data-act="fanVote"][aria-pressed="true"]')?.focus();
+      break;
     case 'gp': case 'quick': case 'timetrial':
       App.flow = { mode: act, team: s.lastTeam, classId: lastClass() };
       App.screens.app.setupOpen = null;
@@ -785,7 +798,7 @@ function simulateHeat(teams, label) {
   for (let i = 0; i < 60 * 130 && h.phase !== 'done'; i++) stepRace(h, App.track, [], DT);
   return h;
 }
-function heatWinner(h) { const w = h.results.find((r) => !r.dq); return w ? w.team : null; }
+function heatWinner(h) { return h.results.find(r => r.eligible)?.team || null; }
 function onHeatDone(r) {
   if (!App.flow || App.flow.mode !== 'row') App.flow = { mode: 'row', team: App.raceOpts.team, classId: r.classId };
   if (!App.row) App.row = { bracket: makeBracket(TEAMS.find((t) => t.id === App.flow.team).div, App.flow.team, makeRng(r.seed)), heats: [] };
@@ -800,24 +813,24 @@ function onHeatDone(r) {
     const other = R.bracket.semis.find((p) => !p.includes(App.flow.team));
     const oh = simulateHeat(other, 'Semifinal');
     R.heats.push(oh);
-    const myWin = me && me.place === 1 && !me.dq;
+    const myWin = humanWin(r);
     R.bracket.final = [heatWinner(r), heatWinner(oh)].filter(Boolean);
-    const msg = myWin ? `You won your heat! ${oh.results[0] ? 'The other semifinal went to ' + teamName(heatWinner(oh)) + '.' : ''}` : me && me.dq ? `Disqualified: ${me.dq}.` : 'Out in the semifinal.';
+    const msg = myWin ? `You won your heat! ${heatWinner(oh) ? 'The other semifinal went to ' + teamName(heatWinner(oh)) + '.' : 'No one qualified in the other semifinal.'}` : me && me.dq ? `Disqualified: ${me.dq}.` : 'Out in the semifinal.';
     App.screens.show('rowResult', { results: r.results, title: myWin ? 'INTO THE FINAL!' : 'SEMIFINAL', msg, next: myWin ? { act: 'rowFinal', label: 'Race the final' } : { act: 'rowAwards', label: 'Final and awards' } });
   } else {
     R.bracket.champion = heatWinner(r);
-    const won = me && me.place === 1 && !me.dq;
+    const won = humanWin(r);
     App.screens.show('rowResult', { results: r.results, title: won ? 'DIVISION CHAMPS!' : 'FINAL', msg: won ? 'You win the Division Cup!' : me && me.dq ? `Disqualified: ${me.dq}.` : `${teamName(R.bracket.champion)} take the Division Cup.`, next: { act: 'rowAwards', label: 'Awards ceremony' } });
   }
 }
 function teamName(id) { const t = TEAMS.find((x) => x.id === id); return t ? t.name : '–'; }
 function showRowAwards() {
   const R = App.row;
-  if (!R.bracket.champion) {
+  if (!R.bracket.champion && !R.heats.some(h => h.row.label === 'Final')) {
     if (R.bracket.final && R.bracket.final.length === 2 && !R.bracket.final.includes(App.flow.team)) { const fh = simulateHeat(R.bracket.final, 'Final'); R.heats.push(fh); R.bracket.champion = heatWinner(fh); }
     else if (R.bracket.final && R.bracket.final.length === 1) R.bracket.champion = R.bracket.final[0];
   }
-  App.screens.show('awards', { a: awards(R.heats, makeRng((Math.random() * 1e9) | 0)), champion: R.bracket.champion, division: R.bracket.division });
+  App.screens.show('awards', { a: awards(R.heats, null, R.vote), champion: R.bracket.champion, division: R.bracket.division });
 }
 
 // What the Daily Race and Records screens show: the saved results against today's date

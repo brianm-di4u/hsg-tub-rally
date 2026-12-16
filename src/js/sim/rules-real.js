@@ -57,7 +57,8 @@ export function makeHeat(track, opts) {
     const d = (i - (race.karts.length - 1) / 2) * 4.2;
     const p = track.point(C.s0 - 2, d);
     k.x = p.x; k.z = p.z; k.y = p.y; k.yaw = Math.atan2(c.tx, c.tz); k.s = track.wrapS(C.s0 - 2); k.safeS = k.s;
-    k.lap = 1; k.rowDist = 0; k.stopDone = {}; k.task = null;
+    k.lap = 1; k.rowDist = -2; k.rowPrev = k.s; k.rowStarted = false;
+    k.stopDone = {}; k.tasksWon = 0; k.task = null;
   });
   // the judges' whim: sometimes one team gets a head start (rule 18)
   const r = race.rng.race;
@@ -69,24 +70,31 @@ export function makeHeat(track, opts) {
 
 // called by stepRace for mode 'row' after the karts move
 export function stepRow(race, track, inputs, dt) {
+  if (race.phase === 'done') return;
   const R = race.row;
   race.karts.forEach((k, i) => {
     if (k.finished || R.dq[k.id]) return;
-    const along = track.ds(R.s0, k.s);
-    k.rowDist = along < -50 ? along + track.length : along;
-    // judge stops
+    // The event is an open straight on a closed spline. Integrate signed
+    // movement between samples, including negative travel behind the grid.
+    const previous = k.rowDist;
+    k.rowDist += track.ds(k.rowPrev, k.s);
+    k.rowPrev = k.s;
+    if (previous < 0 && k.rowDist >= 0) k.rowStarted = true;
+    // Only the first unresolved judge may accept this team.
     for (const [j, st] of R.stops.entries()) {
       if (k.stopDone[j]) continue;
-      const ds = track.ds(st.s, k.s);
-      if (ds >= -st.len / 2 && ds <= st.len / 2 && !k.task) {
+      const ds = k.rowDist - track.ds(R.s0, st.s);
+      if (k.rowStarted && Math.abs(ds) <= st.len / 2 && !k.task) {
         k.task = { j, id: st.task, t: 0, n: 0, last: null, hold: 0, ok: false, marker: 0, flub: !!race.drivers[i] && TASKS[st.task].kind !== 'auto' && race.rng.race.chance(TASK_FLUB[race.drivers[i].cls.id] ?? 0) };
         k.state = 'judge'; k.stateT = 99; k.drift = 0; k.boostT = 0;
         k.events.push({ type: 'judge', task: st.task });
       }
+      break;
     }
     if (k.task) stepTask(race, k, inputs[i], race.drivers[i], dt);
     // finish line
-    if (k.rowDist >= R.len) {
+    if (k.rowStarted && previous < R.len && k.rowDist >= R.len &&
+        !k.task && R.stops.every((st, j) => k.stopDone[j])) {
       k.finished = true; k.finishT = race.time; race.finishOrder.push(k.id);
       k.finishLoad = finishLoad(k);
       const items = !k.finishLoad.lost.length, water = !k.finishLoad.dry;
@@ -131,7 +139,10 @@ function stepTask(race, k, inp, drv, dt) {
       race.row.fails = (race.row.fails || 0) + 1;
       fumble(k, race.rng.items, 3);
       k.events.push({ type: 'taskFail', task: T.id, item: k.dropped });
-    } else k.events.push({ type: 'taskDone', task: T.id });
+    } else {
+      if (def.kind !== 'auto') k.tasksWon++;
+      k.events.push({ type: 'taskDone', task: T.id });
+    }
   }
 }
 
@@ -142,7 +153,8 @@ export function finishHeat(race) {
   const rows = race.karts.map((k) => {
     const load = k.finishLoad || finishLoad(k);
     const dq = R.dq[k.id] || (!k.finished ? 'did not finish' : null);
-    return { kart: k.id, team: k.team, human: k.human, time: load.at, dq, eligible: !dq, ...load };
+    return { kart: k.id, team: k.team, human: k.human, time: load.at, dq, eligible: !dq,
+      tasksWon: k.tasksWon, stops: Object.keys(k.stopDone).length, ...load };
   });
   rows.sort((a, b) => (a.dq ? 1 : 0) - (b.dq ? 1 : 0) || (a.time ?? 1e9) - (b.time ?? 1e9));
   rows.forEach((r, i) => { r.place = i + 1; });
@@ -160,23 +172,24 @@ export function makeBracket(division, human, rng) {
 }
 
 // Awards ceremony (game rules; categories from coverage of the real event)
-export function awards(heats, rng) {
+export function awards(heats, rng, vote) {
   const all = {};
   for (const h of heats) for (const r of h.results) {
     const a = all[r.team] || (all[r.team] = { team: r.team, best: Infinity, tickets: 0, refilled: 0, gal: 0, items: 0, heats: 0, human: r.human });
     if (r.time != null && !r.dq) a.best = Math.min(a.best, r.time);
-    a.tickets += r.tickets || 0; a.refilled += r.refilled || 0;
-    a.gal += r.gal || 0; a.items += r.items || 0; a.heats++;
+    a.tasks = (a.tasks || 0) + (r.tasksWon || 0);
+    a.tickets += r.tickets || 0; a.refilled += r.rawRefilled ?? r.refilled ?? 0;
+    a.gal += r.rawGal ?? r.gal ?? 0; a.items += r.items || 0; a.heats++;
   }
   for (const a of Object.values(all)) { a.gal /= a.heats; a.items /= a.heats; }
   const list = Object.values(all);
   const pick = (f) => list.slice().sort(f)[0]?.team;
   return {
-    bestOverall: pick((a, b) => a.best - b.best),
+    bestOverall: list.filter(a => Number.isFinite(a.best)).sort((a, b) => a.best - b.best)[0]?.team,
     // spirit: every item kept and the most water carried to the line
     mostSpirit: pick((a, b) => b.items - a.items || b.gal - a.gal || a.best - b.best),
-    // the judges' taste is a mystery (rule 13)
-    mostOriginal: list[rng.int(list.length)]?.team,
-    fanAward: pick((a, b) => b.refilled - a.refilled),
+    mostOriginal: pick((a, b) => b.tasks - a.tasks || b.gal - a.gal || a.team.localeCompare(b.team)),
+    fanAward: list.some(a => a.team === vote) ? vote : pick((a, b) => b.refilled - a.refilled),
+    candidates: list.map(a => a.team),
   };
 }

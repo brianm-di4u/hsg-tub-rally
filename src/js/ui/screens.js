@@ -492,9 +492,11 @@ ${rivalsHelp()}
     <div class="panel results" role="dialog" aria-label="Heat result">
       <canvas data-pixel="${title}" data-scale="5"></canvas>
       <p class="sub long">${msg}</p>
+      ${results.filter(r => r.human && r.dq && r.lost?.length).map(r => `<p class="sub">Missing at the line · ${r.lost.map(id => ITEM_WORDS[id]).join(', ')}</p>`).join('')}
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th><th>Items</th><th></th></tr></thead><tbody>
       ${results.map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.dq ? '–' : r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.time != null ? fmtTime(r.time) : '–'}</td><td>${waterResult(r)}</td><td>${r.items}/4</td><td>${r.dq ? `<b class="dq">DQ: ${r.dq}</b>` : ''}</td></tr>`).join('')}
       </tbody></table>
+      ${results.some(r => r.human && r.dq) ? `<div class="menu">${btn('rowRetry', 'Retry this heat')}</div>` : ''}
       <nav class="menu row">${btn(next.act, next.label, 'autofocus')}${btn('quit', 'Title', 'data-back')}</nav>
     </div>`,
   awards: (app, { a, champion, division }) => `
@@ -507,7 +509,8 @@ ${rivalsHelp()}
         <li><b>Most Original</b>${awardWinner(a.mostOriginal)}</li>
         <li><b>Fan Favorite</b>${awardWinner(a.fanAward)}</li>
       </ul>
-      <p class="fineprint">Award categories follow coverage of the real event; winners here are decided by game rules (and the judges' whims).</p>
+      <p class="fineprint">Most Original goes to the crew with the most successful timed tasks. Ties go to the higher average water level. Fan Favorite goes to the crew that refilled the most water unless you vote.</p>
+      ${a.candidates?.length ? `<div class="menu" role="group" aria-label="Vote for Fan Favorite">${a.candidates.map(id => btn('fanVote', 'Vote for ' + TEAM_BY_ID[id].name, `data-id="${id}" aria-pressed="${id === a.fanAward}"`)).join('')}</div>` : ''}
       <nav class="menu row">${btn('quit', 'Back to title', 'autofocus data-back')}</nav>
     </div>`,
   credits: () => `

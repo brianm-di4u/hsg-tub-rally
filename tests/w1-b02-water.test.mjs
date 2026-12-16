@@ -14,7 +14,8 @@ function crossing(row, gal, missing) {
   const k = r.karts[r.player];
   k.items.mat = !missing; k.water.gal = gal;
   if (row) {
-    k.rowDist = r.row.len; k.s = r.row.s1 + .01; k.stopDone = { 0: true, 1: true, 2: true };
+    k.rowStarted = true; k.rowDist = r.row.len - .02; k.rowPrev = r.row.s1 - .02;
+    k.s = r.row.s1 + .01; k.stopDone = { 0: true, 1: true, 2: true };
     stepRow(r, tr, [], DT);
   } else {
     tr.zones = []; // isolate classification from passive refill

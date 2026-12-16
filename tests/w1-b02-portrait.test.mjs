@@ -159,7 +159,9 @@ export const tests=[
     for(const lefty of [false,true]) {
       await prefs(t,'lefty',lefty);await prefs(t,'autoPush',true);
       await t.game('newGame',{mode:'row',paused:true,team:'engine-six',heatTeams:['engine-six','lather-linen'],label:'Semifinal'});
-      await t.game('act','skipCountdown'); await t.game('act','teleport',rowCourse(track).stops[2],0);
+      await t.game('act','skipCountdown');
+      await t.page.evaluate(()=>{const r=TR_APP.App.race; r.karts[r.player].stopDone={0:true,1:true};});
+      await t.game('act','teleport',rowCourse(track).stops[2],0);
       await t.game('step',12); await t.waitFrames(4);
       t.expect(/JUMPING JACKS/.test(await t.page.locator('.hud-task .t-name').textContent()),'judge requests Jumping Jacks');
       await hud(t,'judge'); await t.shot('judge-'+lefty);
@@ -246,7 +248,7 @@ export const tests=[
       const hidden=()=>t.page.evaluate(()=>document.querySelector('#t-item').disabled);
       t.expect(await hidden(),mode+' unavailable');
       if(mode!=='toss')continue;
-      await t.page.evaluate(()=>__game.act('teleport',TR_APP.App.race.row.stops[1].s,0));
+      await t.page.evaluate(()=>{const r=TR_APP.App.race; r.karts[r.player].stopDone={0:true}; __game.act('teleport',r.row.stops[1].s,0);});
       await t.game('step',1);await t.waitFrames(2);
       t.expect(!(await hidden()),'Toss action available');
       t.equal(await t.page.locator('.hud-task.show').count(),1,'one task');
