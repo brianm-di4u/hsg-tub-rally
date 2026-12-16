@@ -18,7 +18,10 @@ function installFixture() {
   Storage.prototype.getItem = function (key) { if (key === 'hsg-tub-rally-v1' && f.readFails) throw Error('fixture blocked read'); return get.call(this, key); };
   Storage.prototype.setItem = function (key, value) { if (key === 'hsg-tub-rally-v1' && f.writeFails) throw Error('fixture failed write'); return set.call(this, key, value); };
 }
-const parsed = (t) => t.page.evaluate(() => JSON.parse(window.__saveFixture.raw()));
+const parsed = t => t.page.evaluate(async () => {
+  await TR_APP.App.saving;
+  return JSON.parse(window.__saveFixture.raw());
+});
 const raw = (t) => t.page.evaluate(() => window.__saveFixture.raw());
 const replace = (t, value) => t.page.evaluate((value) => window.__saveFixture.replace(value), value);
 const faults = (t, value) => t.page.evaluate((value) => Object.assign(window.__saveFixture, value), value);
@@ -66,6 +69,7 @@ async function settings(t) {
 async function finish(t, options = {}) {
   await t.game('newGame', { track: TRACK, team: 'engine-six', mode: 'timetrial', count: 1, laps: 1, paused: true, autoplay: true, seed: 4, ...options });
   const s = await t.stepUntil((s) => s.race.phase === 'done', { max: 60 * 240, chunk: 600, label: 'fixture completed race' });
+  await t.page.evaluate(() => TR_APP.App.settling);
   t.expect(s.race.karts[s.race.player].finished, 'fixture simulation actually finishes');
   return s;
 }

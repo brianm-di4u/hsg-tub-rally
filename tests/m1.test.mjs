@@ -91,7 +91,8 @@ tests.push(
       await t.waitIdle(8000);
       await t.game('act', 'clearSave');
       await t.game('newGame', { track: TRACK, team: 'steam-rangers', mode: 'timetrial', count: 1, paused: true, autoplay: true, seed: 4 });
-      const s = await t.stepUntil((st) => st.race.phase === 'done', { max: 60 * 240, chunk: 600, label: 'time trial finished' });
+      await t.stepUntil((st) => st.race.phase === 'done', { max: 60 * 240, chunk: 600, label: 'time trial finished' });
+      const s = await t.page.evaluate(async () => { await TR_APP.App.settling; return __game.getState(); });
       t.expect(s.best && s.best.race > 0, `best time saved (${s.best && s.best.race})`);
       await t.reload();
       await t.waitIdle(8000);

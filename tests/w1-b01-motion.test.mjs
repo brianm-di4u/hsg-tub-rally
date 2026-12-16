@@ -16,7 +16,8 @@ async function profile(t, reducedMotion = null) {
   await t.reload(); await t.waitIdle(12000);
 }
 async function check(t, saved, effective) {
-  const result = await t.page.evaluate(([key, chip]) => {
+  const result = await t.page.evaluate(async ([key, chip]) => {
+    await TR_APP.App.saving;
     const a = TR_APP.App;
     return {
       system: matchMedia('(prefers-reduced-motion: reduce)').matches,

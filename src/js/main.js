@@ -33,7 +33,7 @@ import { initInput, initTouch, releaseTouch, pollGamepads, readIntent, consumeMe
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
-import { loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, createSaveWriter } from './save.js';
+import { loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
 import { initAudio, setAudio, wakeAudio, sfx, sfxPan, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, suspendAudio, resumeAudio } from './ui/audio.js';
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
 import { factAt, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
@@ -71,6 +71,8 @@ function applyMotion() {
     App.fx.clear();
     App.frameEvents.length = 0;
     App.hud.el.item.classList.remove('pop');
+    // A retained title tub's previous pose isn't a reduced-motion frame.
+    if (App.preview) App.preview.pose = null;
   }
   App.reducedMotion = App.hud.still = reduced;
   document.body.classList.toggle('reduced-motion', reduced);
@@ -81,6 +83,7 @@ function applyMotion() {
 async function boot() {
   // keeps the touch buttons and the steering pad out of Android's Back-gesture edge strips (CSS --edge-guard)
   document.documentElement.classList.toggle('android', IS_ANDROID);
+  await resumeSaves();
   App.save = loadSave();
   App.saveProblem = saveProblem();
   App.saveError = saveMessage(App.saveProblem);
@@ -132,7 +135,7 @@ async function boot() {
   $('#gl').addEventListener('webglcontextlost', (e) => { e.preventDefault(); App.glLost = true; showGlNotice('Graphics were interrupted. Waiting for the browser to restore them...'); });
   $('#gl').addEventListener('webglcontextrestored', () => { App.glLost = false; App.last = 0; applyMotion(); App.renderer.resize(true); showGlNotice(''); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) onAway(); else onBack(); });
-  window.addEventListener('pagehide', onAway);
+  window.addEventListener('pagehide', e => { if (!e.persisted) leaveSave(); onAway(); });
   window.addEventListener('pageshow', onBack);
   window.addEventListener('blur', pauseRace);
   installHooks(App, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(window.THREE), stepTierDown, backGuard: (o) => App.backGuard.state(o) });
@@ -173,7 +176,7 @@ function ensureTeach() {
   if (!teachLoad) {
     App.loading++;
     teachLoad = loadScript('assets/teach.js').then(() => {
-      window.TR_TEACH.api = { get: getBindings, set: setBindings, save: (keys) => withSaveLock(() => persistSave({ settings: { keys } })) };
+      window.TR_TEACH.api = { get: getBindings, set: setBindings, save: keys => setPreferences({ keys }) };
     }).catch((e) => { console.warn(e.message); }).finally(() => { App.loading--; });
   }
   return teachLoad;
@@ -453,7 +456,7 @@ export async function startRace(opts = {}) {
   App.hud.clearCall();
   App.hud.last = {}; App.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
   App.hud.lmT = 0; App.hud.el.lm.classList.remove('show'); App.lmSeen = new Set(); App.lmS = null;
-  if (window.TR_TEACH) { if (tips && window.TR_TEACH.api) window.TR_TEACH.tipStart(App.hud, () => withSaveLock(() => persistSave({ settings: { seenIntro: true } }))); else window.TR_TEACH.tipStop(); }
+  if (window.TR_TEACH) { if (tips && window.TR_TEACH.api) window.TR_TEACH.tipStart(App.hud, () => setPreferences({ seenIntro: true })); else window.TR_TEACH.tipStop(); }
   return App.race;
 }
 
@@ -571,12 +574,23 @@ function builtCourses() {
 // Menu flow: mode → team → class → cup/course → race. App.flow remembers the choices on the way.
 // Adopt preferences from the same fresh merge that will be stored. Quality keeps
 // its existing boot/reload semantics; do not rebuild the active race or tier here.
-function persistSave(intent) {
-  const result = intent && intent.reset ? resetSave(App.save, intent.expected) : writeSave(App.save, intent), s = App.save.settings;
+function applyPreferences() {
+  const s = App.save.settings;
+  pendingSettings(s);
   if (App.renderer && App.renderer.mode !== s.res) App.renderer.setMode(s.res);
   applyInputSettings(s);
   applyMotion();
   setAudio(s);
+}
+function setPreferences(settings) {
+  const intent = { settings };
+  App.saving = queueSave(intent, () => persistSave(intent));
+  applyPreferences();
+  return App.saving;
+}
+function persistSave(intent) {
+  const result = intent && intent.reset ? resetSave(App.save, intent.expected) : writeSave(App.save, intent);
+  applyPreferences();
   App.saveProblem = result.stored ? null : result.problem;
   App.saveError = saveMessage(App.saveProblem);
   // a newer build's save is explained once by showSaveStatus, not flashed on every change
@@ -611,13 +625,13 @@ function showSaveStatus() {
 }
 
 function onMenu(act, data) {
-  if (['teamOk', 'cls', 'raceOpt', 'mirror', 'rebindReset', 'resetSave', 'set', 'trophy', 'cup', 'cupNew'].includes(act)) {
+  if (['teamOk', 'cls', 'resetSave', 'trophy', 'cup', 'cupNew'].includes(act)) {
     const panel = App.screens.root.firstElementChild;
     return withSaveLock(() => {
       if (panel === App.screens.root.firstElementChild) selectMenu(act, data);
     });
   }
-  selectMenu(act, data);
+  return selectMenu(act, data);
 }
 function selectMenu(act, data) {
   const s = App.save;
@@ -729,10 +743,10 @@ function selectMenu(act, data) {
     // the laps, items and rivals chips under the Quick Race course list
     case 'raceOpt': {
       const v = data.v === 'true' ? true : data.v === 'false' ? false : +data.v;
-      persistSave({ settings: { [data.k]: v } });
+      setPreferences({ [data.k]: v });
       App.screens.show('courses', { list: builtCourses(), trial: false });
       App.screens.root.querySelector(`[data-act="raceOpt"][data-k="${data.k}"][data-v="${data.v}"]`)?.focus({ preventScroll: true });
-      break;
+      return App.saving;
     }
     // C4-14: the Race setup button opens and closes the chips on a phone
     case 'raceSetup': {
@@ -744,17 +758,17 @@ function selectMenu(act, data) {
     // the Mirror switch on the course and cup screens
     case 'mirror': {
       if (!s.unlocked.mirror) break;
-      persistSave({ settings: { mirror: data.v === 'true' } });
+      setPreferences({ mirror: data.v === 'true' });
       if (App.screens.cur === 'cups') App.screens.show('cups', { built: builtCourses().map((c) => c.id) });
       else App.screens.show('courses', { list: builtCourses(), trial: F.mode === 'timetrial' });
-      break;
+      return App.saving;
     }
     case 'help': App.screens.app.helpAll = false; App.screens.show('help'); break;
     case 'helpAll': App.screens.app.helpAll = !App.screens.app.helpAll; App.screens.show('help'); App.screens.root.querySelector('[data-act="helpAll"]')?.focus({ preventScroll: true }); break;
     case 'credits': App.screens.show('credits'); break;
     case 'controls': ensureTeach().then(() => { if (window.TR_TEACH && window.TR_TEACH.api) controlsScreen(); }); break;
     case 'rebind': App.capture = data.a; controlsScreen({ capture: data.a }); break;
-    case 'rebindReset': persistSave({ settings: { keys: null } }); controlsScreen({ msg: 'Keys are back to their defaults.' }); break;
+    case 'rebindReset': setPreferences({ keys: null }); controlsScreen({ msg: 'Keys are back to their defaults.' }); return App.saving;
     case 'settings': App.capture = null; App.prevScreen = App.screens.cur; App.screens.show('settings'); break;
     case 'back':
       if (App.scene === 'race' && App.paused) App.screens.show('pause', { fact: App.pauseFact });
@@ -784,9 +798,9 @@ function selectMenu(act, data) {
     case 'set': {
       let v = data.v;
       if (v === 'true') v = true; else if (v === 'false') v = false; else if (data.k === 'hudScale' || data.k === 'volume' || data.k === 'musicVol') v = +v;
-      persistSave({ settings: { [data.k]: v } });
+      setPreferences({ [data.k]: v });
       if (data.k !== 'reducedMotion') App.screens.show('settings');
-      break;
+      return App.saving;
     }
     default: break;
   }
@@ -861,7 +875,7 @@ function setPreview(teamId) {
 }
 
 // Grand Prix bookkeeping after each race: add points, then show standings (or the trophy after the last race)
-function recordGp(r) {
+function prepareLeg(r) {
   const g = App.gp;
   if (!g || g.recorded === g.round) return;
   g.recorded = g.round;
@@ -877,7 +891,11 @@ function recordGp(r) {
   const next = { v: 1, id: g.id, revision: cupId(), cup: g.cup, name: g.name, tracks: g.tracks,
     round: g.round, table: g.table, rivals: g.rivals, team: o.team, classId: o.classId, seed: o.seed,
     eligible: g.eligible, runId: g.runId };
-  if (storeCup(next, g.expected)) { g.expected = next; g.unsaved = null; }
+  return { next, expected: g.expected };
+}
+function recordGp({ next, expected }) {
+  const g = App.gp;
+  if (storeCup(next, expected)) { g.expected = next; g.unsaved = null; }
   else g.unsaved = next;
   refreshCup();
 }
@@ -1044,22 +1062,20 @@ function settleRace(r) {
     // the Daily Race is its own board: its fixed field and short length never touch a course's best time
     const daily = App.raceOpts.daily && human?.eligible ? { date: App.raceOpts.daily, track: App.track.id, team: human.team, place: human.place, time: +human.time.toFixed(3) } : null;
     if (daily) record = null;
-    const intent = { race: { token: r, won: humanWin(r), record, trial, daily, spilled: human?.spilled ?? me?.water.spilled ?? 0 } };
+    const intent = { race: { token: r, won: humanWin(r), record, trial, daily, spilled: human?.spilled ?? me?.water.spilled ?? 0 },
+      leg: r.mode === 'gp' ? prepareLeg(r) : null };
     const describe = (saved, model) => {
       App.newRecord = !!saved.recordAccepted && (saved.hadBest || r.mode === 'timetrial');
       App.trialResult = trial ? { ...trial, ghost: undefined, medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, times: medalTimes(trial.track), parLap: parOf(trial.track).lap } : null;
       App.dailyResult = daily ? { ...daily, local: model.daily[daily.date], streak: saved.streak, streakBest: !!saved.streakBest, first: !!saved.dailyFirst, better: !!saved.dailyBest } : null;
     };
-    // Fixed-step observers can inspect the line immediately. Only the shared
-    // transaction can publish a result, reward, sound or checkpoint.
-    const local = {};
-    describe(createSaveWriter({ read: () => JSON.stringify(App.save), write() {} }).commit(local, intent), local);
-    App.settling = withSaveLock(() => {
+    // Score, medal and ghost become observable at the same boundary.
+    App.settling = queueSave(intent, () => {
       const saved = persistSave(intent);
       if (App.race !== r) return;
       describe(saved, App.save);
       if (App.trialResult && App.trialResult.medalNew) sfx('cheer');
-      if (r.mode === 'gp') recordGp(r);
+      if (intent.leg) recordGp(intent.leg);
       if (r.mode === 'row') { setTimeout(() => { if (App.race === r) onHeatDone(r); }, window.__TEST__ ? 0 : 1200); return; }
       setTimeout(() => { if (App.race !== r) return; App.screens.show('results', { results: r.results, laps: r.laps, trackName: App.track.name, gp: r.mode === 'gp', newRecord: App.newRecord, mode: r.mode, trial: App.trialResult, daily: App.dailyResult, fact: nextFact(), custom: custom && !daily && r.mode === 'quick' }); if (App.newRecord || (App.trialResult && App.trialResult.medalNew)) sfx('record'); }, window.__TEST__ ? 0 : App.skipped ? 300 : 1500);
     });

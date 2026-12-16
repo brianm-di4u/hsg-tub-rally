@@ -480,3 +480,70 @@ function changeCup(cup, expected) {
 }
 export const storeCup = (cup, expected) => changeCup(cup, expected);
 export const clearCup = expected => !!expected && changeCup(null, expected);
+
+// A navigation can destroy the page before the Web Lock callback runs.
+// Transfer only queued changes, never the tab's cached profile. Another
+// launch claims the one-use key inside the same lock as normal writers.
+const pending = new Set(), LEAVING = KEY + '-leaving-';
+export function queueSave(intent, action) {
+  pending.add(intent);
+  return withSaveLock(() => { if (pending.delete(intent)) return action(); });
+}
+export function pendingSettings(settings) {
+  for (const item of pending) if (item.settings) Object.assign(settings, item.settings);
+}
+export function leaveSave() {
+  if (!pending.size) return;
+  try {
+    if (!slot()) return;
+    const changes = [], settings = {}, before = {}, current = writer.current();
+    if (!current.readable) return;
+    for (const { race, leg } of pending) {
+      if (race) changes.push({ race: { ...race, token: {} }, leg });
+    }
+    pendingSettings(settings);
+    for (const k of Object.keys(settings)) before[k] = current.save.settings[k];
+    window.localStorage.setItem(LEAVING + cupId(), JSON.stringify({ v: 1, changes, settings, before, existing: current.raw !== null }));
+    pending.clear();
+  } catch { /* storage is unavailable */ }
+}
+export async function resumeSaves() {
+  let keys;
+  try { keys = Object.keys(window.localStorage).filter(k => k.startsWith(LEAVING)); } catch { return; }
+  if (!keys.length) return;
+  await withSaveLock(() => {
+    for (const key of keys) {
+      try {
+        const ls = window.localStorage, raw = ls.getItem(key);
+        if (!raw || !slot()) continue;
+        const packet = JSON.parse(raw), current = writer.current();
+        if (!current.readable || packet?.v !== 1 || !Array.isArray(packet.changes) || !object(packet.settings) || !object(packet.before)) continue;
+        if (packet.existing && current.raw === null) { ls.removeItem(key); continue; }
+        // Ignore malformed/transplanted input. Replay only known preferences
+        // that have not changed since the departing page handed them off.
+        const settings = {};
+        for (const k of Object.keys(DEFAULT_SAVE().settings)) {
+          if (own(packet.settings, k) && JSON.stringify(packet.before[k]) === JSON.stringify(current.save.settings[k])) {
+            settings[k] = packet.settings[k];
+          }
+        }
+        let working = current.raw;
+        const batch = createSaveWriter({ read: () => working, write: raw => { working = raw; } });
+        const target = {};
+        for (const { race } of packet.changes) {
+          for (const row of [race.record, race.trial]) {
+            if (row && (typeof row.track !== 'string' || !/^[a-z0-9-]+$/.test(row.track) || own(Object.prototype, row.track))) throw Error();
+          }
+          if (race.record && !own(CLASSES, race.record.value.cls)) throw Error();
+          batch.commit(target, { race });
+        }
+        batch.commit(target, { settings });
+        const value = JSON.stringify(projection(JSON.stringify(target)));
+        if (ls.getItem(key) !== raw || ls.getItem(KEY) !== current.raw) continue;
+        ls.removeItem(key);
+        try { ls.setItem(KEY, value); } catch (e) { ls.setItem(key, raw); continue; }
+        for (const { leg } of packet.changes) if (leg?.next) storeCup(leg.next, leg.expected);
+      } catch { /* damaged handoff or denied storage: never reset a profile */ }
+    }
+  });
+}

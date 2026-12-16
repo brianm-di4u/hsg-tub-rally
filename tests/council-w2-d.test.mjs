@@ -40,7 +40,11 @@ const fresh = async (t, s) => {
   if (s) await setSave(t, s); else await clearSave(t);
   await t.reload(); await t.waitIdle(8000);
 };
-const finishRace = (t, max = 60 * 300) => t.stepUntil((st) => st.race && st.race.phase === 'done', { max, chunk: 600, label: 'race finished' });
+async function finishRace(t, max = 60 * 300) {
+  await t.stepUntil(st => st.race && st.race.phase === 'done', { max, chunk: 600, label: 'race finished' });
+  // Crossing is synchronous. Final score and ghost resolve with the profile write.
+  return t.page.evaluate(async () => { await TR_APP.App.settling; return __game.getState(); });
+}
 
 export const tests = [
   // ---------------------------------------------------------------- S3-04

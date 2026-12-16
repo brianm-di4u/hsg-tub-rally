@@ -100,3 +100,62 @@ test('lock surrounds the actual fresh read, merge and write, errors never repeat
     assert.equal(await save.withSaveLock(() => 'played', unavailable), 'played');
   }
 });
+
+test('unloading a queued write cannot replay an old preference, race or a handoff over newer data', async () => {
+  const key = 'hsg-tub-rally-v1', base = save.DEFAULT_SAVE();
+  let deny = false;
+  class Store {
+    getItem(k) { return this[k] ?? null; }
+    setItem(k, v) { if (deny && k === key) throw Error(); this[k] = v; }
+    removeItem(k) { delete this[k]; }
+  }
+  const ls = new Store();
+  const requests = [];
+  const orig = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: {
+    request: (_, fn) => new Promise(resolve => requests.push(() => resolve(fn()))),
+  } } });
+  globalThis.window = { localStorage: ls };
+  const resume = async () => {
+    const job = save.resumeSaves();
+    requests.shift()?.();
+    await job;
+  };
+  const handoff = async () => {
+    const jobs = [{ settings: { volume: .2, reducedMotion: true } },
+      { race: { token: {}, won: false, daily: { date: '2026-12-15', track: 'park-avenue', team: 'engine-six', place: 4, time: 145 } } }]
+        .map(intent => save.queueSave(intent, () => assert.fail('a handed-off write must not run twice')));
+    save.leaveSave();
+    while (requests.length) requests.shift()();
+    await Promise.all(jobs);
+  };
+  try {
+    ls[key] = JSON.stringify(base);
+    await handoff();
+    base.settings.volume = .9;
+    base.stats.races = 7;
+    base.daily['2026-12-15'] = { place: 1, time: 120, team: 'engine-six', track: 'park-avenue' };
+    ls[key] = JSON.stringify(base);
+    deny = true;
+    await resume();
+    assert.equal(ls[key], JSON.stringify(base));
+    deny = false;
+    const a = save.resumeSaves(), b = save.resumeSaves();
+    while (requests.length) requests.shift()();
+    await Promise.all([a,b]);
+    const s = JSON.parse(ls[key]);
+    assert.equal(s.settings.volume, .9);
+    assert.equal(s.settings.reducedMotion, true);
+    assert.equal(s.daily['2026-12-15'].place, 1);
+    assert.equal(s.stats.races, 8);
+    assert.deepEqual(Object.keys(ls), [key]);
+    await handoff();
+    ls[key] = '{"v":2}';
+    await resume();
+    assert.equal(ls[key], '{"v":2}');
+    console.log('queued reload', s.settings.volume, s.stats.races, s.daily, ls[key]);
+  } finally {
+    if (orig) Object.defineProperty(globalThis, 'navigator', orig); else delete globalThis.navigator;
+    delete globalThis.window;
+  }
+});
