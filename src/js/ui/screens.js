@@ -448,10 +448,11 @@ ${rivalsHelp()}
       <div class="card-row">${list.map((t, i) => { const best = bestFor(app.save, t.id, cid), tt = (app.save.trial || {})[t.id], mt = medalTimes(t.id); return `<button type="button" class="ccard postcard" data-act="course" data-id="${t.id}" ${i === 0 ? 'autofocus' : ''}><span class="pc-pic" aria-hidden="true" style="--a:${(SKY[t.id] || SKY['hill-wheatley'])[0]};--b:${(SKY[t.id] || SKY['hill-wheatley'])[1]}"></span><b>${t.name}</b><small>${t.blurb || ''}</small><i class="fact">${factFor(t.id).t}</i><em>${Math.round(t.length || 0)} m lap${(window.TR_INFO || {})[t.id] && window.TR_INFO[t.id].real ? ` · real streets ${(window.TR_INFO[t.id].real / 1000).toFixed(1)} km, compressed` : ''}${trial ? '' : best ? ` · best ${fmtTime(best.race)}${best.lap ? ` · lap ${fmtTime(best.lap)}` : ''}${CLASSES[best.cls] ? ` (${CLASSES[best.cls].name})` : ''}` : ` · no ${CLASSES[cid].name} time yet`}</em>${trial ? `<span class="tt">${tt ? `${medalChip(tt.medal)} <span>Best ${fmtTime(tt.race)}${tt.lap ? ` · lap ${fmtTime(tt.lap)}` : ''}</span>` : '<span>No time set yet</span>'}${mt ? `<span class="tgt">Gold ${fmtTime(mt.gold)} · Silver ${fmtTime(mt.silver)} · Bronze ${fmtTime(mt.bronze)}</span>` : ''}</span>` : ''}</button>`; }).join('')}</div>
       <nav class="menu row">${btn('back', 'Back', 'data-back')}</nav>
     </div>`; },
-  standings: (app, { rows, round, rounds, cupName, final }) => `
+  standings: (app, { rows, round, rounds, cupName, final, unsaved }) => `
     <div class="panel results standings" role="dialog" aria-label="Cup standings">
       <canvas data-pixel="${final ? 'FINAL STANDINGS' : 'STANDINGS'}" data-scale="5"></canvas>
       <p class="sub">${cupName} · after race ${round} of ${rounds}</p>
+      ${unsaved ? '<p class="sub" role="status">This leg is only in this tab. The saved cup may have changed.</p>' : ''}
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Pts</th><th title="Points behind the leader">Gap</th><th>Clean</th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr class="${r.human ? 'me' : ''}"><td>${i + 1}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}${rows.some(o => o !== r && o.points === r.points) ? `<small> · ${r.bribes || 0} tickets</small>` : ''}</td><td>${r.points}</td><td>${i ? '−' + (rows[0].points - r.points) : '–'}</td><td>${r.clean}</td></tr>`).join('')}
       </tbody></table>
@@ -459,7 +460,7 @@ ${rivalsHelp()}
       <p class="cup-rules"><b class="clean">CLEAN</b> = ${CLEAN_RULE}: one more point. Tickets break a tie.</p>
       <nav class="menu row">${final ? btn('trophy', 'Trophy ceremony', 'autofocus') : btn('nextRace', 'Next race', 'autofocus')}${btn('quitCup', 'Quit cup')}</nav>
     </div>`,
-  trophy: (app, { place, cupName, unlockedTeam, unlockedClass, unlockedCup, unlockedMirror }) => `
+  trophy: (app, { place, cupName, unlockedTeam, unlockedClass, unlockedCup, unlockedMirror, retry, changed }) => `
     <div class="panel trophy" role="dialog" aria-label="Trophy">
       <canvas data-pixel="${place <= 3 ? TROPHY[place - 1].toUpperCase() : 'GOOD EFFORT'}" data-scale="5" data-fill="${place === 1 ? '#FFF6C8,#F2C230' : place === 2 ? '#F4F6FA,#A9B4C2' : '#FFE1C4,#C8783C'}"></canvas>
       <p class="sub">${cupName}: you finished ${place}${['st', 'nd', 'rd'][place - 1] || 'th'} overall.</p>
@@ -467,7 +468,8 @@ ${rivalsHelp()}
       ${unlockedClass && CLASSES[unlockedClass] ? `<p class="unlock">New speed class unlocked: <b>${CLASSES[unlockedClass].name}</b></p>` : ''}
       ${unlockedCup && CUP_BY_ID[unlockedCup] ? `<p class="unlock">New cup unlocked: <b>${CUP_BY_ID[unlockedCup].name}</b></p>` : ''}
       ${unlockedMirror ? '<p class="unlock">Mirror unlocked: <b>race any course left for right</b></p>' : ''}
-      <nav class="menu row">${btn('quit', 'Back to title', 'autofocus data-back')}</nav>
+      ${changed ? '<p class="sub" role="status">The saved cup changed in another tab. Your saved progress is intact.</p>' : ''}
+      <nav class="menu row">${retry ? btn('trophy', 'Retry save') : ''}${btn('quit', 'Back to title', 'autofocus data-back')}</nav>
     </div>`,
   rowIntro: (app, { team, bracket }) => `
     <div class="panel rowintro" role="dialog" aria-label="Rules of the Row">

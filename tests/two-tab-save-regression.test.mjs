@@ -1,3 +1,4 @@
+import { cupFixture } from './cup-fixture.mjs';
 // Arranged storage/GP/finish regression fixtures. Hooks/steps here are not earned play.
 // Runtime preference checks inspect existing closure objects read-only via Chromium CDP;
 // no game hook, production export or runtime mutation is added for observation.
@@ -69,15 +70,25 @@ async function finish(t, options = {}) {
   return s;
 }
 async function gpPrefix(t) {
-  // Existing hook arranges a cup prefix. Trophy route is intentionally invoked
-  // after one completed one-player GP race, not claimed as a naturally won cup.
+  // Retain the arranged one-player race then load a complete final for the
+  // trophy. A one-leg table no longer authorizes a four-leg award.
   await t.game('scene', 'title');
   await t.page.locator('[data-act="gp"]').click();
   await t.page.locator('[data-act="teamOk"]').click();
   await t.page.locator('[data-act="cls"][data-id="soak"]').click();
   await t.game('act', 'menu', 'cup', { id: 'bathhouse' });
   await t.waitIdle(15000);
-  return finish(t, { mode: 'gp', classId: 'soak' });
+  await finish(t, { mode: 'gp', classId: 'soak' });
+  await openFinal(t, 5);
+}
+async function openFinal(t, seed) {
+  await t.page.evaluate(async c => {
+    await TR_APP.App.settling;
+    localStorage.setItem('hsg-tub-rally-cup-v1', JSON.stringify(c));
+  }, { ...cupFixture(), seed });
+  await t.game('scene', 'title');
+  await t.game('act', 'menu', 'continueCup');
+  t.equal((await t.state()).screen, 'standings', 'valid full final resumed');
 }
 const test = (name, run) => ({ name: 'save regression: ' + name, viewports: ['desktop'], initScript: installFixture, run });
 export const tests = [
@@ -172,6 +183,7 @@ export const tests = [
     t.expect((await t.page.locator('.hud-call').innerText()) !== 'Changes not saved · kept in this tab', 'successful durable retry retires the stale save-warning HUD message');
     await t.shot('save-cup-retried');
     await finish(t, { mode: 'gp', classId: 'soak', seed: 6 });
+    await openFinal(t, 6);
     const next = await parsed(t);
     Object.assign(next.settings, { sound: true, music: true, volume: .35, res: 'authentic', autoPush: false, reducedMotion: false });
     await replace(t, next); await t.game('act', 'menu', 'trophy'); await t.waitFrames(3);

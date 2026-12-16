@@ -110,7 +110,14 @@ export const tests = [
       assert.equal(r.stored, false); assert.equal(r.readable, false);
       assert.equal(f.box.raw, raw); assert.equal(f.box.writes, before);
       const remote = DEFAULT_SAVE(); remote.stats.races = 9; f.box.raw = JSON.stringify(remote);
-      f.commit(); assert.equal(f.stored().stats.races, 9); assert.equal(f.stored().settings.sound, false);
+      const retried = f.commit();
+      assert.equal(f.stored().stats.races, 9);
+      if (raw === '{"v":2}') {
+        assert.equal(retried.problem, 'newer');
+        assert.equal(f.box.writes, before);
+        assert.equal(f.save.settings.sound, false, 'still playable locally for the rest of this visit');
+        assert.equal(f.box.raw, JSON.stringify(remote), 'no write even after a different version reappears');
+      } else assert.equal(f.stored().settings.sound, false);
     }
   }),
   test('failed-read previews do not add pending stats repeatedly', () => {

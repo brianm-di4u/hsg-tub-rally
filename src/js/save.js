@@ -1,6 +1,9 @@
 // v1 saves. Only explicit local actions are merged into a fresh storage read.
 // Pending earned changes survive failed reads/writes; a cached save is never write authority.
 import { validKey, creditDay, betterDaily, DAILY_KEEP } from './daily.js';
+import { TEAM_BY_ID, CLASSES } from './data/teams.js';
+import { CUP_BY_ID } from './data/cups.js';
+import { POINTS } from './sim/race.js';
 
 const KEY = 'hsg-tub-rally-v1';
 // Both profile and checkpoint mutations use this same short critical section.
@@ -147,6 +150,7 @@ function projection(raw) {
   out.trial = cleanTrial(s.trial);
   out.daily = cleanDaily(s.daily);
   out.dailyStreak = cleanStreak(s.dailyStreak);
+  if (!object(out.cupReceipts)) out.cupReceipts = {};
   if (!Number.isFinite(out.stats.bestStreak) || out.stats.bestStreak < 0) out.stats.bestStreak = 0;
   st.mirror = st.mirror === true;
   st.lefty = st.lefty === true;
@@ -178,7 +182,10 @@ function projection(raw) {
 export function createSaveWriter({
   read = () => window.localStorage.getItem(KEY),
   write = (raw) => window.localStorage.setItem(KEY, raw),
-  backup = (raw) => window.localStorage.setItem(KEY + '-corrupt', raw),
+  backup = (raw) => {
+    window.localStorage.setItem(KEY + '-corrupt', raw);
+    if (window.localStorage.getItem(KEY + '-corrupt') !== raw) throw Error('Backup failed');
+  },
 } = {}) {
   let memory = null;
   let settings = {}, selection = {}, races = 0, wins = 0, runs = new Map(), cups = [], trials = [], dailies = [], spilled = 0;
@@ -186,12 +193,13 @@ export function createSaveWriter({
   // the last read was a save from before the unlock record
   let grandfathered = false;
   // why the last read failed: 'blocked' (storage unavailable), 'damaged' (unreadable value) or 'newer' (written by a newer build)
-  let problem = null;
+  let problem = null, damaged = null;
   const current = () => {
+    if (problem === 'newer') return { readable: false, save: null };
     let raw;
     try { raw = read(); } catch (e) { problem = 'blocked'; return { readable: false, save: null }; }
-    try { const save = projection(raw); problem = null; grandfathered = !!(save.unlocked && save.unlocked.grandfathered); delete save.unlocked.grandfathered; return { readable: true, save }; }
-    catch (e) { problem = e && e.newer ? 'newer' : 'damaged'; return { readable: false, save: null }; }
+    try { const save = projection(raw); problem = null; grandfathered = !!(save.unlocked && save.unlocked.grandfathered); delete save.unlocked.grandfathered; return { readable: true, save, raw }; }
+    catch (e) { problem = e && e.newer ? 'newer' : 'damaged'; damaged = raw; return { readable: false, save: null }; }
   };
   const sync = (target, value) => {
     // Screens holds the outer save object: adopt fresh data without replacing that alias.
@@ -237,7 +245,7 @@ export function createSaveWriter({
       if (!info) {
         info = { unlockedTeam: null, resolved: false };
         cupSeen.set(c.token, info);
-        cups.push({ key: c.key, cup: String(c.key).split(':')[0], place: c.place, won: c.place === 1, soak: c.soak === true, scald: c.scald === true, teamOrder: [...c.teamOrder], info });
+        cups.push({ id: c.id, key: c.key, cup: String(c.key).split(':')[0], place: c.place, won: c.place === 1, soak: c.soak === true, scald: c.scald === true, teamOrder: [...c.teamOrder], info });
       }
     }
     return info;
@@ -285,6 +293,13 @@ export function createSaveWriter({
       out.trial[c.track] = { race: old ? Math.min(old.race, c.race) : c.race, lap: Number.isFinite(c.lap) ? (old && old.lap ? Math.min(old.lap, c.lap) : c.lap) : (old ? old.lap : null), medal: old ? Math.max(old.medal, medal) : medal };
     }
     for (const c of cups) {
+      if (c.id) {
+        if (own(out.cupReceipts, c.id)) {
+          Object.assign(c.info, { claimed: true, unlockedTeam: null, unlockedClass: null, unlockedCup: null, unlockedMirror: false });
+          continue;
+        }
+        out.cupReceipts[c.id] = true;
+      }
       if (!out.cups[c.key] || c.place < out.cups[c.key]) out.cups[c.key] = c.place;
       if (resolveAwards && !c.info.resolved) {
         c.info.unlockedTeam = c.won ? c.teamOrder.find((id) => !out.unlocked.teams.includes(id)) || null : null;
@@ -311,6 +326,9 @@ export function createSaveWriter({
     return out;
   };
   return {
+    current,
+    damage: () => damaged,
+    newer: () => { problem = 'newer'; },
     load() {
       const fresh = current();
       if (fresh.readable) memory = copy(fresh.save);
@@ -325,24 +343,31 @@ export function createSaveWriter({
       sync(target, value);
       let stored = false;
       if (fresh.readable) {
-        try { write(JSON.stringify(value)); stored = true; } catch (e) { /* keep pending changes */ }
+        try {
+          const raw = JSON.stringify(value);
+          if (read() === fresh.raw) { write(raw); stored = true; }
+        } catch (e) { /* keep pending changes */ }
       }
       const result = { stored, readable: fresh.readable, problem: fresh.readable ? (stored ? null : 'blocked') : problem, ...(info || {}) };
       if (info?.dailyFirst) result.dailyFirst = stored && !info.credited;
       if (stored) for (const c of dailies) c.info.credited = true;
+      if (info?.consumed) Object.assign(result, { claimed: true, unlockedTeam: null, unlockedClass: null, unlockedCup: null, unlockedMirror: false });
+      if (stored) for (const c of cups) c.info.consumed = true;
       if (stored) { memory = copy(value); settings = {}; selection = {}; races = 0; wins = 0; runs = new Map(); cups = []; trials = []; dailies = []; spilled = 0; }
       return result;
     },
     // Player-chosen recovery: keep a copy of the unreadable value under KEY-corrupt, store a fresh save, then
     // merge this session's pending changes into it. Never runs on its own.
-    reset(target) {
-      // a newer build's save is never set aside or replaced, even on request
+    reset(target, expected = damaged) {
+      const refused = () => ({ stored: false, problem: problem || 'changed' });
       current();
-      if (problem === 'newer') return this.commit(target);
-      let raw;
-      try { raw = read(); } catch (e) { return this.commit(target); }
-      if (raw !== null) { try { backup(raw); } catch (e) { /* the player asked for a reset: carry on */ } }
-      try { write(JSON.stringify(DEFAULT_SAVE())); } catch (e) { /* commit reports the failure */ }
+      if (problem !== 'damaged' || damaged !== expected) return refused();
+      try {
+        backup(expected);
+        current();
+        if (problem !== 'damaged' || damaged !== expected) return refused();
+        write(JSON.stringify(DEFAULT_SAVE()));
+      } catch (e) { return refused(); }
       return this.commit(target);
     },
     problem: () => problem,
@@ -353,22 +378,105 @@ export function createSaveWriter({
 const writer = createSaveWriter();
 export const loadSave = () => writer.load();
 export const writeSave = (save, intent) => writer.commit(save, intent);
-export const resetSave = (save) => writer.reset(save);
+export const resetSave = (save, expected) => writer.reset(save, expected);
+export const damagedSave = () => writer.damage();
 export const saveProblem = () => writer.problem();
 export const saveGrandfathered = () => writer.grandfathered();
 
-// A Grand Prix in progress lives under its own key, so a damaged cup can never affect the main save. It is a
-// convenience: every access is guarded and a failure just means no "Continue cup".
+// Every check and mutation below runs within the same lock as profile writes.
 const CUP_KEY = 'hsg-tub-rally-cup-v1';
-// While the main save is a newer build's, nothing is written under any key and the cup in progress is not offered.
-const newerSave = () => writer.problem() === 'newer';
-export function storeCup(cup) { if (newerSave()) return; try { window.localStorage.setItem(CUP_KEY, JSON.stringify(cup)); } catch (e) { /* not kept */ } }
-export function loadCup() {
-  if (newerSave()) return null;
-  try {
-    const raw = window.localStorage.getItem(CUP_KEY);
-    const cup = raw === null ? null : JSON.parse(raw);
-    return object(cup) && cup.v === 1 ? cup : null;
-  } catch (e) { return null; }
+export function cupId() {
+  return globalThis.crypto?.randomUUID?.() || 'gp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
 }
-export function clearCup() { if (newerSave()) return; try { window.localStorage.removeItem(CUP_KEY); } catch (e) { /* not kept */ } }
+
+// A valid table uses every place once per leg. For each team enumerate
+// unordered ways to earn its base points. Match them against the available
+// places across all legs, including the cases where several teams tie.
+function attainable(points, legs) {
+  if (points.reduce((n, p) => n + p, 0) !== legs * POINTS.reduce((n, p) => n + p, 0)) return false;
+  const choices = points.map(total => {
+    const rows = [];
+    function collect(left, start, picked) {
+      if (picked.length === legs) { if (!left) rows.push(picked); return; }
+      for (let i = start; i < POINTS.length; i++) {
+        if (POINTS[i] <= left) collect(left - POINTS[i], i, [...picked, i]);
+      }
+    }
+    collect(total, 0, []);
+    return rows;
+  }).sort((a, b) => a.length - b.length);
+  const counts = POINTS.map(() => legs), seen = new Set();
+  function match(n) {
+    if (n === choices.length) return true;
+    const key = counts.join('');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    for (const row of choices[n]) {
+      for (const i of row) counts[i]--;
+      if (counts.every(v => v >= 0) && match(n + 1)) return true;
+      for (const i of row) counts[i]++;
+    }
+    return false;
+  }
+  return match(0);
+}
+
+function checkpoint(c) {
+  if (!object(c) || c.v !== 1 || !own(CUP_BY_ID, c.cup) || !own(CLASSES, c.classId) ||
+      !Number.isSafeInteger(c.seed) || !Number.isInteger(c.round) || c.round < 0 || c.round > 3 ||
+      !Array.isArray(c.tracks) || c.tracks.length !== 4 || c.tracks.some((t, i) => t !== CUP_BY_ID[c.cup].tracks[i]) ||
+      !Array.isArray(c.rivals) || c.rivals.length !== 7 || !object(c.table) || Object.keys(c.table).length !== 8) return null;
+  const teams = [c.team, ...c.rivals], legs = c.round + 1;
+  if (new Set(teams).size !== 8) return null;
+  for (const team of teams) {
+    const r = c.table[team];
+    if (typeof team !== 'string' || !own(TEAM_BY_ID, team) || !object(r) || r.team !== team ||
+        r.human !== (team === c.team) || ![r.points, r.clean, r.bribes].every(Number.isInteger) ||
+        r.clean < 0 || r.clean > legs || r.bribes < 0 || r.bribes > legs * 10) return null;
+  }
+  if (!attainable(Object.values(c.table).map(r => r.points - r.clean), legs)) return null;
+  c.name = CUP_BY_ID[c.cup].name;
+  if (!own(c, 'id') && !own(c, 'revision')) {
+    // Deterministic until the next leg stores a revision. No public proof
+    // for a pre-upgrade checkpoint, even if its local standings are valid.
+    c.id = ['legacy', c.cup, c.classId, c.seed, ...teams].join('-');
+    // Two older tabs can have played a different version of the very same
+    // leg. The ordered point, Clean and ticket totals distinguish them.
+    c.revision = ['legacy', c.round, ...Object.values(c.table).flatMap(r => [r.points, r.clean, r.bribes])].join('-');
+    c.eligible = false;
+  }
+  const identifier = x => typeof x === 'string' && /^[a-z0-9-]{3,200}$/.test(x);
+  if (![c.id, c.revision].every(identifier)) return null;
+  c.eligible = c.eligible === true && identifier(c.runId) && !c.id.startsWith('legacy-');
+  return c;
+}
+
+function slot() {
+  const profile = writer.current();
+  if (!profile.readable) return null;
+  const raw = window.localStorage.getItem(CUP_KEY);
+  let c;
+  try { c = JSON.parse(raw); } catch { return { raw, cup: null }; }
+  if (c?.v > 1) { writer.newer(); return null; }
+  const cup = checkpoint(c);
+  return { raw, cup };
+}
+export function loadCup() {
+  try { return slot()?.cup || null; } catch { return null; }
+}
+export function sameCup(a, b) {
+  return a === b || !!(a && b && a.id === b.id && a.round === b.round && a.revision === b.revision);
+}
+function changeCup(cup, expected) {
+  try {
+    const observed = slot();
+    if (!observed || !sameCup(observed.cup, expected)) return false;
+    if (cup && (!checkpoint(copy(cup)) || (cup.id === expected?.id && cup.round <= expected.round))) return false;
+    if (window.localStorage.getItem(CUP_KEY) !== observed.raw) return false;
+    if (cup) window.localStorage.setItem(CUP_KEY, JSON.stringify(cup));
+    else window.localStorage.removeItem(CUP_KEY);
+    return true;
+  } catch { return false; }
+}
+export const storeCup = (cup, expected) => changeCup(cup, expected);
+export const clearCup = expected => !!expected && changeCup(null, expected);

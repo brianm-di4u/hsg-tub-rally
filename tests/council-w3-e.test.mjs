@@ -1,3 +1,4 @@
+import { cupFixture } from './cup-fixture.mjs';
 // Wave 3, batch E: sound and feel (S5-19 haptics, S5-28 audio regression tests, S5-29 gamepad unlock, S1-14 and S5-21
 // incoming-hit warnings, S5-06 results and menu cues, S5-18 tub voices).
 import fs from 'node:fs';
@@ -287,13 +288,8 @@ export const tests = [
         await t.game('act', 'menu', 'gp'); await t.game('act', 'menu', 'teamOk'); await t.game('act', 'menu', 'cls', { id: 'soak' }); await t.waitFrames(3);
         await t.game('act', 'menu', 'cup', { id: 'bathhouse' });
         await t.waitIdle(15000);
-        const field = await t.state();
-        const teams = field.race.karts.map((k) => k.team), me = teams[field.race.player];
-        await t.page.evaluate(([p, ids, who]) => {
-          const order = ids.filter((x) => x !== who);
-          order.splice(p - 1, 0, who);
-          window.TR_APP.App.gp.table = Object.fromEntries(order.map((id, i) => [id, { team: id, points: 90 - i * 10, clean: 0, human: id === who, bribes: 0 }]));
-        }, [place, teams, me]);
+        await t.page.evaluate(c => localStorage.setItem('hsg-tub-rally-cup-v1', JSON.stringify(c)), cupFixture(3, place));
+        await t.game('act', 'menu', 'continueCup');
         const n = (await t.state()).audio.cues.length;
         await t.game('act', 'menu', 'trophy');
         await t.page.waitForFunction(() => document.body.dataset.screen === 'trophy', null, { timeout: 5000 });

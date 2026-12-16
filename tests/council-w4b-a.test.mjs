@@ -1,3 +1,4 @@
+import { cupFixture } from './cup-fixture.mjs';
 // Wave 4b, batch A: the clean-up pass (K-02, K-03, K-04, K-06).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,9 +27,7 @@ export const tests = [
       await shot(t, 'K-02', 'notice');
       await t.page.evaluate((k) => localStorage.removeItem(k), KEY);
       // the cup question
-      const cup = { v: 1, cup: 'bathhouse', name: 'Bathhouse Cup', tracks: ['bathhouse-row', 'park-avenue', 'whittington-valley', 'bridge-street'], round: 1,
-        table: { 'engine-six': { team: 'engine-six', points: 20, clean: 1, human: true, bribes: 0 }, 'lather-linen': { team: 'lather-linen', points: 30, clean: 1, bribes: 0 } },
-        rivals: ['lather-linen'], team: 'engine-six', classId: 'soak', seed: 5 };
+      const cup = cupFixture(1);
       await t.page.evaluate(([k, v]) => localStorage.setItem(k, v), [CUP, JSON.stringify(cup)]);
       await t.reload(); await t.waitIdle(8000);
       await t.game('act', 'menu', 'gp'); await t.game('act', 'menu', 'teamOk'); await t.game('act', 'menu', 'cls', { id: 'soak' }); await t.waitFrames(3);

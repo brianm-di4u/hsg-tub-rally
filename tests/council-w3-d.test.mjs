@@ -1,3 +1,4 @@
+import { cupFixture } from './cup-fixture.mjs';
 // Wave 3, batch D: feedback, teaching and help (S3-08, S3-15, S6-20, P-N03, S2-04) and sound (S3-12, S4-22, S5-09, S5-13),
 // and the dusk shadows (S4-09).
 import fs from 'node:fs';
@@ -303,14 +304,8 @@ export const tests = [
       // the trophy: gold gets the full fanfare
       await t.game('act', 'menu', 'cup', { id: 'bathhouse' });
       await t.waitIdle(15000);
-      const field = await t.state();
-      const teams = field.race.karts.map((k) => k.team), me = teams[field.race.player];
-      const placeIt = (place) => t.page.evaluate(([p, ids, who]) => {
-        const order = ids.filter((x) => x !== who);
-        order.splice(p - 1, 0, who);
-        window.TR_APP.App.gp.table = Object.fromEntries(order.map((id, i) => [id, { team: id, points: 90 - i * 10, clean: 0, human: id === who, bribes: 0 }]));
-      }, [place, teams, me]);
-      await placeIt(1);
+      await t.page.evaluate(c => localStorage.setItem('hsg-tub-rally-cup-v1', JSON.stringify(c)), cupFixture(3, 1));
+      await t.game('act', 'menu', 'continueCup');
       n = (await cues()).length;
       await t.game('act', 'menu', 'trophy');
       await t.waitFrames(3);

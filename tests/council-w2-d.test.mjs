@@ -1,3 +1,4 @@
+import { cupFixture } from './cup-fixture.mjs';
 // Wave 2, batch D: S3-04 (par ghosts and medals), S3-02 (records, daily race), S3-05 (locked cup, mirror).
 // Sim and save tests run in Node against the real code; the screens and the race are driven in the browser.
 import fs from 'node:fs';
@@ -512,12 +513,7 @@ export const tests = [
     name: 'council D S3-05: finishing a cup on the podium unlocks and announces the Ouachita Cup; a Scald win unlocks Mirror',
     viewports: ['desktop', 'mobile'],
     async run(t) {
-      const rivals = ['gator-gang', 'silks-stirrups', 'flamingo-flock', 'tub-ninjas', 'lather-linen', 'suds-posse', 'velvet-mob'];
-      const finishedCup = (humanPoints, classId, cupId = 'bathhouse') => {
-        const table = { 'engine-six': { team: 'engine-six', points: humanPoints, clean: 0, human: true, bribes: 0 } };
-        rivals.forEach((r, i) => { table[r] = { team: r, points: 40 - i * 4 + (r === 'gator-gang' ? 1 : 0), clean: 0, human: false, bribes: 0 }; });
-        return { v: 1, cup: cupId, name: cupId === 'bathhouse' ? 'Bathhouse Cup' : 'Ouachita Cup', tracks: cupId === 'bathhouse' ? ['bathhouse-row', 'park-avenue', 'whittington-valley', 'bridge-street'] : ['hs-mountain', 'goat-rock-gulpha', 'west-mountain', 'sunset-ridge'], round: 3, table, rivals, team: 'engine-six', classId, seed: 5 };
-      };
+      const finishedCup = (place, classId, cupId) => cupFixture(3, place, classId, cupId);
       const trophy = async (cupState) => {
         await t.page.evaluate((c) => localStorage.setItem('hsg-tub-rally-cup-v1', JSON.stringify(c)), cupState);
         await t.reload(); await t.waitIdle(8000);
@@ -528,7 +524,7 @@ export const tests = [
         return t.page.evaluate(() => document.querySelector('.trophy').textContent.replace(/\s+/g, ' ').trim());
       };
       await fresh(t);
-      let x = await trophy(finishedCup(33, 'soak')); // third: above the 32 points of the best rival below
+      let x = await trophy(finishedCup(3, 'soak'));
       const place = x.match(/finished (\d)/);
       t.expect(place && +place[1] <= 3, 'the human finished on the podium: ' + x);
       t.expect(/New cup unlocked: Ouachita Cup/.test(x) && !/Mirror unlocked/.test(x), 'the trophy screen announces the Ouachita Cup and not Mirror: ' + x);
@@ -538,7 +534,7 @@ export const tests = [
       t.expect(sv.unlocked.cups.includes('ouachita') && !sv.unlocked.mirror && sv.cups['bathhouse:soak'] <= 3, 'it is saved with the place');
       // a cup won on Scald
       await fresh(t, { ...OLD(), unlocked: { ...OLD().unlocked, cups: ['bathhouse', 'ouachita'], classes: ['splash', 'soak', 'scald'], rec: 2 }, cups: {} });
-      x = await trophy(finishedCup(99, 'scald', 'ouachita'));
+      x = await trophy(finishedCup(1, 'scald', 'ouachita'));
       t.expect(/finished 1st/.test(x) && /Mirror unlocked/.test(x) && /Boil/.test(x), 'a win on Scald announces Boil and Mirror: ' + x);
       await shot(t, 'S3-05-trophy-mirror');
       sv = await readSave(t);

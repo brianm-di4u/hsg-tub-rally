@@ -33,7 +33,7 @@ import { initInput, initTouch, releaseTouch, pollGamepads, readIntent, consumeMe
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
-import { loadSave, writeSave, resetSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, withSaveLock, createSaveWriter } from './save.js';
+import { loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, createSaveWriter } from './save.js';
 import { initAudio, setAudio, wakeAudio, sfx, sfxPan, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, suspendAudio, resumeAudio } from './ui/audio.js';
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
 import { factAt, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
@@ -188,6 +188,7 @@ function showGlNotice(text) {
 
 // What the player is told when progress cannot be kept, by cause.
 function saveMessage(problem) {
+  if (problem === 'changed') return 'Saved data changed in another tab. Reload to use that progress.';
   if (problem === 'newer') return 'This visit is not being saved, because your saved data comes from a newer version of the game. It is left as it is, and will be there when you play that version again.';
   if (problem === 'damaged') return 'Your saved data is damaged and cannot be read, so changes are kept in this tab only. Use Reset saved data to start fresh; a copy of the old data is kept.';
   if (problem) return 'Saving is blocked in this browser, so changes are kept in this tab only. Allow site data for this page (or leave private browsing) and try again.';
@@ -571,7 +572,7 @@ function builtCourses() {
 // Adopt preferences from the same fresh merge that will be stored. Quality keeps
 // its existing boot/reload semantics; do not rebuild the active race or tier here.
 function persistSave(intent) {
-  const result = intent && intent.reset ? resetSave(App.save) : writeSave(App.save, intent), s = App.save.settings;
+  const result = intent && intent.reset ? resetSave(App.save, intent.expected) : writeSave(App.save, intent), s = App.save.settings;
   if (App.renderer && App.renderer.mode !== s.res) App.renderer.setMode(s.res);
   applyInputSettings(s);
   applyMotion();
@@ -602,14 +603,15 @@ function showSaveStatus() {
   if (App.saveProblem === 'damaged') {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'mbtn'; b.textContent = 'Reset saved data';
-    b.addEventListener('click', () => onMenu('resetSave'));
+    const expected = damagedSave();
+    b.addEventListener('click', () => onMenu('resetSave', { expected }));
     p.append(' ', b);
   }
   (App.screens.root.querySelector('.sheet') || App.screens.root.querySelector('.panel, .title-wrap') || App.screens.root).appendChild(p);
 }
 
 function onMenu(act, data) {
-  if (['teamOk', 'cls', 'raceOpt', 'mirror', 'rebindReset', 'resetSave', 'set', 'trophy'].includes(act)) {
+  if (['teamOk', 'cls', 'raceOpt', 'mirror', 'rebindReset', 'resetSave', 'set', 'trophy', 'cup', 'cupNew'].includes(act)) {
     const panel = App.screens.root.firstElementChild;
     return withSaveLock(() => {
       if (panel === App.screens.root.firstElementChild) selectMenu(act, data);
@@ -682,10 +684,15 @@ function selectMenu(act, data) {
       // a cup that is not open (a stale card, a hand-edited choice) is never raced
       if (!cup || !s.unlocked.cups.includes(cup.id)) break;
       // C4-04: a cup that can be continued is only replaced when the player says so
-      const kept = act === 'cup' ? savedCup() : null;
-      if (kept) { App.screens.show('replaceCup', { id: cup.id, keptName: kept.name, done: kept.round + 1, of: kept.tracks.length, newName: cup.name }); break; }
+      const kept = savedCup();
+      if (kept && (act === 'cup' || !sameCup(kept, F.replace))) {
+        F.replace = kept;
+        App.screens.show('replaceCup', { id: cup.id, keptName: kept.name, done: kept.round + 1, of: kept.tracks.length, newName: cup.name });
+        break;
+      }
       const tracks = cup.tracks.filter((id) => builtIds().includes(id));
-      App.gp = { cup: cup.id, name: cup.name, tracks, round: 0, table: {} };
+      App.gp = { id: cupId(), expected: kept, eligible: true, cup: cup.id, name: cup.name, tracks, round: 0, table: {} };
+      F.replace = null;
       setPreview(null);
       startRace({ mode: 'gp', track: tracks[0], team: F.team, classId: F.classId, seed: (Math.random() * 1e9) | 0 });
       break;
@@ -744,14 +751,14 @@ function selectMenu(act, data) {
       const c = savedCup();
       if (!c) { refreshCup(); App.screens.show('title'); break; }
       setPreview(null);
-      App.gp = { cup: c.cup, name: c.name, tracks: c.tracks, round: c.round, table: c.table, rivals: c.rivals, recorded: c.round };
+      App.gp = { ...c, expected: c, recorded: c.round, eligible: c.eligible === true && !!c.runId && !c.id.startsWith('legacy-') };
       App.raceOpts = { team: c.team, classId: c.classId, seed: c.seed };
       App.flow = { mode: 'gp', team: c.team, classId: c.classId };
       showStandings();
       break;
     }
     case 'resume': togglePause(false); break;
-    case 'resetSave': persistSave({ reset: true }); break;
+    case 'resetSave': persistSave({ reset: true, expected: data.expected }); break;
     // the day's race keeps its seed
     case 'restart': startRace({ ...App.raceOpts, seed: App.raceOpts.daily ? App.raceOpts.seed : App.raceOpts.seed + 1 }); break;
     // abandoning a cup needs a second, deliberate press; Back and Esc never reach this button
@@ -850,22 +857,21 @@ function recordGp(r) {
     const row = g.table[res.team] || (g.table[res.team] = { team: res.team, points: 0, clean: 0, human: res.human, bribes: 0 });
     row.points += res.points; row.clean += res.clean ? 1 : 0; row.bribes += res.tickets || 0;
   }
-  storeCup({ v: 1, cup: g.cup, name: g.name, tracks: g.tracks, round: g.round, table: g.table, rivals: g.rivals, team: App.raceOpts.team, classId: App.raceOpts.classId, seed: App.raceOpts.seed });
+  const o = App.raceOpts;
+  g.eligible = !!(g.eligible && !o.autoplay && !o.unranked && r.results.some(x => x.human && x.eligible) &&
+    r.trackId === g.tracks[g.round] && r.laps === 3 && r.results.length === 8);
+  g.runId ||= cupId();
+  const next = { v: 1, id: g.id, revision: cupId(), cup: g.cup, name: g.name, tracks: g.tracks,
+    round: g.round, table: g.table, rivals: g.rivals, team: o.team, classId: o.classId, seed: o.seed,
+    eligible: g.eligible, runId: g.runId };
+  if (storeCup(next, g.expected)) { g.expected = next; g.unsaved = null; }
+  else g.unsaved = next;
   refreshCup();
 }
 // The cup in progress is kept after every recorded race so a reload or a discarded tab can pick it up again.
 function savedCup() {
   const c = loadCup();
-  if (!c || !CUP_BY_ID[c.cup] || typeof c.name !== 'string') return null;
-  const built = builtIds();
-  const ok = Array.isArray(c.tracks) && c.tracks.length > 0 && c.tracks.every((id) => built.includes(id))
-    && Number.isInteger(c.round) && c.round >= 0 && c.round < c.tracks.length
-    && c.table && typeof c.table === 'object' && Array.isArray(c.rivals) && c.rivals.every((id) => TEAM_BY_ID[id])
-    && TEAM_BY_ID[c.team] && CLASSES[c.classId] && Number.isFinite(c.seed);
-  if (!ok) return null;
-  const rows = Object.values(c.table);
-  const rowsOk = rows.length > 0 && rows.some((r) => r && r.human) && rows.every((r) => r && TEAM_BY_ID[r.team] && [r.points, r.clean, r.bribes].every(Number.isFinite));
-  return rowsOk ? c : null;
+  return c && c.tracks.every(id => builtIds().includes(id)) ? c : null;
 }
 function refreshCup() { if (App.screens && App.screens.app) App.screens.app.cup = savedCup(); }
 function gpRows() {
@@ -873,20 +879,31 @@ function gpRows() {
 }
 function showStandings() {
   const g = App.gp, final = g.round >= g.tracks.length - 1;
-  App.screens.show('standings', { rows: gpRows(), round: g.round + 1, rounds: g.tracks.length, cupName: g.name, final });
+  App.screens.show('standings', { rows: gpRows(), round: g.round + 1, rounds: g.tracks.length, cupName: g.name, final, unsaved: !!g.unsaved });
 }
 function showTrophy() {
-  const g = App.gp, rows = gpRows(), place = rows.findIndex((r) => r.human) + 1;
-  const saved = persistSave({ cup: { token: g, key: g.cup + ':' + App.raceOpts.classId, place,
+  const g = App.gp;
+  if (!g || g.round !== 3 || g.recorded !== 3) return;
+  const rows = gpRows(), place = rows.findIndex((r) => r.human) + 1;
+  if (g.unsaved && storeCup(g.unsaved, g.expected)) { g.expected = g.unsaved; g.unsaved = null; }
+  const current = loadCup();
+  if (!saveProblem() && !sameCup(current, g.expected)) {
+    App.screens.show('trophy', { place, cupName: g.name, changed: true });
+    App.gp = null;
+    refreshCup();
+    return;
+  }
+  const saved = persistSave({ cup: { token: g, id: g.id, key: g.cup + ':' + App.raceOpts.classId, place,
     soak: App.raceOpts.classId === 'soak', scald: App.raceOpts.classId === 'scald', teamOrder: TEAMS.filter((t) => !t.unlocked).map((t) => t.id) } });
   const unlockedTeam = saved.unlockedTeam, unlockedClass = saved.unlockedClass || null, unlockedCup = saved.unlockedCup || null, unlockedMirror = !!saved.unlockedMirror;
-  clearCup(); refreshCup();
-  App.screens.show('trophy', { place, cupName: g.name, unlockedTeam, unlockedClass, unlockedCup, unlockedMirror });
+  if (saved.stored && g.expected?.id === g.id) clearCup(g.expected);
+  refreshCup();
+  App.screens.show('trophy', { place, cupName: g.name, unlockedTeam, unlockedClass, unlockedCup, unlockedMirror, retry: !saved.stored });
   // S4-22
   sfx('trophy', place);
   // S5-06: a chime after the fanfare for what the cup opened
   if (unlockedTeam || unlockedClass || unlockedCup || unlockedMirror) sfx('unlock');
-  App.gp = null;
+  if (saved.stored) App.gp = null;
 }
 
 // One fixed simulation tick for the current race.

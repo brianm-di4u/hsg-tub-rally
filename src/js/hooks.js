@@ -70,7 +70,7 @@ export function installHooks(App, api) {
       else if (name === 'pause') { if (App.scene === 'race') { App.paused = true; App.screens.show('pause'); } }
       return summary();
     },
-    async newGame(opts = {}) { await api.startRace({ seed: App.nextSeed ?? 7, ...opts }); return summary(); },
+    async newGame(opts = {}) { await api.startRace({ seed: App.nextSeed ?? 7, ...opts, unranked: true }); return summary(); },
     act(name, ...args) {
       const r = App.race, k = r && r.player >= 0 ? r.karts[r.player] : null;
       switch (name) {

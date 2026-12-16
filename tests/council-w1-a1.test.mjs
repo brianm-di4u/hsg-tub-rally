@@ -1,3 +1,4 @@
+import { cupFixture } from './cup-fixture.mjs';
 // Wave 1, batch A1 regressions: hit immunity (S1-02) and the pieces added by the later A1 fixes.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -248,11 +249,7 @@ export const tests = [
       await t.reload();
       await t.waitIdle(8000);
       t.equal(await t.page.locator('[data-act="continueCup"]').count(), 0, 'invalid cup gives no Continue button');
-      const cup = {
-        v: 1, cup: 'bathhouse', name: 'Bathhouse Cup', tracks: ['bathhouse-row', 'park-avenue', 'whittington-valley', 'bridge-street'], round: 3,
-        table: { 'engine-six': { team: 'engine-six', points: 40, clean: 2, human: true, bribes: 0 }, 'lather-linen': { team: 'lather-linen', points: 30, clean: 1, bribes: 0 } },
-        rivals: ['lather-linen'], team: 'engine-six', classId: 'soak', seed: 5,
-      };
+      const cup = cupFixture(3);
       await t.page.evaluate((c) => localStorage.setItem('hsg-tub-rally-cup-v1', JSON.stringify(c)), cup);
       await t.reload();
       await t.waitIdle(8000);

@@ -1,3 +1,4 @@
+import { cupFixture } from './cup-fixture.mjs';
 // Wave 4, batch A: saves, lifecycle and robustness (C4-01, C4-03, C4-04, C4-09, C4-10, C4-11, C4-13, C4-15).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -183,9 +184,7 @@ export const tests = [
     viewports: ['desktop', 'mobile'],
     async run(t) {
       await t.waitIdle(8000);
-      const cup = { v: 1, cup: 'bathhouse', name: 'Bathhouse Cup', tracks: ['bathhouse-row', 'park-avenue', 'whittington-valley', 'bridge-street'], round: 1,
-        table: { 'engine-six': { team: 'engine-six', points: 20, clean: 1, human: true, bribes: 0 }, 'lather-linen': { team: 'lather-linen', points: 30, clean: 1, bribes: 0 } },
-        rivals: ['lather-linen'], team: 'engine-six', classId: 'soak', seed: 5 };
+      const cup = cupFixture(1);
       const stored = JSON.stringify(cup);
       const toCups = async () => {
         await t.game('scene', 'title'); await t.waitFrames(2);

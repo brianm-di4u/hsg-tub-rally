@@ -1,3 +1,4 @@
+import { cupFixture } from './cup-fixture.mjs';
 // Wave 4, batch C: records by class (C4-05), standings (S3-10), hooks (S6-09), focus (S2-13), HUD text (S2-15),
 // item odds (S3-17), locked team (C4-12) and the silent sequencer (S5-16).
 import assert from 'node:assert/strict';
@@ -198,9 +199,7 @@ export const tests = [
     viewports: ['desktop'],
     async run(t) {
       await t.waitIdle(8000);
-      const cup = { v: 1, cup: 'bathhouse', name: 'Bathhouse Cup', tracks: ['bathhouse-row', 'park-avenue', 'whittington-valley', 'bridge-street'], round: 1,
-        table: { 'engine-six': { team: 'engine-six', points: 20, clean: 1, human: true, bribes: 0 }, 'lather-linen': { team: 'lather-linen', points: 30, clean: 1, bribes: 0 } },
-        rivals: ['lather-linen'], team: 'engine-six', classId: 'soak', seed: 5 };
+      const cup = cupFixture(1);
       await t.page.evaluate(([k, v]) => localStorage.setItem(k, v), ['hsg-tub-rally-cup-v1', JSON.stringify(cup)]);
       await t.reload(); await t.waitIdle(8000);
       await t.game('scene', 'title'); await t.waitFrames(3);
