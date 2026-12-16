@@ -24,7 +24,7 @@ export function makeBattle(track, opts) {
 function stepBattle(race, track, inputs, dt) {
   const B = race.battle;
   for (const k of race.karts) {
-    if (k.out) { k.vf *= Math.max(0, 1 - 3 * dt); continue; }
+    if (k.out) continue;
     // standings: most water first
     k.rowDist = k.water.gal;
     if (k.water.gal <= 0.2 && race.phase === 'race') {
@@ -41,17 +41,22 @@ function stepBattle(race, track, inputs, dt) {
       race.events.push({ type: 'drained', kart: k.id });
     }
   }
-  const alive = race.karts.filter((k) => !k.out);
-  if (alive.length <= 1 || race.time >= B.secs) finishBattle(race);
+  if (race.karts.length - B.out.length <= 1 || race.time >= B.secs) finishBattle(race);
+  else battleOrder(race);
+}
+
+function battleOrder(race) {
+  const alive = race.karts.filter(k => !k.out).sort((a, b) => b.water.gal - a.water.gal);
+  const order = [...alive, ...race.battle.out.slice().reverse().map(id => race.karts[id])];
+  order.forEach((k, i) => { k.place = i + 1; });
+  return order;
 }
 
 export function finishBattle(race) {
   if (race.phase === 'done') return;
   race.phase = 'done';
-  const B = race.battle;
-  const alive = race.karts.filter((k) => !k.out).sort((a, b) => b.water.gal - a.water.gal);
-  const order = [...alive, ...B.out.slice().reverse().map((id) => race.karts[id])];
-  race.results = order.map((k, i) => ({
+  race.results = battleOrder(race).map((k, i) => ({
+    eligible: true,
     place: i + 1, kart: k.id, team: k.team, human: k.human, time: k.out ? k.finishT : race.time, estimated: false,
     gal: Math.round(k.water.gal * 10) / 10, items: Object.values(k.items).filter(Boolean).length, clean: false,
     points: Math.max(0, 8 - i), tickets: k.tickets, out: !!k.out,

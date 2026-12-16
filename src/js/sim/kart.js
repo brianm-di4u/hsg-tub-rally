@@ -290,10 +290,10 @@ export function collideKarts(karts, dt) {
   const circ = (k, sgn) => ({ x: k.x + Math.sin(k.yaw) * OFF * sgn, z: k.z + Math.cos(k.yaw) * OFF * sgn });
   for (let i = 0; i < n; i++) {
     const a = karts[i];
-    if (a.state === 'rescue') continue;
+    if (a.finished || a.state === 'rescue') continue;
     for (let j = i + 1; j < n; j++) {
       const b = karts[j];
-      if (b.state === 'rescue' || Math.abs(a.y - b.y) > 1.6) continue;
+      if (b.finished || b.state === 'rescue' || Math.abs(a.y - b.y) > 1.6) continue;
       if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 16) continue;
       for (const sa of [-1, 1]) for (const sb of [-1, 1]) {
         const p = circ(a, sa), q = circ(b, sb);

@@ -17,7 +17,7 @@ import { loadPackTextures } from './gfx/textures.js';
 import { loadModel, cloneModel, hasModel } from './gfx/models.js';
 import { Track } from './sim/track.js';
 import { landmarkPose } from './sim/landmarks.js';
-import { makeRace, stepRace, finishRace, DT, COUNTDOWN } from './sim/race.js';
+import { makeRace, stepRace, finishRace, advanceFinish, humanWin, DT, COUNTDOWN } from './sim/race.js';
 import { ITEMS } from './sim/items.js';
 import { assistSteer } from './sim/ai.js';
 import { makeRecorder, record, packGhost, unpackGhost, unpackPar, ghostPose } from './sim/ghost.js';
@@ -227,11 +227,13 @@ function onKey(e) {
 const SKIP_GRACE = 2;
 function skipReady() {
   const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
-  return !!me && App.scene === 'race' && r.phase === 'race' && me.finished && !r.stepExtra && !App.raceOpts.autoplay && !App.paused && !App.screens.cur && r.time - me.finishT >= SKIP_GRACE;
+  return !!me && !App.skipped && App.scene === 'race' && r.phase === 'race' && me.finished && !r.stepExtra && !App.raceOpts.autoplay && !App.paused && !App.screens.cur && r.time - me.finishT >= SKIP_GRACE;
 }
 function skipToResults() {
   App.skipped = true;
+  if (App.race.mode === 'gp') return;
   finishRace(App.race, App.track);
+  settleRace(App.race);
 }
 // the prompt names the key of the device in use
 function skipPrompt() {
@@ -438,6 +440,7 @@ export async function startRace(opts = {}) {
   App.cam.snap();
   App.acc = 0;
   App.paused = false; App.resumeT = 0; App.skipped = false;
+  App._resultsShown = false;
   App.testPaused = !!o.paused;
   setScene('race');
   App.screens.hide();
@@ -945,7 +948,7 @@ function mirrored(i) { if (App.mirror) i.steer = -i.steer; return i; }
 
 function stepOnce() {
   const r = App.race;
-  if (!r) return;
+  if (!r || r.phase === 'done') return;
   App.prev = r.karts.map(poseOf);
   const inputs = [];
   if (r.player >= 0) inputs[r.player] = App.held ? { ...App.held } : assistSteer(App.track, r.karts[r.player], mirrored(readIntent()), INPUT.steerAssist);
@@ -983,8 +986,14 @@ function stepOnce() {
   // S5-21: two ticks at 5 gallons, once until the tub is above 6 again
   if (me && r.phase === 'race' && me.water.gal <= LOW_WATER && !App._lowShown) { sfx('low'); App._lowShown = true; }
   if (me && me.water.gal > LOW_WATER + 1) App._lowShown = false;
-  if (r.phase === 'done' && !App._resultsShown) {
+  if (r.phase === 'done') settleRace(r);
+}
+
+function settleRace(r) {
+  if (!App._resultsShown) {
     App._resultsShown = true;
+    releaseTouch();
+    App.held = null;
     setIntensity(0);
     if (window.TR_TEACH) window.TR_TEACH.tipFinish();
     playTheme('results');
@@ -992,7 +1001,8 @@ function stepOnce() {
     let record = null;
     // a race with a custom setup (laps, items or field size changed) is a different race: its time is not a course best
     const custom = r.mode !== 'timetrial' && (r.laps !== 3 || !!r.noItems || r.karts.length !== 8);
-    if (me && me.finished && r.mode !== 'row' && r.mode !== 'battle' && !custom) {
+    const human = r.results.find(x => x.human);
+    if (me && human?.eligible && r.mode !== 'row' && r.mode !== 'battle' && !custom) {
       const lap = me.lapTimes.length ? Math.min(...me.lapTimes.slice(1).concat(me.lapTimes.length === 1 ? me.lapTimes : [])) : null;
       record = { track: App.track.id, finishT: me.finishT,
         value: { race: +me.finishT.toFixed(3), lap: lap ? +lap.toFixed(3) : null, team: me.team, cls: r.classId },
@@ -1002,9 +1012,9 @@ function stepOnce() {
     const trial = record && r.mode === 'timetrial' && r.classId === 'scald' && r.laps === PAR_LAPS && parOf(record.track)
       ? { track: record.track, race: record.value.race, lap: record.value.lap, medal: medalFor(record.track, record.finishT), ghost: record.ghost } : null;
     // the Daily Race is its own board: its fixed field and short length never touch a course's best time
-    const daily = App.raceOpts && App.raceOpts.daily && me && me.finished ? (() => { const h = r.results.find((x) => x.human); return h ? { date: App.raceOpts.daily, track: App.track.id, team: me.team, place: h.place, time: +h.time.toFixed(3) } : null; })() : null;
+    const daily = App.raceOpts.daily && human?.eligible ? { date: App.raceOpts.daily, track: App.track.id, team: human.team, place: human.place, time: +human.time.toFixed(3) } : null;
     if (daily) record = null;
-    const intent = { race: { token: r, won: !!(r.results[0] && r.results[0].human), record, trial, daily, spilled: me ? me.water.spilled : 0 } };
+    const intent = { race: { token: r, won: humanWin(r), record, trial, daily, spilled: human?.spilled ?? me?.water.spilled ?? 0 } };
     const describe = (saved, model) => {
       App.newRecord = !!saved.recordAccepted && (saved.hadBest || r.mode === 'timetrial');
       App.trialResult = trial ? { ...trial, ghost: undefined, medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, times: medalTimes(trial.track), parLap: parOf(trial.track).lap } : null;
@@ -1018,13 +1028,12 @@ function stepOnce() {
       const saved = persistSave(intent);
       if (App.race !== r) return;
       describe(saved, App.save);
-    if (App.trialResult && App.trialResult.medalNew) sfx('cheer');
-    if (r.mode === 'gp') recordGp(r);
-    if (r.mode === 'row') { setTimeout(() => { if (App.race === r) onHeatDone(r); }, window.__TEST__ ? 0 : 1200); return; }
+      if (App.trialResult && App.trialResult.medalNew) sfx('cheer');
+      if (r.mode === 'gp') recordGp(r);
+      if (r.mode === 'row') { setTimeout(() => { if (App.race === r) onHeatDone(r); }, window.__TEST__ ? 0 : 1200); return; }
       setTimeout(() => { if (App.race !== r) return; App.screens.show('results', { results: r.results, laps: r.laps, trackName: App.track.name, gp: r.mode === 'gp', newRecord: App.newRecord, mode: r.mode, trial: App.trialResult, daily: App.dailyResult, fact: nextFact(), custom: custom && !daily && r.mode === 'quick' }); if (App.newRecord || (App.trialResult && App.trialResult.medalNew)) sfx('record'); }, window.__TEST__ ? 0 : App.skipped ? 300 : 1500);
     });
   }
-  if (r.phase !== 'done') App._resultsShown = false;
 }
 
 // S4-03: name each landmark once, the first time the player's tub passes it
@@ -1082,7 +1091,10 @@ function frameStep(t) {
   // the finish line, the results or a quit ends the guard: step off its history entry
   if (App.backGuard.armed && !App.backGuard.isLive()) App.backGuard.disarm();
   if (App.scene === 'race' && r) {
-    if (!App.paused && !App.testPaused && App.resumeT > 0) resumeCountdown(dt);
+    if (App.skipped && r.mode === 'gp' && r.phase === 'race' && !held) {
+      advanceFinish(r, App.track);
+      if (r.phase === 'done') settleRace(r);
+    } else if (!App.paused && !App.testPaused && App.resumeT > 0) resumeCountdown(dt);
     else if (!App.paused && !App.testPaused) {
       App.acc += dt;
       let n = 0;

@@ -108,7 +108,7 @@ export function stepItems(race, track, inputs, dt) {
       // S1-10: the player's tub, when it already holds an item, drives through and the bubble stays for the next tub. Rivals keep the
       // old rule (they use the bubble up): letting them skip it put more items in the field, and finishers under 10 gal rose from
       // 0.253 to 0.328 against a target of 0.04 to 0.30
-      if (k.state === 'rescue' || (k.held && k.human) || !near(k, b, 1.9)) continue;
+      if (k.finished || k.state === 'rescue' || (k.held && k.human) || !near(k, b, 1.9)) continue;
       b.on = false; b.t = BUBBLE_RESPAWN;
       if (!k.held) { k.held = rollItem(rng, k.place || 8); k.heldN = ITEMS[k.held].uses || 1; k.events.push({ type: 'pickup', item: k.held }); }
       break;
@@ -117,7 +117,7 @@ export function stepItems(race, track, inputs, dt) {
   for (const tk of S.tickets) {
     if (!tk.on) { tk.t -= dt; if (tk.t <= 0) tk.on = true; continue; }
     for (const k of karts) {
-      if (k.state === 'rescue' || !near(k, tk, 1.7)) continue;
+      if (k.finished || k.state === 'rescue' || !near(k, tk, 1.7)) continue;
       tk.on = false; tk.t = TICKET_RESPAWN;
       if (k.tickets < MAX_TICKETS) { k.tickets++; k.events.push({ type: 'ticket', n: k.tickets }); }
       break;
@@ -126,6 +126,7 @@ export function stepItems(race, track, inputs, dt) {
   // judge stands: drive through the bribe lane with 3 tickets for a Head Start boost (real rules 17–18)
   for (const j of S.judges) {
     for (const k of karts) {
+      if (k.finished) continue;
       const ds = track.ds(j.s, k.s);
       if (ds < -j.len / 2 || ds > j.len / 2 || k.d < j.d0 || k.d > j.d1) { if (k._judge === j) k._judge = null; continue; }
       if (k._judge === j) continue;
@@ -163,11 +164,12 @@ export function stepItems(race, track, inputs, dt) {
   }
   // shields and sprays tick down
   for (const k of karts) {
+    if (k.finished) continue;
     if (k.sprayT > 0) {
       k.sprayT -= dt;
       const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
       for (const o of karts) {
-        if (o === k || o.state === 'rescue') continue;
+        if (o === k || o.finished || o.state === 'rescue') continue;
         const dx = o.x - k.x, dz = o.z - k.z, along = dx * fx + dz * fz, side = Math.abs(dx * -fz + dz * fx);
         if (along > 0.5 && along < 13 && side < 1.2 + along * 0.45 && o.bubbleT <= 0) {
           const g = removeWater(o.water, 4.5 * dt);
@@ -178,7 +180,7 @@ export function stepItems(race, track, inputs, dt) {
     }
     if (k.hoseT > 0) {
       for (const o of karts) {
-        if (o === k || o.state === 'rescue' || !near(k, o, 2.6)) continue;
+        if (o === k || o.finished || o.state === 'rescue' || !near(k, o, 2.6)) continue;
         const dx = o.x - k.x, dz = o.z - k.z, l = Math.hypot(dx, dz) || 1;
         o.vl += ((dx / l) * -Math.cos(o.yaw) + (dz / l) * Math.sin(o.yaw)) * 8 * dt * 10;
         removeWater(o.water, 1.5 * dt);
@@ -220,7 +222,7 @@ export function useItem(race, track, k, back = false) {
       break;
     case 'towel': {
       for (const o of race.karts) {
-        if (o === k || !near(k, o, 3.6)) continue;
+        if (o === k || o.finished || !near(k, o, 3.6)) continue;
         const side = Math.sign((o.x - k.x) * -fz + (o.z - k.z) * fx) || 1;
         o.vl += side * 6;
         fumble(o, race.rng.items, 2);
@@ -249,7 +251,7 @@ function hitKart(race, o, k, gal) {
   o.dead = true;
   k.events.push({ type: 'hit', by: o.type, owner: o.owner, blocked: !did });
   const owner = race.karts[o.owner];
-  if (owner && did) owner.events.push({ type: 'scored', on: k.id, by: o.type });
+  if (owner && !owner.finished && did) owner.events.push({ type: 'scored', on: k.id, by: o.type });
   return did;
 }
 
@@ -267,7 +269,7 @@ function stepObject(race, track, o, dt) {
     o.x = p.x; o.z = p.z; o.y = p.y + 0.4;
     for (const k of karts) {
       if (k.id === o.owner && o.t < 0.6) continue;
-      if (near(o, k, 1.8)) { hitKart(race, o, k, 4); return; }
+      if (!k.finished && near(o, k, 1.8)) { hitKart(race, o, k, 4); return; }
     }
     return;
   }
@@ -286,7 +288,7 @@ function stepObject(race, track, o, dt) {
     if (sp > 1) { const k2 = Math.max(0, 1 - 0.15 * dt); o.vx *= k2; o.vz *= k2; }
     for (const k of karts) {
       if (k.id === o.owner && o.t < 0.5) continue;
-      if (near(o, k, 1.6)) { hitKart(race, o, k, 3.5); return; }
+      if (!k.finished && near(o, k, 1.6)) { hitKart(race, o, k, 3.5); return; }
     }
     return;
   }
@@ -300,7 +302,7 @@ function stepObject(race, track, o, dt) {
     o.arm = Math.max(0, (o.arm || 0) - dt);
     if (o.arm > 0) return;
     for (const k of karts) {
-      if (near(o, k, 2.0)) { hitKart(race, o, k, 3.5); k.yawRate += 4; return; }
+      if (!k.finished && near(o, k, 2.0)) { hitKart(race, o, k, 3.5); k.yawRate += 4; return; }
     }
   }
 }
@@ -319,8 +321,9 @@ function aiItem(race, track, k, drv, dt) {
   const reach = (r, base, extra) => base + (r.o.human ? extra * hunt : 0);
   const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
   const rel = (o) => { const dx = o.x - k.x, dz = o.z - k.z; return { along: dx * fx + dz * fz, side: dx * -fz + dz * fx }; };
-  const ahead = karts.filter((o) => o !== k && o.state !== 'rescue').map((o) => ({ o, ...rel(o) })).filter((r) => r.along > 0);
-  const behind = karts.filter((o) => o !== k && o.state !== 'rescue').map((o) => ({ o, ...rel(o) })).filter((r) => r.along < 0);
+  const targets = karts.filter((o) => o !== k && !o.finished && o.state !== 'rescue').map((o) => ({ o, ...rel(o) }));
+  const ahead = targets.filter((r) => r.along > 0);
+  const behind = targets.filter((r) => r.along < 0);
   const go = (back = false) => { drv.itemHold = 0; drv.itemDelay = (0.8 + race.rng.ai.next() * 2) * (1 - 0.35 * hunt); return { use: true, back }; };
   switch (item) {
     case 'duck': {
@@ -337,7 +340,7 @@ function aiItem(race, track, k, drv, dt) {
     }
     case 'bomb': if (behind.some((r) => r.along > -reach(r, 22, 18)) || drv.t % 9 < dt) return go(true); break;
     case 'loofah': if (k.shield > 0 ? ahead.some((r) => r.along < 25 && Math.abs(r.side) < 2.5) : behind.some((r) => r.along > -30)) return go(); break;
-    case 'towel': if (karts.some((o) => o !== k && near(k, o, 3.2))) return go(); break;
+    case 'towel': if (targets.some(({ o }) => near(k, o, 3.2))) return go(); break;
     case 'jet': case 'jet3': { const vm = track.a.vmax; if (!vm || vm[track.at(k.s + 30).i] > 18) return go(); break; }
     case 'blaster': if (ahead.some((r) => r.along < reach(r, 11, 8) && Math.abs(r.side) < 4)) return go(); break;
     case 'bubble': if (k.water.gal < k.water.cap * 0.35 || race.rng.ai.next() < 0.004) return go(); break;

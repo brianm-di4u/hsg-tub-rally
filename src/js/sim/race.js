@@ -70,6 +70,7 @@ export function progressOf(track, k) {
 }
 
 export function stepRace(race, track, inputs, dt = DT) {
+  if (race.phase === 'done') return;
   race.tick++;
   race.events.length = 0;
   const L = track.length;
@@ -97,13 +98,13 @@ export function stepRace(race, track, inputs, dt = DT) {
     }
     return;
   }
-  if (race.phase === 'done') { race.time += dt; }
-  else race.time += dt;
+  race.time += dt;
 
   const leaderProg = Math.max(...race.karts.map((k) => progressOf(track, k)));
   const human = race.player >= 0 ? race.karts[race.player] : null;
   const raceFrac = Math.min(1, Math.max(0, leaderProg / (race.laps * L)));
   race.karts.forEach((k, i) => {
+    if (k.finished) { k.events.length = 0; return; }
     let inp = inputs[i];
     let capMul = 1;
     const drv = race.drivers[i];
@@ -128,6 +129,7 @@ export function stepRace(race, track, inputs, dt = DT) {
   if (race.stepExtra) {
     // modes with their own rules (Rules of the Row): standings by distance, the mode decides when it ends
     race.stepExtra(race, track, inputs, dt);
+    if (race.battle) return;
     race.karts.slice().sort((a, b) => (b.finished ? 1e6 - b.finishT : b.rowDist || 0) - (a.finished ? 1e6 - a.finishT : a.rowDist || 0)).forEach((k, p) => { k.place = p + 1; });
     return;
   }
@@ -150,10 +152,24 @@ export function stepRace(race, track, inputs, dt = DT) {
 
 // Keep the same crossing facts while other tubs finish or the driver opens Results.
 export function finishLoad(k) {
-  const lost = Object.keys(k.items).filter(id => !k.items[id]);
-  return { gal: Math.round(k.water.gal * 10) / 10, dry: k.water.gal < MIN_FINISH_GAL,
-    lost, items: Object.keys(k.items).length - lost.length, tickets: k.tickets,
-    refilled: Math.round(k.water.refilled * 10) / 10 };
+  const gear = Object.freeze({ ...k.items });
+  const lost = Object.freeze(Object.keys(gear).filter(id => !gear[id]));
+  const { gal, refilled, spilled, cap } = k.water;
+  return Object.freeze({ rawGal: gal, rawRefilled: refilled, spilled, cap, gear,
+    gal: Math.round(gal * 10) / 10, dry: gal < MIN_FINISH_GAL, lost,
+    items: Object.keys(gear).length - lost.length, tickets: k.tickets,
+    refilled: Math.round(refilled * 10) / 10, at: k.finished ? k.finishT : null });
+}
+
+export function humanWin(race) {
+  const first = race.results?.[0];
+  return !!(race.phase === 'done' && first?.human && !first.out && first.eligible);
+}
+
+// Stop at the same cutoff as watching. One bounded chunk per animation frame.
+export function advanceFinish(race, track) {
+  if (!race.karts[race.player]?.finished) return;
+  for (let n = 0; n < 90 && race.phase === 'race'; n++) stepRace(race, track, []);
 }
 
 function updateLaps(race, track, k, prevS) {
@@ -192,11 +208,12 @@ function updateLaps(race, track, k, prevS) {
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 
 export function finishRace(race, track) {
+  if (race.phase === 'done') return;
   race.phase = 'done';
   const L = track.length;
   // estimate unfinished times from remaining distance at their recent pace
   const est = race.karts.map((k) => {
-    if (k.finished) return { k, t: k.finishT };
+    if (k.finished) return { k, t: k.finishLoad?.at ?? k.finishT };
     const remain = race.laps * L - progressOf(track, k);
     const pace = Math.max(8, Math.abs(k.vf) || 12);
     return { k, t: race.time + remain / pace };
@@ -205,7 +222,7 @@ export function finishRace(race, track) {
   race.results = est.map(({ k, t }, i) => ({
     place: i + 1, kart: k.id, team: k.team, human: k.human, time: t, estimated: !k.finished,
     ...(k.finishLoad || finishLoad(k)),
-    clean: k.finished ? !!k.clean : k.water.gal >= MIN_FINISH_GAL && Object.values(k.items).every(Boolean),
+    eligible: k.finished, clean: k.finished && !!k.clean,
     points: POINTS[i] ?? 0, bestLap: k.lapTimes.length ? Math.min(...k.lapTimes) : null,
   }));
   race.results.forEach((r) => { if (r.clean) r.points += 1; });

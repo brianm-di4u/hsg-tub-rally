@@ -139,8 +139,11 @@ export function finishHeat(race) {
   if (race.phase === 'done') return;
   race.phase = 'done';
   const R = race.row;
-  const rows = race.karts.map((k) => ({ kart: k.id, team: k.team, human: k.human, time: k.finished ? k.finishT : null, dq: R.dq[k.id] || (!k.finished ? 'did not finish' : null),
-    ...(k.finishLoad || finishLoad(k)) }));
+  const rows = race.karts.map((k) => {
+    const load = k.finishLoad || finishLoad(k);
+    const dq = R.dq[k.id] || (!k.finished ? 'did not finish' : null);
+    return { kart: k.id, team: k.team, human: k.human, time: load.at, dq, eligible: !dq, ...load };
+  });
   rows.sort((a, b) => (a.dq ? 1 : 0) - (b.dq ? 1 : 0) || (a.time ?? 1e9) - (b.time ?? 1e9));
   rows.forEach((r, i) => { r.place = i + 1; });
   race.results = rows;

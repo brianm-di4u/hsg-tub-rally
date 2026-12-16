@@ -215,7 +215,8 @@ function waterResult(r) {
   return (r.gal > 0 && r.gal < 1 ? r.gal.toFixed(1) : r.gal.toFixed(0)) + ' gal';
 }
 function cleanLine(r) {
-  if (!r || r.estimated) return '';
+  if (!r) return '';
+  if (r.estimated) return '<p class="sub" role="status">Time ran out. Estimated time only. No win, record or Clean bonus.</p>';
   if (r.clean) return `<p class="clean-note" role="status"><b class="clean">CLEAN</b> Clean Finish: ${MIN_FINISH_GAL} gallons or more and all four items, for a bonus point.</p>`;
   const why = [];
   if (r.lost && r.lost.length) why.push('lost the ' + r.lost.map((i) => ITEM_WORDS[i] || i).join(' and the '));
@@ -277,7 +278,7 @@ function raceOptsRow(app) {
 const SKY = { 'bathhouse-row': ['#79B3E2', '#DCEEF6'], 'park-avenue': ['#2B2350', '#E8875A'], 'whittington-valley': ['#86B8DE', '#E2EEE8'], 'bridge-street': ['#6FA9DC', '#E4EEF2'], 'hs-mountain': ['#6FA8DC', '#DDEFF5'], 'goat-rock-gulpha': ['#6FA8DC', '#DDEFF5'], 'west-mountain': ['#6AA6D8', '#E3F0F4'], 'hill-wheatley': ['#79B3E2', '#DCEEF6'], 'sunset-ridge': ['#5B4A8A', '#F7B267'] };
 
 // S4-04: the winning captain's line on the results
-const voice = (rs) => { const w = rs && rs.length > 1 && rs.find((r) => r.place === 1), tm = w && TEAM_BY_ID[w.team]; return tm ? `<p class="voice">${tm.captain}${w.human ? ' (you)' : ''}: “${tm.say}”</p>` : ''; };
+const voice = (rs) => { const w = rs && rs.length > 1 && rs.find((r) => r.place === 1 && !r.estimated && !r.dq && !r.out), tm = w && TEAM_BY_ID[w.team]; return tm ? `<p class="voice">${tm.captain}${w.human ? ' (you)' : ''}: “${tm.say}”</p>` : ''; };
 
 // S4-11: a winner's name with one line from its team bio (captain, who the team is inspired by, division), nothing more
 const awardWinner = (id) => { const t = TEAM_BY_ID[id]; return t ? `<span class="aw-win">${t.name}<small>${t.captain} · ${t.archetype} · ${DIVISIONS[t.div].name} division</small></span>` : '–'; };
@@ -313,8 +314,8 @@ const TEMPLATES = {
     <div class="panel results" role="dialog" aria-label="Race results">
       <canvas data-pixel="${app.banner || 'RESULTS'}" data-scale="6"></canvas>
       <p class="sub">${mode === 'battle' ? `${trackName} · Water Fight: last tub with water wins` : `${trackName || ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}`}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record' : ''}</p>
-      <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th><th>Pts</th></tr></thead><tbody>
-      ${(results || []).map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.estimated ? '~' : ''}${fmtTime(r.time)}</td><td>${waterResult(r)}${r.clean ? ' <b class="clean">CLEAN</b>' : ''}</td><td>${r.points}</td></tr>`).join('')}
+      <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th>${gp ? '<th>Pts</th>' : ''}</tr></thead><tbody>
+      ${(results || []).map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.estimated ? 'Est. ' : ''}${fmtTime(r.time)}</td><td>${waterResult(r)}${r.clean ? ' <b class="clean">CLEAN</b>' : ''}</td>${gp ? `<td>${r.points}</td>` : ''}</tr>`).join('')}
       </tbody></table>
       ${mode === 'battle' ? '' : cleanLine((results || []).find((r) => r.human))}${cleanLegend(results)}
       ${trial ? trialLines(trial) : ''}${daily ? dailyLines(daily) : ''}
@@ -452,7 +453,7 @@ ${rivalsHelp()}
       <canvas data-pixel="${final ? 'FINAL STANDINGS' : 'STANDINGS'}" data-scale="5"></canvas>
       <p class="sub">${cupName} · after race ${round} of ${rounds}</p>
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Pts</th><th title="Points behind the leader">Gap</th><th>Clean</th></tr></thead><tbody>
-      ${rows.map((r, i) => `<tr class="${r.human ? 'me' : ''}"><td>${i + 1}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.points}</td><td>${i ? '−' + (rows[0].points - r.points) : '–'}</td><td>${r.clean}</td></tr>`).join('')}
+      ${rows.map((r, i) => `<tr class="${r.human ? 'me' : ''}"><td>${i + 1}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}${rows.some(o => o !== r && o.points === r.points) ? `<small> · ${r.bribes || 0} tickets</small>` : ''}</td><td>${r.points}</td><td>${i ? '−' + (rows[0].points - r.points) : '–'}</td><td>${r.clean}</td></tr>`).join('')}
       </tbody></table>
       ${cupStanding(rows, round, rounds)}
       <p class="cup-rules"><b class="clean">CLEAN</b> = ${CLEAN_RULE}: one more point. Tickets break a tie.</p>
