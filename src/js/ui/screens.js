@@ -168,8 +168,9 @@ const dateLabel = (key) => { const [y, m, d] = key.split('-').map(Number); retur
 // Daily Race results: the day's board and the streak
 function dailyLines(d) {
   return `<div class="trial-lines" role="status">
-        <p>Daily Race, ${dateLabel(d.date)}: ${ord(d.place)}${d.better ? ' <b class="clean">NEW BEST</b>' : ''}</p>
-        <p>${d.first ? `Streak: ${days(d.streak)}${d.streakBest && d.streak > 1 ? ' <b class="clean">LONGEST</b>' : ''}` : 'Raced already today: your best of the day is kept.'}</p></div>`;
+        <p>Daily Race, ${dateLabel(d.date)} · ${ord(d.place)} in ${fmtTime(d.time)}${d.better ? ' <b class="clean">NEW BEST</b>' : ''}</p>
+        <p>Streak: ${days(d.streak)}${d.streakBest && d.streak > 1 ? ' <b class="clean">LONGEST</b>' : ''}</p>
+        ${d.local ? `<p>Local best by place, then time · ${ord(d.local.place)} in ${fmtTime(d.local.time)}</p>` : ''}</div>`;
 }
 
 // Time Trial results: the medal, the best lap and the staff ghost's time to beat
@@ -320,15 +321,16 @@ const TEMPLATES = {
       ${voice(results)}${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
       <nav class="menu row">${gp ? btn('standingsGo', 'Standings', 'autofocus') : btn('restart', mode === 'timetrial' ? 'Try again' : 'Race again', 'autofocus')}${gp ? btn('quitCup', 'Quit cup') : btn('quit', 'Title', 'data-back')}</nav>
     </div>`,
-  daily: (app, { plan, done, streak, best }) => `
+  daily: (app, { plan, done, streak, best, changed }) => `
     <div class="panel daily" role="dialog" aria-label="Daily race">
       <canvas data-pixel="DAILY RACE" data-scale="5"></canvas>
-      <p class="sub">${dateLabel(plan.date)}</p>
+      <p class="sub" role="status">${changed ? 'New day! Check the new race. ' : ''}${dateLabel(plan.date)}</p>
       <ul class="daily-card">
         <li><b>Course</b>${TRACK_BY_ID[plan.track].name}</li>
         <li><b>Tub</b>${TEAM_BY_ID[plan.team].name}</li>
         <li><b>Class</b>${CLASSES[plan.classId].name} · ${plan.laps} laps</li>
         <li><b>Rivals</b>the same seven for everyone today</li>
+        <li><b>Local best</b>place first, then time</li>
         <li><b>Today</b>${done ? `best ${ord(done.place)}, ${fmtTime(done.time)}` : 'not raced yet'}</li>
         <li><b>Streak</b>${days(streak)}${best > streak ? ` · longest ${days(best)}` : ''}</li>
       </ul>

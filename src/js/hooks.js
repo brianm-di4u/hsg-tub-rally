@@ -133,7 +133,10 @@ export function installHooks(App, api) {
           App.camOverride = { pos: [T.x + Math.sin(a) * c * dist, T.y + Math.sin(pitch) * dist, T.z + Math.cos(a) * c * dist], target: [T.x, T.y, T.z] };
           return true;
         }
-        case 'menu': api.onMenu(args[0], args[1] || {}); return App.screens.cur;
+        case 'menu': {
+          const pending = api.onMenu(args[0], args[1] || {});
+          return pending ? pending.then(() => App.screens.cur) : App.screens.cur;
+        }
         case 'perfLab': return api.perfLab(args[0] || {});
         case 'labStats': return api.labStats();
         case 'fxCount': { const l = App.fx && App.fx.life; let n = 0; if (l) for (let i = 0; i < l.length; i++) if (l[i] > 0) n++; return n; }

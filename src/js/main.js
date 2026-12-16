@@ -33,7 +33,7 @@ import { initInput, initTouch, releaseTouch, pollGamepads, readIntent, consumeMe
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
-import { loadSave, writeSave, resetSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup } from './save.js';
+import { loadSave, writeSave, resetSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, withSaveLock, createSaveWriter } from './save.js';
 import { initAudio, setAudio, wakeAudio, sfx, sfxPan, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, suspendAudio, resumeAudio } from './ui/audio.js';
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
 import { factAt, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
@@ -141,7 +141,7 @@ async function boot() {
   await loadScript('assets/finale.js').catch((e) => console.warn(e.message));
   // the title screen sits over a slow flyover of the first course
   // a save from before the unlock record keeps everything it had: write that record down now, once
-  if (saveGrandfathered()) persistSave({});
+  if (saveGrandfathered()) await withSaveLock(() => persistSave({}));
   await ensureTrack(builtIds()[0] || 'bathhouse-row');
   loadCourse(builtIds()[0] || 'bathhouse-row');
   gotoTitle();
@@ -173,7 +173,7 @@ function ensureTeach() {
   if (!teachLoad) {
     App.loading++;
     teachLoad = loadScript('assets/teach.js').then(() => {
-      window.TR_TEACH.api = { get: getBindings, set: setBindings, save: (keys) => persistSave({ settings: { keys } }) };
+      window.TR_TEACH.api = { get: getBindings, set: setBindings, save: (keys) => withSaveLock(() => persistSave({ settings: { keys } })) };
     }).catch((e) => { console.warn(e.message); }).finally(() => { App.loading--; });
   }
   return teachLoad;
@@ -449,7 +449,7 @@ export async function startRace(opts = {}) {
   App.hud.clearCall();
   App.hud.last = {}; App.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
   App.hud.lmT = 0; App.hud.el.lm.classList.remove('show'); App.lmSeen = new Set(); App.lmS = null;
-  if (window.TR_TEACH) { if (tips && window.TR_TEACH.api) window.TR_TEACH.tipStart(App.hud, () => persistSave({ settings: { seenIntro: true } })); else window.TR_TEACH.tipStop(); }
+  if (window.TR_TEACH) { if (tips && window.TR_TEACH.api) window.TR_TEACH.tipStart(App.hud, () => withSaveLock(() => persistSave({ settings: { seenIntro: true } }))); else window.TR_TEACH.tipStop(); }
   return App.race;
 }
 
@@ -606,6 +606,15 @@ function showSaveStatus() {
 }
 
 function onMenu(act, data) {
+  if (['teamOk', 'cls', 'raceOpt', 'mirror', 'rebindReset', 'resetSave', 'set', 'trophy'].includes(act)) {
+    const panel = App.screens.root.firstElementChild;
+    return withSaveLock(() => {
+      if (panel === App.screens.root.firstElementChild) selectMenu(act, data);
+    });
+  }
+  selectMenu(act, data);
+}
+function selectMenu(act, data) {
   const s = App.save;
   const F = App.flow || (App.flow = {});
   switch (act) {
@@ -637,7 +646,12 @@ function onMenu(act, data) {
       break;
     case 'daily': App.screens.show('daily', dailyView()); break;
     case 'dailyGo': {
-      const p = dailyToday();
+      const p = App.dailyOffer;
+      if (!p || p.date !== today()) {
+        App.screens.show('daily', { ...dailyView(), changed: true });
+        break;
+      }
+      App.dailyOffer = null;
       setPreview(null);
       startRace({ mode: 'quick', count: 8, track: p.track, team: p.team, classId: p.classId, laps: p.laps, seed: p.seed, daily: p.date });
       break;
@@ -799,6 +813,7 @@ function showRowAwards() {
 // What the Daily Race and Records screens show: the saved results against today's date
 function dailyView() {
   const p = dailyToday(), s = App.save;
+  App.dailyOffer = Object.freeze(p);
   return { plan: p, today: p.date, done: s.daily[p.date] || null, streak: liveStreak(s.dailyStreak, p.date), best: s.stats.bestStreak };
 }
 function recordsView() {
@@ -989,14 +1004,25 @@ function stepOnce() {
     // the Daily Race is its own board: its fixed field and short length never touch a course's best time
     const daily = App.raceOpts && App.raceOpts.daily && me && me.finished ? (() => { const h = r.results.find((x) => x.human); return h ? { date: App.raceOpts.daily, track: App.track.id, team: me.team, place: h.place, time: +h.time.toFixed(3) } : null; })() : null;
     if (daily) record = null;
-    const saved = persistSave({ race: { token: r, won: !!(r.results[0] && r.results[0].human), record, trial, daily, spilled: me ? me.water.spilled : 0 } });
-    App.newRecord = !!saved.recordAccepted && (saved.hadBest || r.mode === 'timetrial');
-    App.trialResult = trial ? { ...trial, ghost: undefined, medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, times: medalTimes(trial.track), parLap: parOf(trial.track).lap } : null;
-    App.dailyResult = daily ? { ...daily, streak: saved.streak, streakBest: !!saved.streakBest, first: !!saved.dailyFirst, better: !!saved.dailyBest } : null;
+    const intent = { race: { token: r, won: !!(r.results[0] && r.results[0].human), record, trial, daily, spilled: me ? me.water.spilled : 0 } };
+    const describe = (saved, model) => {
+      App.newRecord = !!saved.recordAccepted && (saved.hadBest || r.mode === 'timetrial');
+      App.trialResult = trial ? { ...trial, ghost: undefined, medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, times: medalTimes(trial.track), parLap: parOf(trial.track).lap } : null;
+      App.dailyResult = daily ? { ...daily, local: model.daily[daily.date], streak: saved.streak, streakBest: !!saved.streakBest, first: !!saved.dailyFirst, better: !!saved.dailyBest } : null;
+    };
+    // Fixed-step observers can inspect the line immediately. Only the shared
+    // transaction can publish a result, reward, sound or checkpoint.
+    const local = {};
+    describe(createSaveWriter({ read: () => JSON.stringify(App.save), write() {} }).commit(local, intent), local);
+    App.settling = withSaveLock(() => {
+      const saved = persistSave(intent);
+      if (App.race !== r) return;
+      describe(saved, App.save);
     if (App.trialResult && App.trialResult.medalNew) sfx('cheer');
     if (r.mode === 'gp') recordGp(r);
     if (r.mode === 'row') { setTimeout(() => { if (App.race === r) onHeatDone(r); }, window.__TEST__ ? 0 : 1200); return; }
-    setTimeout(() => { if (App.race === r) App.screens.show('results', { results: r.results, laps: r.laps, trackName: App.track.name, gp: r.mode === 'gp', newRecord: App.newRecord, mode: r.mode, trial: App.trialResult, daily: App.dailyResult, fact: nextFact(), custom: custom && r.mode === 'quick' }); if (App.newRecord || (App.trialResult && App.trialResult.medalNew)) sfx('record'); }, window.__TEST__ ? 0 : App.skipped ? 300 : 1500);
+      setTimeout(() => { if (App.race !== r) return; App.screens.show('results', { results: r.results, laps: r.laps, trackName: App.track.name, gp: r.mode === 'gp', newRecord: App.newRecord, mode: r.mode, trial: App.trialResult, daily: App.dailyResult, fact: nextFact(), custom: custom && !daily && r.mode === 'quick' }); if (App.newRecord || (App.trialResult && App.trialResult.medalNew)) sfx('record'); }, window.__TEST__ ? 0 : App.skipped ? 300 : 1500);
+    });
   }
   if (r.phase !== 'done') App._resultsShown = false;
 }

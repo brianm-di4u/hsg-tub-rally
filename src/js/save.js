@@ -1,8 +1,19 @@
 // v1 saves. Only explicit local actions are merged into a fresh storage read.
 // Pending earned changes survive failed reads/writes; a cached save is never write authority.
-import { validKey, nextStreak, betterDaily, DAILY_KEEP } from './daily.js';
+import { validKey, creditDay, betterDaily, DAILY_KEEP } from './daily.js';
 
 const KEY = 'hsg-tub-rally-v1';
+// Both profile and checkpoint mutations use this same short critical section.
+// In insecure contexts or with a denied lock API, keep the guarded fresh-read
+// path. Never retry a callback that has itself failed.
+export async function withSaveLock(action, locks) {
+  let entered = false;
+  try {
+    if (locks === undefined) locks = globalThis.navigator?.locks;
+    if (locks) return await locks.request(KEY, () => { entered = true; return action(); });
+  } catch (error) { if (entered) throw error; }
+  return action();
+}
 const copy = (v) => JSON.parse(JSON.stringify(v));
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (v, k) => Object.prototype.hasOwnProperty.call(v, k);
@@ -257,11 +268,10 @@ export function createSaveWriter({
     for (const c of dailies.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
       const old = out.daily[c.date], entry = { track: c.track, team: c.team, place: c.place, time: c.time };
       const best = betterDaily(old, entry);
-      c.info.dailyBest = best === entry && !!old; c.info.dailyFirst = !old;
+      const longest = out.stats.bestStreak;
+      c.info.dailyBest = best === entry && !!old; c.info.dailyFirst = creditDay(out, c.date);
       out.daily[c.date] = best;
-      out.dailyStreak = nextStreak(out.dailyStreak, c.date);
-      c.info.streak = out.dailyStreak.n; c.info.streakBest = out.dailyStreak.n > out.stats.bestStreak;
-      out.stats.bestStreak = Math.max(out.stats.bestStreak, out.dailyStreak.n);
+      c.info.streak = out.dailyStreak.n; c.info.streakBest = out.stats.bestStreak > longest;
     }
     for (const k of Object.keys(out.daily).sort().slice(0, -DAILY_KEEP)) delete out.daily[k];
     for (const c of trials) {
@@ -318,6 +328,8 @@ export function createSaveWriter({
         try { write(JSON.stringify(value)); stored = true; } catch (e) { /* keep pending changes */ }
       }
       const result = { stored, readable: fresh.readable, problem: fresh.readable ? (stored ? null : 'blocked') : problem, ...(info || {}) };
+      if (info?.dailyFirst) result.dailyFirst = stored && !info.credited;
+      if (stored) for (const c of dailies) c.info.credited = true;
       if (stored) { memory = copy(value); settings = {}; selection = {}; races = 0; wins = 0; runs = new Map(); cups = []; trials = []; dailies = []; spilled = 0; }
       return result;
     },

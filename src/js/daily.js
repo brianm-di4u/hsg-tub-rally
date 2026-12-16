@@ -32,6 +32,28 @@ export function nextStreak(streak, key) {
   if (!validKey(key) || (validKey(s.last) && dayNumber(key) <= dayNumber(s.last))) return { n: s.n, last: s.last };
   return { n: validKey(s.last) && dayNumber(key) - dayNumber(s.last) === 1 ? s.n + 1 : 1, last: key };
 }
+// One receipt per contiguous stretch of days. The old streak may start well
+// before the oldest detailed result. A delayed day can bridge two stretches.
+export function creditDay(save, date) {
+  const spans = Array.isArray(save.dailyRanges) ? save.dailyRanges.filter(r =>
+    Array.isArray(r) && r.length === 2 && r.every(Number.isSafeInteger) && r[0] <= r[1]) : [];
+  for (const key of Object.keys(save.daily)) spans.push([dayNumber(key), dayNumber(key)]);
+  const old = save.dailyStreak, end = dayNumber(old.last);
+  if (old.n) spans.push([end - old.n + 1, end]);
+  const day = dayNumber(date), first = !spans.some(([a, b]) => a <= day && day <= b);
+  spans.push([day, day]);
+  const ranges = save.dailyRanges = [];
+  for (const [a, b] of spans.sort((x, y) => x[0] - y[0])) {
+    const prev = ranges[ranges.length - 1];
+    if (prev && a <= prev[1] + 1) prev[1] = Math.max(prev[1], b);
+    else ranges.push([a, b]);
+  }
+  const [start, last] = ranges[ranges.length - 1];
+  save.dailyStreak = { n: last - start + 1, last: addDays('1970-01-01', last) };
+  for (const [a, b] of ranges) save.stats.bestStreak = Math.max(save.stats.bestStreak, b - a + 1);
+  return first;
+}
+
 // What to show on `today`: the streak is alive while its last day is today or yesterday
 export function liveStreak(streak, today) {
   if (!streak || !validKey(streak.last) || !(streak.n > 0)) return 0;
