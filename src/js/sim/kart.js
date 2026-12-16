@@ -54,6 +54,9 @@ export function makeKart(id, teamId, classId, pose, opts = {}) {
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 // One fixed step. `inp` = {steer -1..1 (right +), push 0..1, brake bool, hop bool}. Returns nothing; mutates k.
+// Check the threshold during the tick, before the final elimination event is recorded.
+export const retired = k => k.finished || k.out || (k.arena && k.water.gal <= 0.2);
+
 export function stepKart(k, inp, track, dt, env = {}) {
   const st = k.stats, w = k.water;
   k.events.length = 0;
@@ -243,8 +246,17 @@ export function stepKart(k, inp, track, dt, env = {}) {
   stepWater(w, aF, aR, st, dt);
 
   // refill zones and crowds
-  if (!k.out) for (const zn of track.zonesAt(k.s, k.d)) {
-    if (zn.type === 'refill') addWater(w, (zn.rate || 6) * dt);
+  if (k.jug && k.d > k.jug.edge + 2) k.jug = null;
+  if (!retired(k)) for (const zn of track.zonesAt(k.s, k.d)) {
+    if (zn.type === 'refill' && k.arena) {
+      // A pass requires four metres of net travel in the lane. Rearm clear of its lip.
+      const pass = k.jug ||= { s:k.s, edge:zn.d1 };
+      if (!pass.used && Math.abs(track.ds(pass.s, k.s)) >= 4) {
+        pass.used = true;
+        const gain = addWater(w, zn.rate);
+        if (gain > 0) k.events.push({ type:'jug', gain });
+      }
+    } else if (zn.type === 'refill') addWater(w, (zn.rate || 6) * dt);
     else if (zn.type === 'crowd') addWater(w, (zn.rate || 0.6) * dt);
     else if (zn.type === 'ford') { addWater(w, (zn.rate || 9) * dt); }
   }
@@ -255,7 +267,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
 
 // Hit by an item or a hard shove: an attendant drops their item → stop and circle the tub (real rule 7).
 export function fumble(k, rng, gal = 3) {
-  if (k.state === 'rescue' || k.state === 'circle' || k.finished) return false;
+  if (k.state === 'rescue' || k.state === 'circle' || retired(k)) return false;
   if (k.bubbleT > 0 || k.hitImmune > 0) return false;
   if (k.shield > 0) { k.shield--; if (k.shield === 0 && k.held === 'loofah') { k.held = null; k.heldN = 0; } k.events.push({ type: 'blocked' }); return false; }
   const held = Object.keys(k.items).filter((id) => k.items[id]);
@@ -290,12 +302,13 @@ export function collideKarts(karts, dt) {
   const circ = (k, sgn) => ({ x: k.x + Math.sin(k.yaw) * OFF * sgn, z: k.z + Math.cos(k.yaw) * OFF * sgn });
   for (let i = 0; i < n; i++) {
     const a = karts[i];
-    if (a.finished || a.state === 'rescue') continue;
+    if (retired(a) || a.state === 'rescue') continue;
     for (let j = i + 1; j < n; j++) {
       const b = karts[j];
-      if (b.finished || b.state === 'rescue' || Math.abs(a.y - b.y) > 1.6) continue;
+      if (retired(b) || b.state === 'rescue' || Math.abs(a.y - b.y) > 1.6) continue;
       if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 16) continue;
       for (const sa of [-1, 1]) for (const sb of [-1, 1]) {
+        if (a.arena && (retired(a) || retired(b))) break;
         const p = circ(a, sa), q = circ(b, sb);
         let dx = q.x - p.x, dz = q.z - p.z;
         const dist = Math.hypot(dx, dz);

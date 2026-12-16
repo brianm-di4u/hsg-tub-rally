@@ -1,6 +1,6 @@
 // A race: grid, countdown ("Ready… set… SCRUB!"), laps and checkpoints, standings, finish and results.
 // Pure sim (no DOM, no three.js). One serializable object; `stepRace` advances it one fixed tick.
-import { makeKart, stepKart, collideKarts } from './kart.js';
+import { makeKart, stepKart, collideKarts, retired } from './kart.js';
 import { makeDriver, driveAI } from './ai.js';
 import { makeStreams } from '../rng.js';
 import { TEAMS, CLASSES } from '../data/teams.js';
@@ -101,10 +101,10 @@ export function stepRace(race, track, inputs, dt = DT) {
   race.time += dt;
 
   const leaderProg = Math.max(...race.karts.map((k) => progressOf(track, k)));
-  const human = race.player >= 0 ? race.karts[race.player] : null;
+  const human = race.player >= 0 && !race.karts[race.player].out ? race.karts[race.player] : null;
   const raceFrac = Math.min(1, Math.max(0, leaderProg / (race.laps * L)));
   race.karts.forEach((k, i) => {
-    if (k.finished) { k.events.length = 0; return; }
+    if (retired(k)) { k.events.length = 0; return; }
     let inp = inputs[i];
     let capMul = 1;
     const drv = race.drivers[i];
@@ -125,6 +125,7 @@ export function stepRace(race, track, inputs, dt = DT) {
     if (!race.stepExtra) updateLaps(race, track, k, prevS);
   });
   collideKarts(race.karts, dt);
+  if (race.battle) race.rankArena(race); // roll and target by live water before applying item effects
   if (!race.noItems) stepItems(race, track, inputs, dt);
   if (race.stepExtra) {
     // modes with their own rules (Rules of the Row): standings by distance, the mode decides when it ends

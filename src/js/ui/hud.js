@@ -119,7 +119,7 @@ export class Hud {
   update(race, track, me, dt) {
     const L = this.last, el = this.el;
     // countdown / go
-    const ct = race.phase === 'countdown' ? (race.time + 3.2 < 1.1 ? 'READY' : race.time + 3.2 < 2.2 ? 'SET' : '') : race.time < 0.9 ? 'SCRUB!' : '';
+    const ct = me?.out ? '' : race.phase === 'countdown' ? (race.time + 3.2 < 1.1 ? 'READY' : race.time + 3.2 < 2.2 ? 'SET' : '') : race.time < 0.9 ? 'SCRUB!' : '';
     if (ct !== L.ct) {
       L.ct = ct;
       this.root.classList.toggle('starting', !!ct);
@@ -129,7 +129,7 @@ export class Hud {
       if (ct && !this.root.querySelector('.hud-tip:not([hidden])')) el.sr.textContent = ct;
     }
     // S2-25: a local fact under READY and SET, unless a first-run tip is already talking
-    const factOn = !!this.fact && (race.phase === 'countdown' || race.time < (race.battle ? 6 : 0.9)) && !this.root.querySelector('.hud-tip:not([hidden])');
+    const factOn = !me?.out && !!this.fact && (race.phase === 'countdown' || race.time < (race.battle ? 6 : 0.9)) && !this.root.querySelector('.hud-tip:not([hidden])');
     if (factOn !== L.factOn || (factOn && el.fact.textContent !== this.fact)) { L.factOn = factOn; el.fact.textContent = this.fact; el.fact.classList.toggle('show', factOn); }
     // S2-04: how to get a GREAT START, from SET until SCRUB!
     const startOn = !!this.startHint && race.phase === 'countdown' && race.time >= -2.1 && !this.root.querySelector('.hud-tip:not([hidden])');
@@ -186,7 +186,7 @@ export class Hud {
       Object.entries(me.items).forEach(([k, v]) => el.pips.querySelector('.pip-' + k).classList.toggle('lost', !v));
     }
     // held item and tickets (heats without items have neither, so the orb and the counter are not shown)
-    const noOrb = !!race.noItems;
+    const noOrb = !!(race.noItems || me.out);
     if (L.use !== (!noOrb || me.task?.id === 'toss')) {
       L.use = !noOrb || me.task?.id === 'toss';
       if (el.use) { el.use.style.visibility = L.use ? '' : 'hidden'; el.use.disabled = !L.use; }
@@ -223,6 +223,8 @@ export class Hud {
     // Recovery belongs to the missing article, not to a timer or a stale impact event.
     const lost = me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped] ? me.dropped : '';
     const resuming = el.call.classList.contains('resuming');
+    if (me.out && !resuming && !el.call.classList.contains('watching'))
+      this.flash('OUT · Watching · Pause to leave', 'bad watching', Infinity);
     if (!resuming) {
       if (lost && (!el.call.classList.contains('retrieving') || L.lost !== lost))
         this.flash('Auto circle · retrieving ' + ITEM_NAMES[lost], 'bad retrieving', Infinity);
@@ -345,11 +347,12 @@ export class Hud {
     }
     g.drawImage(this.mapCache, 0, 0);
     for (const k of race.karts) {
-      if (k === me) continue;
+      if (k === me || k.out) continue;
       const [x, z] = this.mapT(k.x, k.z);
       g.fillStyle = TEAM_BY_ID[k.team].colors.tub; g.strokeStyle = '#111'; g.lineWidth = 1.5;
       g.beginPath(); g.arc(x, z, 4, 0, Math.PI * 2); g.fill(); g.stroke();
     }
+    if (me.out) return;
     const [x, z] = this.mapT(me.x, me.z);
     g.save(); g.translate(x, z); g.rotate(Math.atan2(Math.cos(me.yaw), this.mirror ? -Math.sin(me.yaw) : Math.sin(me.yaw)) + Math.PI / 2);
     g.fillStyle = '#FFF6C8'; g.strokeStyle = '#2A1A10'; g.lineWidth = 2;

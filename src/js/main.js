@@ -454,6 +454,7 @@ export async function startRace(opts = {}) {
   document.body.classList.add('racing');
   App.hud.root.classList.add('on');
   App.hud.clearCall();
+  $('#touch').style.display = '';
   App.hud.last = {}; App.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
   App.hud.lmT = 0; App.hud.el.lm.classList.remove('show'); App.lmSeen = new Set(); App.lmS = null;
   if (window.TR_TEACH) { if (tips && window.TR_TEACH.api) window.TR_TEACH.tipStart(App.hud, () => setPreferences({ seenIntro: true })); else window.TR_TEACH.tipStop(); }
@@ -517,12 +518,12 @@ function sceneFor(o) {
 // Per-frame sound for a race: the player's tub, then the rivals placed by where the camera points.
 function audioFrame(r, dt, live) {
   const me = r.player >= 0 ? r.karts[r.player] : null;
-  tubLoop(me, dt, live && r.phase !== 'done');
+  tubLoop(me, dt, live && !me?.out && r.phase !== 'done');
   const cam = App.renderer.camera;
   cam.getWorldDirection(SHADOW_DIR);
   // the camera's right on the ground (flipped with the picture)
   setListener(App.mirror ? SHADOW_DIR.z : -SHADOW_DIR.z, App.mirror ? -SHADOW_DIR.x : SHADOW_DIR.x);
-  rivalLoop(me, r.karts, live && r.phase === 'race', dt);
+  rivalLoop(me, r.battle ? r.karts.filter(k => !k.out) : r.karts, live && r.phase === 'race', dt);
 }
 
 // A live race stops when the player leaves the page (tab switch, phone call, window blur); they resume it from the pause screen.
@@ -563,7 +564,7 @@ function togglePause(force) {
   if (App.scene !== 'race' || !App.race || App.race.phase === 'done') return;
   App.paused = force ?? !App.paused;
   if (App.paused) { releaseTouch(); stopHaptics(); }
-  if (App.paused) { App.resumeT = 0; App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact(); App.screens.show('pause', { fact: App.pauseFact }); } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.screens.hide(); }
+  if (App.paused) { App.resumeT = 0; App.screens.app.battle = App.race.battle && App.race.karts[App.race.player]; App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact(); App.screens.show('pause', { fact: App.pauseFact }); } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.screens.hide(); }
 }
 
 // courses that are built (data present) in registry order, with card info
@@ -941,6 +942,9 @@ function showTrophy() {
 // sounds, call-outs and camera shake from the player's sim events this step
 function playerFeedback(me, events = me.events) {
   for (const e of events) {
+    if (me.out && e.type !== 'drained') continue;
+    if (e.type === 'drained') { releaseTouch(); $('#touch').style.display = 'none'; }
+    if (e.type === 'jug') { sfx('splash'); App.hud.flash('Fountain +' + e.gain.toFixed(1) + ' gal', 'lap'); }
     const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', blocked: 'snap', drained: 'splash', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
     // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage)
     if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
@@ -1023,16 +1027,16 @@ function stepOnce() {
     if (r.phase === 'race' && r.time < DT * 0.5) sfx('go');
   }
   if (me) playerFeedback(me);
-  if (me && !App.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
+  if (me && !me.out && !App.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
   if (me && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty }); }
   for (const e of r.events) {
     if (me && e.kart === me.id && e.type === 'lap') { if (e.lap === r.laps) setIntensity(1); if (e.lap > r.laps) sfx('finish', r.finishOrder.indexOf(me.id) + 1 || me.place); else sfx(e.lap === r.laps ? 'finalLap' : 'lap'); }
     if (me && e.kart === me.id && e.type === 'lap') App.hud.flash(e.lap === r.laps ? 'FINAL LAP!' : e.lap > r.laps ? 'FINISH!' : `LAP ${e.lap}`, 'lap', 1.4);
   }
-  if (me && me.water.gal <= 0.01 && !App._dryShown) { App.hud.flash('BONE DRY!', 'bad', 1.4); sfx('dry'); App._dryShown = true; }
+  if (me && !me.out && me.water.gal <= 0.01 && !App._dryShown) { App.hud.flash('BONE DRY!', 'bad', 1.4); sfx('dry'); App._dryShown = true; }
   if (me && me.water.gal > 1) App._dryShown = false;
   // S5-21: two ticks at 5 gallons, once until the tub is above 6 again
-  if (me && r.phase === 'race' && me.water.gal <= LOW_WATER && !App._lowShown) { sfx('low'); App._lowShown = true; }
+  if (me && !me.out && r.phase === 'race' && me.water.gal <= LOW_WATER && !App._lowShown) { sfx('low'); App._lowShown = true; }
   if (me && me.water.gal > LOW_WATER + 1) App._lowShown = false;
   if (r.phase === 'done') settleRace(r);
 }
@@ -1183,7 +1187,14 @@ function crowded(r) {
 }
 function drawRace(r, alpha, dt, held) {
   const tr = App.track;
+  const watching = r.karts[r.player]?.out;
+  if (watching && (!r.watch || r.watch.out)) {
+    r.watch = r.karts.find(k => k.place === 1 && !k.out);
+    App.cam.snap();
+  }
+  const follow = watching && r.watch ? r.watch.id : r.player;
   r.karts.forEach((k, i) => {
+    if (k.out) { App.views[i].mesh.visible = App.views[i].shadow.visible = false; return; }
     const p = App.prev[i] || k;
     const pose = { x: p.x + (k.x - p.x) * alpha, y: p.y + (k.y - p.y) * alpha, z: p.z + (k.z - p.z) * alpha, yaw: lerpAngle(p.yaw, k.yaw, alpha) };
     pose.groundY = tr.surface(pose.x, pose.z, k.s).h;
@@ -1193,21 +1204,22 @@ function drawRace(r, alpha, dt, held) {
     App.views[i].update(k, pose, dt, App.motionTime, App.reducedMotion);
     // a rival tub in the sightline from the chase camera to the player's tub steps aside (fades out over a short band,
     // since a half-faded tub that close reads as a ghost) so the player's own tub stays in view; never in close-ups
-    if (i !== r.player && r.player >= 0) {
-      const cam = App.renderer.camera.position, pp = r.karts[r.player], ax = pp.x - cam.x, az = pp.z - cam.z, l2 = ax * ax + az * az || 1;
+    if (i !== follow && follow >= 0) {
+      const cam = App.renderer.camera.position, pp = r.karts[follow], ax = pp.x - cam.x, az = pp.z - cam.z, l2 = ax * ax + az * az || 1;
       const t = Math.max(0, Math.min(1, ((pose.x - cam.x) * ax + (pose.z - cam.z) * az) / l2)), off = Math.hypot(pose.x - cam.x - ax * t, pose.z - cam.z - az * t);
       const fade = !App.camOverride && t > 0.02 && t < 0.9 && off < 2.4 ? Math.min(1, (2.4 - off) / 0.5) : 0;
       App.views[i].mat.uniforms.uFade.value = fade; App.views[i].shadow.visible = fade < 0.5;
     }
-    if (i === r.player || (r.player < 0 && i === 0)) { App.camPose = { k, pose }; setFocus(pose.x, pose.y, pose.z); }
+    else if (watching) { App.views[i].mat.uniforms.uFade.value = 0; App.views[i].shadow.visible = true; }
+    if (i === follow || (r.player < 0 && i === 0)) { App.camPose = { k, pose }; setFocus(pose.x, pose.y, pose.z); }
   });
-  App.footBlobs.set(App.views);
+  App.footBlobs.set(r.battle ? App.views.filter((v,i) => !r.karts[i].out) : App.views);
   // the player's marker waits out the countdown (READY sits where it floats)
   const pv = App.views[r.player];
   if (pv && pv.marker) pv.marker.visible = r.phase !== 'countdown';
   drawGhost(App.ghost, App.ghostView, r, dt);
   drawGhost(App.par, App.parView, r, dt);
-  const lookBack = INPUT.back || (INPUT.pad && INPUT.pad.back);
+  const lookBack = !watching && (INPUT.back || INPUT.pad?.back);
   if (App.camPose) {
     App.cam.update(App.camPose.k, App.camPose.pose, held ? 0 : dt || 1 / 60, {
       crowded: crowded(r), fxDt: dt, lookBack, time: App.time, reducedMotion: App.reducedMotion, baseFov: App.renderer.baseFov, portrait: App.renderer.size.h > App.renderer.size.w,

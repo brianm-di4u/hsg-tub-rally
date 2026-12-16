@@ -258,6 +258,12 @@ function cupStanding(rows, round, rounds) {
 }
 
 // the CLEAN badge in a rival's row, explained in text (it was a tooltip, which touch never shows)
+function arenaResult(rows) {
+  const h = rows.find(r => r.human), live = rows.filter(r => !r.out);
+  const cause = live.length === 1 ? 'Last tub standing' : !live.length ? 'Last tub out'
+    : live[0].rawGal === live[1].rawGal ? 'Water tied at time · grid order' : 'Most water at time';
+  return (h ? 'You ' + (h.out ? 'OUT ' : '') + '#' + h.place + ' · ' + h.points + ' placement ' + (h.points === 1 ? 'point' : 'points') + '<br>' : '') + cause;
+}
 const cleanLegend = (results) => (results || []).some((r) => r.clean && !r.human) && !(results || []).some((r) => r.clean && r.human) ? `<p class="clean-legend"><b class="clean">CLEAN</b> = ${CLEAN_RULE}, one more point.</p>` : '';
 
 // P-N06: Quick Race setup under the course list: laps, items, rivals
@@ -306,14 +312,14 @@ const TEMPLATES = {
   pause: (app, { fact } = {}) => `
     <div class="panel pause" role="dialog" aria-label="Paused">
       <canvas data-pixel="PAUSED" data-scale="6"></canvas>
-      <p class="sub">Goal: finish first, with 10 gallons or more.</p>
+      <p class="sub">${app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : 'Most water at 150 seconds wins.' : 'Goal: finish first, with 10 gallons or more.'}</p>
       ${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
-      <nav class="menu">${btn('resume', 'Resume', 'autofocus data-back')}${btn('restart', 'Restart race')}${btn('help', 'How to play')}${btn('settings', 'Settings')}${btn('quit', 'Quit to title')}</nav>
+      <nav class="menu">${btn('resume', app.battle?.out ? 'Keep watching' : 'Resume', 'autofocus data-back')}${btn('restart', 'Restart race')}${btn('help', 'How to play')}${btn('settings', 'Settings')}${btn('quit', 'Quit to title')}</nav>
     </div>`,
   results: (app, { results, laps, trackName, gp, newRecord, mode, trial, daily, fact, custom }) => `
     <div class="panel results" role="dialog" aria-label="Race results">
       <canvas data-pixel="${app.banner || 'RESULTS'}" data-scale="6"></canvas>
-      <p class="sub">${mode === 'battle' ? `${trackName} · Water Fight: last tub with water wins` : `${trackName || ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}`}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record' : ''}</p>
+      <p class="sub">${mode === 'battle' ? arenaResult(results) : `${trackName || ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}`}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record' : ''}</p>
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th>${gp ? '<th>Pts</th>' : ''}</tr></thead><tbody>
       ${(results || []).map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.estimated ? 'Est. ' : ''}${fmtTime(r.time)}</td><td>${waterResult(r)}${r.clean ? ' <b class="clean">CLEAN</b>' : ''}</td>${gp ? `<td>${r.points}</td>` : ''}</tr>`).join('')}
       </tbody></table>
@@ -382,8 +388,8 @@ ${driveHelp(app.helpAll, app.save.settings.lefty)}
 ${itemsHelp()}
 ${rivalsHelp()}
 <section><h3>Water Fight</h3><ul>
-<li>Eight tubs circle the plaza fountain. Item hits spill more water here, and a dry tub is out.</li>
-<li>Refill only at the fountain. The last tub with water wins, or the fullest when the 150 second clock ends.</li></ul></section>
+<li>Eight tubs circle the plaza fountain. Item hits spill more water here, and 0.2 gallons or less puts you OUT.</li>
+<li>Pass through the inside fountain lane, then pull clear to refill again. Spectators add a trickle. The last tub with water wins, or the fullest after 150 seconds. Ties favor the earlier grid spot.</li></ul></section>
 <section><h3>The real rules</h3><ul>
 <li>Inspired by Hot Springs' World Championship Running of the Tubs (since 2006): a captain rides and steers, four bath attendants push, each carrying a towel, bath mat, soap or loofah mitt.</li>
 <li>Get hit and an attendant drops their item: everyone stops and runs once around the tub, just like rule 7.</li></ul></section>

@@ -219,7 +219,7 @@
   function stepCeremony(dt) {
     const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
     if (S.cere && S.cere.race !== r) S.cere = null;
-    if (!S.cere && me && me.finished && !me.out && App.scene === 'race' && r.mode !== 'row') {
+    if (!S.cere && me && (r.battle ? r.phase === 'done' && me.place === 1 : me.finished) && !me.out && App.scene === 'race' && r.mode !== 'row') {
       const place = r.finishOrder.indexOf(me.id) + 1 || me.place, cam = App.renderer.camera.position;
       const start = Math.atan2(cam.x - me.x, cam.z - me.z);
       S.cere = { race: r, t: 0, place, start, rad0: Math.min(9, Math.hypot(cam.x - me.x, cam.z - me.z)), acc: 0, beads: 0 };
@@ -268,6 +268,7 @@
   function buildPodium(data) {
     const r = App.race, tr = App.track;
     if (!r || !tr || r.phase !== 'done' || data.mode === 'timetrial' || !data.results || data.results.length < 3) return;
+    if (r.battle && data.results.slice(0,3).some(x => x.out)) return;
     if (data.results.some(x => x.human && (x.estimated || x.out || x.dq))) return;
     const top = data.results.slice(0, 3), s0 = Math.min(tr.length - 40, 16), c = tr.at(s0);
     const road = c.wl + c.wr, W = Math.max(3, Math.min(3.8, road / 3.3)), D = 3.6;
