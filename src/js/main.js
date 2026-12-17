@@ -33,7 +33,7 @@ import { initInput, initTouch, releaseTouch, pollGamepads, readIntent, clearDriv
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
-import { loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
+import { availableTeam, loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
 import { initAudio, setAudio, wakeAudio, sfx, sfxPan, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, suspendAudio, resumeAudio } from './ui/audio.js';
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
 import { factAt, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
@@ -374,7 +374,7 @@ function climbTier(tier) {
 }
 
 export async function startRace(opts = {}) {
-  const o = { track: 'bathhouse-row', team: App.save.lastTeam, classId: lastClass(), laps: 3, seed: (Math.random() * 1e9) | 0, mode: 'quick', ...opts };
+  const o = { track: 'bathhouse-row', team: availableTeam(App.save, App.save.lastTeam), classId: lastClass(), laps: 3, seed: (Math.random() * 1e9) | 0, mode: 'quick', ...opts };
   if (window.__TEST__ && opts.seed == null) o.seed = 7;
   o.mirror = opts.mirror ?? (o.daily ? false : mirrorOn() && o.mode !== 'battle' && o.mode !== 'row');
   App.raceOpts = o;
@@ -695,6 +695,8 @@ function selectMenu(act, data) {
     case 'teamOk': {
       const panel = App.screens.root.firstElementChild;
       persistSave({ lastTeam: F.team });
+      // A sibling may have replaced this profile since the preview opened.
+      if (s.lastTeam !== F.team) { showTeams(s.lastTeam, true); break; }
       if (F.mode === 'battle') { setPreview(null); startRace({ mode: 'battle', track: 'hill-wheatley', team: F.team, classId: F.classId }); break; }
       if (F.mode === 'row') {
         App.row = { bracket: makeBracket(TEAMS.find((t) => t.id === F.team).div, F.team, makeRng((Math.random() * 1e9) | 0)), heats: [] };
@@ -712,6 +714,7 @@ function selectMenu(act, data) {
     case 'cls':
       F.choice = `[data-id="${data.id}"]`;
       F.classId = data.id; persistSave({ lastClass: data.id });
+      if (availableTeam(s, F.team) !== F.team) { showTeams(s.lastTeam, true); break; }
       if (F.mode === 'gp') App.screens.show('cups', { built: builtCourses().map((c) => c.id) });
       else App.screens.show('courses', { list: builtCourses(), trial: F.mode === 'timetrial' });
       break;
@@ -874,6 +877,7 @@ function recordsView() {
 }
 
 function showTeams(id, returning) {
+  id = availableTeam(App.save, id);
   (App.flow || (App.flow = {})).team = id;
   App.screens.show('teams', { sel: id, focus: returning && '.tcard.sel' });
   setPreview(id);

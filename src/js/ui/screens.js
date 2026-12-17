@@ -10,7 +10,7 @@ import { CUPS, CUP_BY_ID, TROPHY } from '../data/cups.js';
 import { factFor } from '../data/facts.js';
 import { MEDAL_NAMES, medalTimes } from '../sim/medals.js';
 import { addDays } from '../daily.js';
-import { bestFor, bestEntries } from '../save.js';
+import { availableTeam, bestFor, bestEntries } from '../save.js';
 import { TRACK_BY_ID } from '../data/tracks.js';
 import { I as INPUT } from './input.js';
 import { sfx } from './audio.js';
@@ -464,7 +464,7 @@ ${rivalsHelp()}
   controls: (app, d) => (window.TR_TEACH && window.TR_TEACH.api ? window.TR_TEACH.controlsHtml(app, d || {}) : ''),
   teams: (app, { sel }) => {
     const unlocked = (t) => t.unlocked || app.save.unlocked.teams.includes(t.id);
-    const cur = TEAM_BY_ID[sel] || TEAMS[0];
+    const cur = TEAM_BY_ID[availableTeam(app.save, sel)];
     // C4-12: a cup win opens the first team still locked, in the order of the list (the same one the trophy uses)
     const next = TEAMS.filter((x) => !x.unlocked).find((x) => !app.save.unlocked.teams.includes(x.id));
     const st = kartStats(cur.id, app.save.lastClass || 'soak'), d = DIVISIONS[cur.div];

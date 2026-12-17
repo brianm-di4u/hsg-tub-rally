@@ -114,6 +114,13 @@ function cleanKeys(k) {
   return Object.keys(out).length ? out : null;
 }
 
+// Ordinary crew selection follows this profile's unlocks. Fixed entrants (Daily,
+// a continued field, or an opponent) are independent of the last menu choice.
+export function availableTeam(save, id) {
+  const team = typeof id === 'string' && own(TEAM_BY_ID, id) && TEAM_BY_ID[id];
+  return team && (team.unlocked || save.unlocked.teams.includes(id)) ? id : 'engine-six';
+}
+
 function projection(raw) {
   const s = raw === null ? { v: 1 } : JSON.parse(raw);
   // A save from a newer build is not ours to read or write: it stays exactly as stored (C4-01)
@@ -146,6 +153,7 @@ function projection(raw) {
   if (grand) { if (!out.unlocked.cups.includes('ouachita')) out.unlocked.cups = [...out.unlocked.cups, 'ouachita']; out.unlocked.grandfathered = true; }
   else delete out.unlocked.grandfathered;
   out.unlocked.mirror = out.unlocked.mirror === true;
+  out.lastTeam = availableTeam(out, out.lastTeam);
   out.bests = cleanBests(s.bests);
   out.trial = cleanTrial(s.trial);
   out.daily = cleanDaily(s.daily);
@@ -323,6 +331,7 @@ export function createSaveWriter({
         if (c.info.ouachita && !out.unlocked.cups.includes('ouachita')) { out.unlocked.cups.push('ouachita'); c.info.unlockedCup = 'ouachita'; }
       }
     }
+    out.lastTeam = availableTeam(out, out.lastTeam);
     return out;
   };
   return {
