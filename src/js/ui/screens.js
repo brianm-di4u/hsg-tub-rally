@@ -28,6 +28,12 @@ export const SPACE_GRACE = 500;
 export class Screens {
   constructor(root, app) {
     this.root = root;
+    const reveal = () => {
+      const b = document.activeElement;
+      if (root.contains(b) && b.matches('button')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    root.addEventListener('focusin', reveal);
+    window.addEventListener('resize', reveal);
     this.app = app;
     this.cur = null;
     this.shownAt = 0; this.spaceDown = false; this.spaceCarry = false;
@@ -97,7 +103,7 @@ export class Screens {
     if (previous !== name) { this.shownAt = performance.now(); this.spaceCarry = this.spaceDown; }
     this.cur = name;
     const html = TEMPLATES[name] ? TEMPLATES[name](this.app, data) : '';
-    this.root.innerHTML = html;
+    this.root.innerHTML = html + (name === 'teams' || name === 'title' ? '<div class="crew-stage" aria-hidden="true"></div>' : '');
     this.root.className = 'screens ' + (html ? 'on scr-' + name : '');
     if (name === 'settings') this.setMotion(this.app.reducedMotion);
     this.root.scrollTop = 0;
@@ -113,11 +119,10 @@ export class Screens {
     this.root.querySelectorAll('canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
     this.root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
     // the screen's own choice of first button wins over the first one in the page (S2-13)
-    const first = this.root.querySelector('[autofocus]') || this.root.querySelector('button');
-    if (first) {
-      first.focus({ preventScroll: true });
-      if (first.closest('.sheet')?.clientHeight) first.scrollIntoView({ block: 'nearest' });
-    }
+    const first = (data.focus && this.root.querySelector(data.focus)) || this.root.querySelector('[autofocus]') || this.root.querySelector('button');
+    this.root.querySelector('.tcard.sel')?.scrollIntoView({ block: 'nearest' });
+    first?.focus({ preventScroll: true });
+    if (name === 'results' || name === 'rowResult') this.root.querySelector('tr.me')?.scrollIntoView({ block: 'nearest' });
     // Move only the heading. Hit targets and the measured results panel stay put.
     this.entrance?.cancel();
     if (previous && previous !== name && !this.app.reducedMotion) {
@@ -410,7 +415,7 @@ ${rivalsHelp()}
       <canvas data-pixel="CHOOSE YOUR TEAM" data-scale="4"></canvas>
       <div class="team-grid">${TEAMS.map((t) => `<button type="button" class="tcard ${t.id === cur.id ? 'sel' : ''}" data-act="${unlocked(t) ? 'team' : 'locked'}" data-id="${t.id}" ${unlocked(t) ? '' : `data-why="${t.sig ? t.name + ': ' + t.sig + ' ' : ''}Win a Grand Prix cup to unlock ${t === next ? 'this team: it is next' : 'the next team'}." aria-disabled="true"`} aria-pressed="${t.id === cur.id}">
         <span class="tsw" style="background:${t.colors.tub};border-color:${t.colors.flag}"></span><b>${t.name.replace(/-/g, '‑')}</b><small>${DIVISIONS[t.div].name}${unlocked(t) ? '' : '<i class="lk">locked</i>'}</small></button>`).join('')}</div>
-      <div class="team-info">
+      <div class="team-info" role="region" aria-label="Selected team details" tabindex="0">
         <h3>${cur.name}</h3>
         <p><b>Captain:</b> ${cur.captain} · <b>Inspired by:</b> ${cur.archetype} (fictional team)</p>
         <p><b>${d.name} division</b>: ${d.tub}. ${d.blurb}</p>
@@ -477,7 +482,7 @@ ${rivalsHelp()}
       ${changed ? '<p class="sub" role="status">The saved cup changed in another tab. Your saved progress is intact.</p>' : ''}
       <nav class="menu row">${retry ? btn('trophy', 'Retry save') : ''}${btn('quit', 'Back to title', 'autofocus data-back')}</nav>
     </div>`,
-  rowIntro: (app, { team, bracket }) => `
+  rowIntro: (app, { team, bracket, choosing }) => `
     <div class="panel rowintro" role="dialog" aria-label="Rules of the Row">
       <canvas data-pixel="RULES OF THE ROW" data-scale="4"></canvas>
       <p class="sub">The real race's format: head-to-head heats down Central Avenue in front of Bathhouse Row</p>
@@ -492,7 +497,7 @@ ${rivalsHelp()}
           <li><b>Final:</b> the two heat winners</li></ul>
           <p class="fineprint">Inspired by the World Championship Running of the Tubs (since 2006). Game rules; fictional teams.</p></section>
       </div>
-      <nav class="menu row">${btn('rowStart', 'Start my heat', 'autofocus')}${btn('badge', 'Battle of the Badge')}${btn('quit', 'Back', 'data-back')}</nav>
+      <nav class="menu row">${btn('rowStart', 'Start my heat', 'autofocus')}${btn('badge', 'Battle of the Badge')}${btn(choosing ? 'back' : 'quit', 'Back', 'data-back')}</nav>
     </div>`,
   rowResult: (app, { results, title, msg, next }) => `
     <div class="panel results" role="dialog" aria-label="Heat result">

@@ -208,7 +208,7 @@ function onKey(e) {
   if (App.screens.cur && !e.altKey && !e.metaKey && !e.ctrlKey) {
     const page = /^Page(Up|Down)$/.test(e.code);
     if (page || (['credits', 'records', 'help'].includes(App.screens.cur) && /^Arrow(Up|Down)$/.test(e.code))) {
-      const box = App.screens.root.querySelector('.sheet');
+      const box = App.screens.root.querySelector('.sheet,.team-info');
       const pane = box?.clientHeight ? box : App.screens.root.querySelector('.panel');
       if (pane && pane.scrollHeight > pane.clientHeight) {
         pane.scrollBy(0, (e.code.endsWith('Up') ? -1 : 1) * (page ? .85 * pane.clientHeight : 56));
@@ -253,7 +253,8 @@ function menuNote(text) {
   if (!p) {
     p = document.createElement('p');
     p.className = 'unlock menu-note'; p.dataset.menuNote = ''; p.setAttribute('role', 'status');
-    (panel.querySelector('canvas') || panel.firstChild).after(p);
+    const box = panel.querySelector('.team-info,.sheet');
+    if (box) box.prepend(p); else panel.append(p);
   }
   p.textContent = text;
   if (p.scrollIntoView) p.scrollIntoView({ block: 'nearest' });
@@ -622,7 +623,7 @@ function showSaveStatus() {
     b.addEventListener('click', () => onMenu('resetSave', { expected }));
     p.append(' ', b);
   }
-  (App.screens.root.querySelector('.sheet') || App.screens.root.querySelector('.panel, .title-wrap') || App.screens.root).appendChild(p);
+  (App.screens.root.querySelector('.sheet,.team-grid,.title-wrap .menu') || App.screens.root).appendChild(p);
 }
 
 function onMenu(act, data) {
@@ -691,18 +692,25 @@ function selectMenu(act, data) {
     }
     case 'records': App.screens.show('records', recordsView()); break;
     case 'team': showTeams(data.id); break;
-    case 'teamOk':
+    case 'teamOk': {
+      const panel = App.screens.root.firstElementChild;
       persistSave({ lastTeam: F.team });
       if (F.mode === 'battle') { setPreview(null); startRace({ mode: 'battle', track: 'hill-wheatley', team: F.team, classId: F.classId }); break; }
       if (F.mode === 'row') {
         App.row = { bracket: makeBracket(TEAMS.find((t) => t.id === F.team).div, F.team, makeRng((Math.random() * 1e9) | 0)), heats: [] };
-        ensureTrack('bathhouse-row').then(() => { loadCourse('bathhouse-row'); App.screens.show('rowIntro', { team: F.team, bracket: App.row.bracket }); });
+        ensureTrack('bathhouse-row').then(() => {
+          if (App.screens.root.firstElementChild !== panel) return;
+          loadCourse('bathhouse-row');
+          App.screens.show('rowIntro', { team: F.team, bracket: App.row.bracket, choosing: true });
+        });
         break;
       }
-      if (F.mode === 'timetrial') ensurePar().then(() => { if (App.screens.cur === 'teams') App.screens.show('courses', { list: builtCourses(), trial: true }); });
-      else App.screens.show('classes');
+      if (F.mode === 'timetrial') ensurePar().then(() => { if (App.screens.root.firstElementChild === panel) App.screens.show('courses', { list: builtCourses(), trial: true }); });
+      else App.screens.show('classes', { focus: F.choice });
       break;
+    }
     case 'cls':
+      F.choice = `[data-id="${data.id}"]`;
       F.classId = data.id; persistSave({ lastClass: data.id });
       if (F.mode === 'gp') App.screens.show('cups', { built: builtCourses().map((c) => c.id) });
       else App.screens.show('courses', { list: builtCourses(), trial: F.mode === 'timetrial' });
@@ -773,7 +781,13 @@ function selectMenu(act, data) {
     case 'settings': App.capture = null; App.prevScreen = App.screens.cur; App.screens.show('settings'); break;
     case 'back':
       if (App.scene === 'race' && App.paused) App.screens.show('pause', { fact: App.pauseFact });
-      else { titleTub(); App.screens.show('title'); }
+      else if (['classes', 'rowIntro'].includes(App.screens.cur) || (App.screens.cur === 'courses' && F.mode === 'timetrial')) showTeams(F.team, true);
+      else if (['courses', 'cups'].includes(App.screens.cur)) App.screens.show('classes', { focus: F.choice });
+      else {
+        // Keep my cup exits setup to Continue. Back from the roster restores its mode.
+        const focus = App.screens.cur === 'teams' ? `[data-act="${F.mode}"]` : null;
+        titleTub(); App.screens.show('title', { focus });
+      }
       break;
     case 'continueCup': {
       const c = savedCup();
@@ -859,14 +873,20 @@ function recordsView() {
   return { courses, today: today(), streak: liveStreak(App.save.dailyStreak, today()) };
 }
 
-function showTeams(id) {
+function showTeams(id, returning) {
   (App.flow || (App.flow = {})).team = id;
-  App.screens.show('teams', { sel: id });
+  App.screens.show('teams', { sel: id, focus: returning && '.tcard.sel' });
   setPreview(id);
 }
 
 // Team preview: the chosen tub turns slowly on the road in front of the title camera.
 function setPreview(teamId) {
+  App.lastDraw = -1;
+  const { camera, size } = App.renderer;
+  if (!teamId && camera.view?.enabled) {
+    camera.aspect = size.w / size.h;
+    camera.clearViewOffset();
+  }
   if (App.preview && App.preview.team === teamId) return;
   if (App.preview) { App.renderer.scene.remove(App.preview.view.mesh); App.renderer.scene.remove(App.preview.view.shadow); App.preview.view.geo.dispose(); App.preview = null; }
   if (!teamId) return;
@@ -1274,26 +1294,37 @@ function drawAttract(dt) {
   const cam = App.renderer.camera;
   cam.position.set(c.x - c.tz * 6, c.y + 7, c.z + c.tx * 6);
   cam.lookAt(ahead.x, ahead.y + 2, ahead.z);
-  if (App.preview) {
+  const stage = App.screens.root.querySelector('.crew-stage')?.getBoundingClientRect();
+  if ((!stage || App.camOverride) && cam.view?.enabled) {
+    cam.aspect = App.renderer.size.w / App.renderer.size.h;
+    cam.clearViewOffset();
+  }
+  if (App.preview && stage?.width && stage.height) {
+    App.preview.view.mesh.visible = App.preview.view.shadow.visible = true;
     // the chosen team's tub, turning on the road in front of the camera
-    const ps = s + 11, pc = tr.at(ps), pp = tr.point(ps, 1.2);
-    const pose = { x: pp.x, y: pp.y, z: pp.z, yaw: reduce ? 0.6 : App.time * 0.7, groundY: pp.y };
+    const ps = s + 11, pc = tr.at(ps), pp = tr.point(ps, 0);
+    const pose = { x: pp.x, y: pp.y, z: pp.z, yaw: Math.atan2(pc.tx, pc.tz) + Math.PI - .74 + (reduce ? 0 : App.time * .7), groundY: pp.y };
     App.preview.k.runPhase = App.motionTime * 3;
     App.preview.pose = pose;
     App.preview.view.update(App.preview.k, pose, dt, App.motionTime, App.reducedMotion);
     App.footBlobs.set([App.preview.view]);
-    // on wide screens the menu panel sits on the left, so aim left of the tub to show it on the right; on tall
-    // (portrait) screens the panel fills the bottom, so step back and aim below the tub to lift it into the top third
-    const aspect = App.renderer.size.w / App.renderer.size.h, wide = aspect > 1.3 ? 1 : 0, tall = aspect < 0.8 ? 1 : 0;
-    const back = 5.5 + tall * 4.2;
-    cam.position.set(pc.x - pc.tz * 3.2 - pc.tx * back, pc.y + 2.6 + tall * 0.6, pc.z + pc.tx * 3.2 - pc.tz * back);
-    const lx = -(pp.z - cam.position.z), lz = pp.x - cam.position.x, ll = Math.hypot(lx, lz) || 1;
-    // very wide (phone landscape) screens: aim further left so the tub sits in the right third, clear of the panel
-    // (on the title the two-column menu is wider than a panel, so the tub sits further right still)
-    const onTitle = App.screens.cur === 'title';
-    const aimL = aspect > 1.9 ? (onTitle ? 4.8 : 3.9) : (onTitle ? 3.7 : 2.6);
-    cam.lookAt(pp.x - (lx / ll) * aimL * wide, pp.y + 0.9 - tall * 6.2, pp.z - (lz / ll) * aimL * wide);
-  } else App.footBlobs.set([]);
+    // Frame the entire group, including the pennant, in the panel's free rectangle.
+    // Shift the optical centre, keeping verticals upright even on narrow phones.
+    if (!App.camOverride) {
+      const f = innerHeight / 2 / Math.tan(App.renderer.baseFov * Math.PI / 360);
+      const back = 1.15 + f * Math.max(3.45 / stage.width, 3.12 / stage.height);
+      // Centre the wheelbase and rear runners together, looking over the near hats.
+      const x = pp.x - .26 * Math.sin(pose.yaw), z = pp.z - .26 * Math.cos(pose.yaw);
+      cam.position.set(x - back * (.36 * pc.tz + .93 * pc.tx), pp.y + .96 + .75 * back,
+        z + back * (.36 * pc.tx - .93 * pc.tz));
+      cam.lookAt(x, pp.y + .96, z);
+      cam.setViewOffset(innerWidth, innerHeight, (innerWidth - stage.width) / 2 - stage.left,
+        (innerHeight - stage.height) / 2 - stage.top, innerWidth, innerHeight);
+    }
+  } else {
+    if (App.preview) App.preview.view.mesh.visible = App.preview.view.shadow.visible = false;
+    App.footBlobs.set([]);
+  }
   if (App.camOverride) { const o = App.camOverride; cam.position.set(o.pos[0], o.pos[1], o.pos[2]); cam.lookAt(o.target[0], o.target[1], o.target[2]); }
   if (cam.fov !== App.renderer.baseFov) { cam.fov = App.renderer.baseFov; cam.updateProjectionMatrix(); }
   if (App.sky) App.sky.position.copy(cam.position).setY(0);
