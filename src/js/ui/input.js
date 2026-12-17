@@ -67,35 +67,53 @@ export function initInput(onKey) {
 // first nudge past it is a small turn, and a mild curve (PAD_EXPO, was 1 = straight) for fine steering near the middle.
 export const PAD_DEAD = 0.18, PAD_EXPO = 1.4, PAD_TRIGGER_DEAD = 0.08;
 export const stickCurve = (a) => { const m = Math.abs(a); return m <= PAD_DEAD ? 0 : Math.sign(a) * Math.pow(Math.min(1, (m - PAD_DEAD) / (1 - PAD_DEAD)), PAD_EXPO); };
-const padPrev = {};
+// Keep unconsumed controller edges separate. Losing permission or a connection
+// must not eat a key or a tap sampled before the next physics step.
+const padsSeen = new Map();
+let padError = false, denied = false;
 export function pollGamepads() {
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  I.padPress = false;
+  let pads;
+  try {
+    const get = navigator.getGamepads;
+    if (get && globalThis.document?.featurePolicy?.allowsFeature('gamepad') !== false) pads = get.call(navigator);
+  } catch (error) {
+    if (error?.name !== 'SecurityError' && !padError) { console.error(error); padError = true; }
+  }
+  if (!pads) denied = true;
+  for (const device of padsSeen.values()) if (device) device.seen = false;
   let any = false;
   const pad = { steer: 0, push: false, pushV: 0, brake: false, hop: false, back: false, item: false };
-  for (const p of pads) {
+  for (const p of pads || []) {
     if (!p || !p.connected) continue;
     const b = (i) => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5));
     const ax = stickCurve(p.axes[0]) || (b(14) ? -1 : b(15) ? 1 : 0);
     const rtV = p.buttons[7] && p.buttons[7].value > PAD_TRIGGER_DEAD ? Math.min(1, p.buttons[7].value) : p.buttons[7] && p.buttons[7].pressed ? 1 : 0;
-    const prev = padPrev[p.index] || {};
+    const device = padsSeen.get(p.index);
+    const prev = device?.prev || {};
     const now = { a: b(0), b: b(1), x: b(2), y: b(3), lb: b(4), rb: b(5), lt: b(6), rt: b(7), start: b(9), up: b(12) || p.axes[1] < -0.6, down: b(13) || p.axes[1] > 0.6, left: b(14) || p.axes[0] < -0.6, right: b(15) || p.axes[0] > 0.6 };
     const used = ax !== 0 || Object.values(now).some(Boolean);
+    if (!device && (denied || device === null) && (used || rtV)) continue;
+    const edges = device || { menu: {} };
     if (used) { any = true; I.last = 'gamepad'; }
     // S5-29: a button or a hard stick push is a gesture that can start the sound
     if (Object.values(now).some(Boolean)) I.padPress = true;
     pad.steer = ax || pad.steer; pad.push = pad.push || now.a || now.rt; pad.pushV = Math.max(pad.pushV, now.a ? 1 : rtV); pad.brake = pad.brake || now.b || now.lt;
     pad.hop = pad.hop || now.rb; pad.back = pad.back || now.y; pad.item = pad.item || now.lb || now.x;
-    if ((now.lb || now.x) && !(prev.lb || prev.x)) I.itemP = true;
-    if (now.rb && !prev.rb) I.hopP = true;
-    if ((now.a && !prev.a) || (rtV > .5 && !(prev.rtV > .5))) I.pushP = true;
+    if ((now.lb || now.x) && !(prev.lb || prev.x)) edges.itemP = true;
+    if (now.rb && !prev.rb) edges.hopP = true;
+    if ((now.a && !prev.a) || (rtV > .5 && !(prev.rtV > .5))) edges.pushP = true;
     now.rtV = rtV;
-    if (now.start && !prev.start) I.pauseP = true;
-    const m = I.menu;
+    if (now.start && !prev.start) edges.pauseP = true;
+    const m = edges.menu;
     if (now.up && !prev.up) m.up = true; if (now.down && !prev.down) m.down = true;
     if (now.left && !prev.left) m.left = true; if (now.right && !prev.right) m.right = true;
     if (now.a && !prev.a) m.ok = true; if (now.b && !prev.b) m.cancel = true;
-    padPrev[p.index] = now;
+    edges.seen = true;
+    edges.prev = now;
+    padsSeen.set(p.index, edges);
   }
+  for (const [index, device] of padsSeen) if (device && !device.seen) padsSeen.set(index, null);
   I.pad = pad;
   return any;
 }
@@ -143,7 +161,7 @@ export function initTouch(zone, btns) {
 
 // Let go of every touch control at once (the Android Back guard: the system took the swipe, so its pointer may never come up).
 export function releaseTouch() {
-  I.pushP = I.itemP = I.hopP = false;
+  clearDriveEdges();
   const t = I.touch;
   t.id = null; t.steer = 0; t.push = false; t.brake = false; t.hop = false; t.item = false;
   contacts.clear();
@@ -161,8 +179,24 @@ export function readIntent() {
   const push = I.push ? 1 : p.pushV || 0;
   const out = { steer: I.steer || p.steer || 0, push: I.autoPush ? (brake ? 0 : 1) : push, brake, hop: I.hop || !!p.hop || I.hopP, back: I.back || !!p.back, item: I.itemP, asked: true };
   out.pushP = !!I.pushP;
-  I.pushP = I.itemP = I.hopP = false;
+  for (const e of padsSeen.values()) if (e) {
+    out.item ||= !!e.itemP; out.pushP ||= !!e.pushP; out.hop ||= !!e.hopP;
+  }
+  clearDriveEdges();
   return out;
 }
-export function consumeMenu() { const m = { ...I.menu }; for (const k of Object.keys(I.menu)) I.menu[k] = false; return m; }
-export function consumePause() { const p = I.pauseP; I.pauseP = false; return p; }
+export function clearDriveEdges() {
+  I.pushP = I.itemP = I.hopP = false;
+  for (const e of padsSeen.values()) if (e) e.pushP = e.itemP = e.hopP = false;
+}
+export function consumeMenu() {
+  const m = { ...I.menu };
+  for (const k in I.menu) I.menu[k] = false;
+  for (const e of padsSeen.values()) if (e) { Object.assign(m, e.menu); e.menu = {}; }
+  return m;
+}
+export function consumePause() {
+  let p = I.pauseP; I.pauseP = false;
+  for (const e of padsSeen.values()) if (e) { p ||= !!e.pauseP; e.pauseP = false; }
+  return p;
+}

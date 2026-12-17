@@ -29,7 +29,7 @@ import { trackData, TRACK_BY_ID, TRACKS, builtIds } from './data/tracks.js';
 import { CUP_BY_ID } from './data/cups.js';
 import { TEAMS, TEAM_BY_ID, CLASSES } from './data/teams.js';
 import { haptic, setHaptics, stopHaptics } from './ui/haptics.js';
-import { initInput, initTouch, releaseTouch, pollGamepads, readIntent, consumeMenu, consumePause, setBindings, getBindings, I as INPUT } from './ui/input.js';
+import { initInput, initTouch, releaseTouch, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, I as INPUT } from './ui/input.js';
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
@@ -555,7 +555,7 @@ function backCaught() {
 // The Resume hold: the sim stands still, the camera and HUD live on, a 3-2-1 shows, and any key pressed meanwhile is forgotten.
 function resumeCountdown(dt) {
   App.resumeT = Math.max(0, App.resumeT - dt);
-  INPUT.pushP = INPUT.itemP = INPUT.hopP = false;
+  clearDriveEdges();
   const n = Math.ceil(App.resumeT / (RESUME_HOLD / 3) - 1e-6);
   if (!n && App.hud.el.call.classList.contains('resuming')) App.hud.clearCall();
   if (n > 0 && n !== App.resumeN) { App.resumeN = n; App.hud.flash('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
