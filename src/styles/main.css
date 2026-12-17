@@ -805,3 +805,41 @@ body.touch-on.lefty .hud-warn[data-edge="behind"] { left:75% }
   .hud-bl .hud-pips { flex:1 0 auto }
   body .t-steer-knob { bottom:26px }
 }
+/* Keep the human outcome and actions in the frame. Only the field scrolls. */
+.screens .panel.results { width:min(620px,100%); gap:6px; container-type:inline-size }
+.results>.finish { flex:none; margin:0; padding:6px 10px; background:#102339; border-radius:6px; text-align:center; width:100%; color:white; font:600 16px/1.22 Jost,sans-serif }
+.finish b { display:block; color:var(--gold-text); font-size:1.27em; font-variant-numeric:tabular-nums }
+.results>.sheet { padding:6px; gap:10px; overscroll-behavior:contain }
+.results>.sheet:focus-visible { outline:3px solid white; outline-offset:0 }
+.results>.sheet>.sub { margin:0; text-align:center }
+.panel.results .rtable :is(th,td:nth-child(3)) { white-space:nowrap; font-variant-numeric:tabular-nums }
+.results td:nth-child(3) small { display:block }
+.panel.results>.menu.row,.records>.menu.row { flex-wrap:nowrap }
+.panel .menu.row .mbtn[data-score] { text-align:center; align-content:center; text-decoration:none }
+.panel .menu.row a[data-score]:focus { outline:3px solid white; outline-offset:1px }
+body[data-podium] .scr-results { justify-content:flex-start; background:linear-gradient(90deg,#0a101acc,transparent) }
+body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
+@media (orientation:portrait) {
+  body[data-podium] .scr-results { justify-content:center; align-items:flex-end; background:linear-gradient(transparent 30%,#0a101acc) }
+  body[data-podium] .scr-results>.panel.results { margin-block:auto 0; width:min(620px,100%); max-height:62dvh }
+}
+@container (max-width:460px) {
+  .results>.finish { font-size:14px; padding:4px 5px }
+  .results>.sheet { padding:4px }
+  .panel.results .rtable :is(th,td) { font-size:12px; padding:5px 2px; letter-spacing:0 }
+  .results .rtable th { font-size:11px }
+  .results>.menu.row .mbtn { padding:5px; font-size:15px; letter-spacing:0 }
+  .results>.menu.row:has([data-score]) .mbtn { padding:4px 2px; font-size:14px; overflow-wrap:normal }
+  .results>.menu.row [data-score] small { font-size:11px; margin:0 }
+  .results .rtable td:nth-child(2) small { display:block }
+}
+@media (max-width:520px) {
+  .scr-rowResult .rtable tr { grid-template-columns:6% minmax(0,1fr) 56px 45px 40px }
+  .scr-rowResult .panel.results th { font-size:10px }
+}
+@media (orientation:landscape) and (max-height:320px) {
+  .screens .panel.results { gap:4px }
+  .results>.sheet { padding-block:1px }
+  .results>.finish { font-size:14px; padding:2px }
+  .results>.menu.row .mbtn { padding:3px 5px; font-size:14px; letter-spacing:0 }
+}

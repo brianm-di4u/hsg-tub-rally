@@ -458,6 +458,8 @@ export const tests = [
       await show({ clean: false, lost: [], dry: true, gal: 10 });
       t.equal(await line(), 'No Clean Finish: finished just under 10 gal.', 'a rounding edge reads sensibly');
       await show({ clean: true });
+      t.equal(await line(), 'CLEAN Clean Finish: 10 gallons or more and all four items.', 'no points in a timed race');
+      await show({ clean: true }, { mode: 'gp', gp: true });
       t.equal(await line(), 'CLEAN Clean Finish: 10 gallons or more and all four items, for a bonus point.', 'earned');
       await show({ clean: false, estimated: true, lost: ['towel'] });
       t.equal(await line(), null, 'a tub that did not finish has no Clean Finish to explain');

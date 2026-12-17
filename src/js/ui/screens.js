@@ -111,8 +111,13 @@ export class Screens {
     if (panel) {
       const sheet = document.createElement('div');
       sheet.className = 'sheet';
-      const middle = panel.querySelectorAll(':scope > :not(canvas,.menu.row)');
-      panel.firstElementChild.after(sheet);
+      const middle = panel.querySelectorAll(':scope > :not(canvas,.menu.row,.finish)');
+      (panel.querySelector('.finish') || panel.firstElementChild).after(sheet);
+      if (panel.matches('.results')) {
+        sheet.tabIndex = 0;
+        sheet.setAttribute('role', 'region');
+        sheet.setAttribute('aria-label', 'Standings and details');
+      }
       sheet.append(...middle);
     }
     document.body.dataset.screen = name;
@@ -122,7 +127,6 @@ export class Screens {
     const first = (data.focus && this.root.querySelector(data.focus)) || this.root.querySelector('[autofocus]') || this.root.querySelector('button');
     this.root.querySelector('.tcard.sel')?.scrollIntoView({ block: 'nearest' });
     first?.focus({ preventScroll: true });
-    if (name === 'results' || name === 'rowResult') this.root.querySelector('tr.me')?.scrollIntoView({ block: 'nearest' });
     // Move only the heading. Hit targets and the measured results panel stay put.
     this.entrance?.cancel();
     if (previous && previous !== name && !this.app.reducedMotion) {
@@ -138,6 +142,14 @@ export class Screens {
   // arrow-key / d-pad focus movement across visible buttons
   nav(m) {
     if (!this.cur) return false;
+    // Keep left/right for the actions. Vertical input reads a long field,
+    // including on a pad without Page Up or Page Down.
+    const sheet = this.root.querySelector('.results > .sheet');
+    if (sheet && (m.up || m.down) && !sheet.contains(document.activeElement)) {
+      const y = sheet.scrollTop;
+      sheet.scrollTop += (m.up ? -1 : 1) * Math.max(24, sheet.clientHeight * .75);
+      if (sheet.scrollTop !== y) return true;
+    }
     // a button that is not on screen (the Touch layout row without touch controls) cannot take the focus
     const btns = [...this.root.querySelectorAll('button:not([disabled])')].filter((b) => b.getClientRects().length > 0);
     if (!btns.length) return false;
@@ -219,10 +231,10 @@ function waterResult(r) {
   if (r.dry && Math.round(r.gal) >= MIN_FINISH_GAL) return 'LOW · &lt;10 gal';
   return (r.gal > 0 && r.gal < 1 ? r.gal.toFixed(1) : r.gal.toFixed(0)) + ' gal';
 }
-function cleanLine(r) {
+function cleanLine(r, gp) {
   if (!r) return '';
-  if (r.estimated) return '<p class="sub" role="status">Time ran out. Estimated time only. No win, record or Clean bonus.</p>';
-  if (r.clean) return `<p class="clean-note" role="status"><b class="clean">CLEAN</b> Clean Finish: ${MIN_FINISH_GAL} gallons or more and all four items, for a bonus point.</p>`;
+  if (r.estimated) return '<p class="sub">Time ran out. Estimated time only. No win or record.</p>';
+  if (r.clean) return `<p class="clean-note"><b class="clean">CLEAN</b> Clean Finish: ${MIN_FINISH_GAL} gallons or more and all four items${gp ? ', for a bonus point' : ''}.</p>`;
   const why = [];
   if (r.lost && r.lost.length) why.push('lost the ' + r.lost.map((i) => ITEM_WORDS[i] || i).join(' and the '));
   if (r.dry) why.push(r.gal >= MIN_FINISH_GAL ? `finished just under ${MIN_FINISH_GAL} gal` : `finished with ${r.gal.toFixed(1)} gal, under the ${MIN_FINISH_GAL} needed`);
@@ -252,13 +264,60 @@ const CLEAN_RULE = `10+ gallons and all four items`;
 const cupPoints = () => `<p class="cup-rules"><b>Points each race:</b> ${POINTS.map((p, i) => `${ord(i + 1)} ${p}`).join(', ')}. A <b class="clean">CLEAN</b> finish (${MIN_FINISH_GAL}+ gallons and all four items) is one more. Tickets break a tie. Win a cup to unlock new teams and speed classes.</p>`;
 // where the player stands after a cup race: a Faucet trophy goes to the top three after the last race
 const pts = (n) => `${n} ${n === 1 ? 'point' : 'points'}`;
+// The finish card uses the same rounded millisecond as a timed board. Carry
+// over to the next minute before formatting the seconds.
+function finishTime(t) {
+  if (t == null || !Number.isFinite(t)) return '–';
+  const ms = Math.round(t * 1000);
+  return Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2,'0') + '.' + String(ms % 1000).padStart(3,'0');
+}
+function finishCard(metric, reason) {
+  return '<p class="finish" role="status"><b>' + metric + '</b>' + (reason ? '<span>' + reason + '</span>' : '') + '</p>';
+}
+function resultCard(rows, mode, gp, trial, daily, custom, record) {
+  if (mode === 'battle') return '<p class="finish sub" role="status">' + arenaResult(rows) + '</p>';
+  const me = rows.find(r => r.human);
+  if (!me) return '';
+  const time = finishTime(me.time);
+  if (me.estimated) return finishCard('Estimated · ' + time, 'No win or record · time ran out');
+  const metric = (trial ? 'Your time' : 'You #' + me.place) + ' · ' + time;
+  const misses = me.lost?.length ? 'missing ' + (ITEM_WORDS[me.lost[0]] || 'gear') : 'gear missing';
+  const reason = me.clean ? 'Clean' : 'No Clean · ' + (me.dry ? 'under 10 gal' : misses);
+  if (daily) return finishCard(metric, 'Daily ' + daily.date + ' · ' + (daily.better ? 'new local best' : 'local best') + ' by place, then time');
+  if (trial) return finishCard(metric, (MEDAL_NAMES[trial.medal] || 'No medal') + (trial.trialBest ? ' · new trial best' : ' · Time Trial'));
+  const status = gp ? pts(me.points) + ' this race' : custom ? 'Custom · no local record' : record ? 'New record' : 'Standard race';
+  return finishCard(metric, status + ' · ' + reason);
+}
+function heatCard(rows, next) {
+  const me = rows.find(r => r.human);
+  if (!me) return '';
+  const verdict = next.act === 'rowIntroBack' ? 'Badge exhibition'
+    : next.act === 'rowFinal' ? 'Into the final' : me.place === 1 ? 'Division champion' : 'Heat complete';
+  return finishCard((me.dq ? 'DQ' : 'You #' + me.place) + (me.time == null ? '' : ' · ' + finishTime(me.time)), me.dq || verdict);
+}
+function cupCard(rows, final, round) {
+  const i = rows.findIndex(r => r.human), h = rows[i];
+  if (!h) return '';
+  const tied = rows[1] && rows[1].points === rows[0].points && h.points === rows[0].points;
+  const status = final ? i === 0 ? 'Cup winner' : i < 3 ? 'Faucet trophy' : 'Outside the top three' : 'After race ' + round;
+  const rule = tied ? (rows[0].bribes || 0) === (rows[1].bribes || 0) ? ' · points and tickets tied' : ' · tickets decide the tie' : '';
+  return finishCard('You #' + (i + 1) + ' · ' + pts(h.points), status + rule);
+}
+
 function cupStanding(rows, round, rounds) {
   const me = rows.findIndex((r) => r.human), left = rounds - round;
   if (me < 0 || !left) return '';
-  const state = me === 0 ? (rows[1] ? `You lead by ${pts(rows[0].points - rows[1].points)}.` : 'You lead.') : `You are ${pts(rows[0].points - rows[me].points)} behind the leader.`;
+  const gap = rows[0].points - rows[me].points;
+  const tied = !gap && rows[1] && rows[1].points === rows[0].points;
+  const by = (rows[0].bribes || 0) > (rows[1]?.bribes || 0) ? ' on tickets' : ' in grid order';
+  const state = tied ? 'Tied on points. ' + TEAM_BY_ID[rows[0].team].name + ' lead' + by + '.'
+    : me === 0 ? (rows[1] ? `You lead by ${pts(rows[0].points - rows[1].points)}.` : 'You lead.') : `You are ${pts(gap)} behind the leader.`;
   const podium = me > 2 && rows[2] ? ` Third place has ${rows[2].points}.` : '';
-  // S3-10: what winning the cup takes from here (a tie on points goes to the tickets, so it has to be more than the gap; it is the gap to the leader, and a team further back must also pass those between)
-  const win = me > 0 ? ` To catch ${TEAM_BY_ID[rows[0].team].name}, outscore them by more than ${pts(rows[0].points - rows[me].points)} over the last ${left === 1 ? 'race' : left + ' races'}.` : '';
+  // Maximum swing in a full field is 11 (first, Clean) minus 1 (eighth).
+  const max = (POINTS[0] + 1 - POINTS[POINTS.length - 1]) * left;
+  const win = !me ? '' : tied ? ' Finish ahead or win the ticket tie.'
+    : gap > max ? ' The lead is out of reach.' : gap === max ? ' Only a tie on points is in reach. Collect tickets.'
+    : ` To catch ${TEAM_BY_ID[rows[0].team].name}, outscore them by more than ${pts(gap)} over the last ${left === 1 ? 'race' : left + ' races'}.`;
   return `<p class="clean-note" role="status">${state}${podium}${win} ${left} ${left === 1 ? 'race' : 'races'} to go: the top three win a Faucet trophy.</p>`;
 }
 
@@ -269,7 +328,7 @@ function arenaResult(rows) {
     : live[0].rawGal === live[1].rawGal ? 'Water tied at time · grid order' : 'Most water at time';
   return (h ? 'You ' + (h.out ? 'OUT ' : '') + '#' + h.place + ' · ' + h.points + ' placement ' + (h.points === 1 ? 'point' : 'points') + '<br>' : '') + cause;
 }
-const cleanLegend = (results) => (results || []).some((r) => r.clean && !r.human) && !(results || []).some((r) => r.clean && r.human) ? `<p class="clean-legend"><b class="clean">CLEAN</b> = ${CLEAN_RULE}, one more point.</p>` : '';
+const cleanLegend = (results, gp) => (results || []).some((r) => r.clean && !r.human) && !(results || []).some((r) => r.clean && r.human) ? `<p class="clean-legend"><b class="clean">CLEAN</b> = ${CLEAN_RULE}${gp ? ', one more point' : ''}.</p>` : '';
 
 // P-N06: Quick Race setup under the course list: laps, items, rivals
 const RACE_LAPS = [1, 3, 5], RACE_RIVALS = [3, 7];
@@ -324,11 +383,12 @@ const TEMPLATES = {
   results: (app, { results, laps, trackName, gp, newRecord, mode, trial, daily, fact, custom }) => `
     <div class="panel results" role="dialog" aria-label="Race results">
       <canvas data-pixel="${app.banner || 'RESULTS'}" data-scale="6"></canvas>
-      <p class="sub">${mode === 'battle' ? arenaResult(results) : `${trackName || ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}`}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record' : ''}</p>
+      ${resultCard(results || [], mode, gp, trial, daily, custom, newRecord)}
+      ${mode === 'battle' ? '' : `<p class="sub">${trackName || ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record for the standard race' : ''}</p>`}
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th>${gp ? '<th>Pts</th>' : ''}</tr></thead><tbody>
-      ${(results || []).map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.estimated ? 'Est. ' : ''}${fmtTime(r.time)}</td><td>${waterResult(r)}${r.clean ? ' <b class="clean">CLEAN</b>' : ''}</td>${gp ? `<td>${r.points}</td>` : ''}</tr>`).join('')}
+      ${(results || []).map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.estimated ? '<small>Est.</small>' : ''}${finishTime(r.time)}</td><td>${waterResult(r)}${r.clean ? ' <b class="clean">CLEAN</b>' : ''}</td>${gp ? `<td>${r.points}</td>` : ''}</tr>`).join('')}
       </tbody></table>
-      ${mode === 'battle' ? '' : cleanLine((results || []).find((r) => r.human))}${cleanLegend(results)}
+      ${mode === 'battle' ? '' : cleanLine((results || []).find((r) => r.human), gp)}${mode === 'battle' ? '' : cleanLegend(results, gp)}
       ${trial ? trialLines(trial) : ''}${daily ? dailyLines(daily) : ''}
       ${voice(results)}${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
       <nav class="menu row">${gp ? btn('standingsGo', 'Standings', 'autofocus') : btn('restart', mode === 'timetrial' ? 'Try again' : 'Race again', 'autofocus')}${gp ? btn('quitCup', 'Quit cup') : btn('quit', 'Title', 'data-back')}</nav>
@@ -462,10 +522,11 @@ ${rivalsHelp()}
   standings: (app, { rows, round, rounds, cupName, final, unsaved }) => `
     <div class="panel results standings" role="dialog" aria-label="Cup standings">
       <canvas data-pixel="${final ? 'FINAL STANDINGS' : 'STANDINGS'}" data-scale="5"></canvas>
+      ${cupCard(rows, final, round)}
       <p class="sub">${cupName} · after race ${round} of ${rounds}</p>
       ${unsaved ? '<p class="sub" role="status">This leg is only in this tab. The saved cup may have changed.</p>' : ''}
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Pts</th><th title="Points behind the leader">Gap</th><th>Clean</th></tr></thead><tbody>
-      ${rows.map((r, i) => `<tr class="${r.human ? 'me' : ''}"><td>${i + 1}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}${rows.some(o => o !== r && o.points === r.points) ? `<small> · ${r.bribes || 0} tickets</small>` : ''}</td><td>${r.points}</td><td>${i ? '−' + (rows[0].points - r.points) : '–'}</td><td>${r.clean}</td></tr>`).join('')}
+      ${rows.map((r, i) => `<tr class="${r.human ? 'me' : ''}"><td>${i + 1}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}${rows.some(o => o !== r && o.points === r.points) ? `<small> · ${r.bribes || 0} tickets</small>` : ''}</td><td>${r.points}</td><td>${i ? rows[0].points === r.points ? 'Tie' : '−' + (rows[0].points - r.points) : '–'}</td><td>${r.clean}</td></tr>`).join('')}
       </tbody></table>
       ${cupStanding(rows, round, rounds)}
       <p class="cup-rules"><b class="clean">CLEAN</b> = ${CLEAN_RULE}: one more point. Tickets break a tie.</p>
@@ -502,10 +563,11 @@ ${rivalsHelp()}
   rowResult: (app, { results, title, msg, next }) => `
     <div class="panel results" role="dialog" aria-label="Heat result">
       <canvas data-pixel="${title}" data-scale="5"></canvas>
+      ${heatCard(results, next)}
       <p class="sub long">${msg}</p>
       ${results.filter(r => r.human && r.dq && r.lost?.length).map(r => `<p class="sub">Missing at the line · ${r.lost.map(id => ITEM_WORDS[id]).join(', ')}</p>`).join('')}
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th><th>Items</th><th></th></tr></thead><tbody>
-      ${results.map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.dq ? '–' : r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.time != null ? fmtTime(r.time) : '–'}</td><td>${waterResult(r)}</td><td>${r.items}/4</td><td>${r.dq ? `<b class="dq">DQ: ${r.dq}</b>` : ''}</td></tr>`).join('')}
+      ${results.map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.dq ? '–' : r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${finishTime(r.time)}</td><td>${waterResult(r)}</td><td>${r.items}/4</td><td>${r.dq ? `<b class="dq">DQ: ${r.dq}</b>` : ''}</td></tr>`).join('')}
       </tbody></table>
       ${results.some(r => r.human && r.dq) ? `<div class="menu">${btn('rowRetry', 'Retry this heat')}</div>` : ''}
       <nav class="menu row">${btn(next.act, next.label, 'autofocus')}${btn('quit', 'Title', 'data-back')}</nav>

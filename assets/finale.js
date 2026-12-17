@@ -291,13 +291,14 @@
     }
     App.renderer.scene.add(group);
     document.body.dataset.podium = '1';
-    S.pod = { race: r, group, views, mats, geos, tex, t: 0, ctr, gy, fwd, c, W, acc: 0, rectT: 0, rect: null, places: top.map((x) => x.place), done: false };
+    S.pod = { race: r, group, views, mats, geos, tex, t: 0, ctr, gy, fwd, c, W, acc: 0, places: top.map((x) => x.place), done: false };
     for (const v of views) v.view.shadow.visible = true;
     const first = views[0];
     if (motionOn() || !App.reducedMotion) confetti(first.x, first.y + 3.4, first.z, App.reducedMotion ? 5 : 30, 3.6, 3);
   }
   function endPodium() {
     const P = S.pod; if (!P) return;
+    if (P.framed) App.renderer.camera.clearViewOffset();
     App.renderer.scene.remove(P.group);
     for (const v of P.views) v.view.geo.dispose();
     P.geos.forEach((g) => g.dispose()); P.mats.forEach((m) => m.dispose()); P.tex.forEach((t) => t.dispose());
@@ -320,27 +321,25 @@
     App.footBlobs.set(P.views.map((v) => v.view));
     if (!reduced && P.t < 3.5 && motionOn()) { P.acc += dt; while (P.acc > 0.2) { P.acc -= 0.2; const f = P.views[0]; confetti(f.x, f.y + 3.4, f.z, 4, 3.6, 2.5); } }
     if (App.camOverride) return;
-    // camera: in front of the podium, a slow sway, the podium pushed toward the side the panel leaves free
-    const cam = App.renderer.camera, W = innerWidth, H = innerHeight, ar = W / H, wide = ar > 1.3, tall = ar < 0.8;
-    const chaseP = cam.position.clone(), chaseQ = cam.quaternion.clone();
-    // the free part of the picture is what the panel leaves: right of it on a wide screen, above it on a tall one
-    P.rectT -= dt; if (P.rectT <= 0 || !P.rect) { P.rectT = 0.5; const el = document.querySelector('.panel.results'), b = el && el.getBoundingClientRect(); P.rect = b ? { r: b.right, t: b.top } : { r: 0, t: H }; }
-    const vt = Math.tan(App.renderer.baseFov * Math.PI / 360), ht = vt * ar;
-    const freeW = wide ? Math.max(0.3, (W - P.rect.r) / W - 0.07) : 1, freeH = tall ? Math.max(0.25, P.rect.t / H - 0.03) : 1;
-    const podHalf = (3 * P.W + 0.5) / 2 + 2.6, rad = Math.max(10, podHalf / (ht * freeW), 4.2 / (vt * freeH));
+    // Aim at the podium itself. Shift its projection into the space the
+    // final panel leaves, even on a frozen or newly rotated frame.
+    const cam = App.renderer.camera, W = innerWidth, H = innerHeight, wide = W > H;
+    const b = document.querySelector('.panel.results').getBoundingClientRect();
+    const vt = Math.tan(App.renderer.baseFov * Math.PI / 360);
+    const freeW = wide ? W - b.right : W, freeH = wide ? H : b.top;
+    const podHalf = (3 * P.W + 0.5) / 2 + 2;
+    const rad = Math.max(11, podHalf * H / (vt * Math.max(1,freeW)), 3.5 * H / (vt * Math.max(1,freeH)));
     const sway = reduced ? 0 : Math.sin(P.t * 0.35) * 0.32;
     const f = [Math.sin(P.fwd), Math.cos(P.fwd)], n = [-f[1], f[0]];
     const ca = Math.cos(sway) * rad, cb = Math.sin(sway) * rad;
     const cx = P.ctr.x + f[0] * ca + n[0] * cb, cz = P.ctr.z + f[1] * ca + n[1] * cb;
-    let cy = P.gy + (tall ? 4.4 : 3.4);
+    let cy = P.gy + (wide ? 3.4 : 4.4);
     const gh = App.track.surface(cx, cz, P.c.s).h; if (cy < gh + 1.5) cy = gh + 1.5;
     cam.position.set(cx, cy, cz);
-    // right-hand side of the view = the camera's right: with the camera ahead of the podium looking back, that is -n
-    const shift = wide ? rad * ht * (P.rect.r / W) : 0, drop = tall ? rad * vt * (1 - P.rect.t / H) : 0;
-    cam.lookAt(P.ctr.x + n[0] * shift, P.gy + 2.2 - drop, P.ctr.z + n[1] * shift);
-    const podP = cam.position.clone(), podQ = cam.quaternion.clone(), w = reduced ? 1 : ease(0, 1.3, P.t);
-    cam.position.lerpVectors(chaseP, podP, w); cam.quaternion.copy(chaseQ).slerp(podQ, w);
-    if (Math.abs(cam.fov - App.renderer.baseFov) > 0.05) { cam.fov = App.renderer.baseFov; cam.updateProjectionMatrix(); }
+    cam.lookAt(P.ctr.x, P.gy + 2.1, P.ctr.z);
+    cam.fov = App.renderer.baseFov;
+    cam.setViewOffset(W, H, wide ? (App.mirror ? 1 : -1) * b.right / 2 : 0, wide ? 0 : (H - b.top) / 2, W, H);
+    P.framed = true;
   }
 
   // ------------------------------------------------------------------ results banner
@@ -388,10 +387,6 @@
       }
       return out;
     };
-    const st = document.createElement('style');
-    st.textContent = 'body[data-podium] .scr-results{justify-content:flex-start;background:linear-gradient(90deg,rgba(10,16,26,.8) 0,rgba(10,16,26,.4) 50%,rgba(10,16,26,0) 100%)}'
-      + '@media (max-aspect-ratio:4/5){body[data-podium] .scr-results .panel{margin-block:auto 0}body[data-podium] .scr-results{justify-content:center;align-items:flex-end;padding-bottom:max(10px,env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(10,16,26,0) 0,rgba(10,16,26,0) 34%,rgba(10,16,26,.78) 48%)}body[data-podium] .scr-results .panel{max-height:62dvh;overflow:auto}}';
-    document.head.appendChild(st);
   }
 
   G.TR_FINALE = {
