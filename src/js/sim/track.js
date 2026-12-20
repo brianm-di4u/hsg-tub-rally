@@ -77,11 +77,11 @@ export class Track {
   at(s) {
     s = this.wrapS(s);
     const u = s / this.step, i = Math.floor(u), f = u - i, j = this.wrap(i + 1), ii = this.wrap(i);
-    const a = this.a, L = (k) => a[k][ii] + (a[k][j] - a[k][ii]) * f;
+    const a = this.a, L = (v) => v[ii] + (v[j] - v[ii]) * f;
     let tx = this.tx[ii] + (this.tx[j] - this.tx[ii]) * f, tz = this.tz[ii] + (this.tz[j] - this.tz[ii]) * f;
     const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-    return { x: L('x'), z: L('z'), y: L('y'), tx, tz, bank: L('bank'), wl: L('wl'), wr: L('wr'),
-      limL: L('limL'), limR: L('limR'), i: ii, f };
+    return { x: L(a.x), z: L(a.z), y: L(a.y), tx, tz, bank: L(a.bank), wl: L(a.wl), wr: L(a.wr),
+      limL: L(a.limL), limR: L(a.limR), i: ii, f };
   }
   // world point at (s, d) on the road surface
   point(s, d) {
@@ -122,10 +122,13 @@ export class Track {
       }
     } else {
       const c = Math.round(this.wrapS(hint) / step), W = 40;
-      for (let k = -W; k <= W; k++) {
-        const i = this.wrap(c + k);
+      // Same ordered window, including seam crossings and first-wins ties on hairpins.
+      let i = this.wrap(c - W);
+      const count = this.closed ? 2 * W + 1 : this.wrap(c + W) - i + 1;
+      for (let k = 0; k < count; k++) {
         const dx = x - a.x[i], dz = z - a.z[i], d2 = dx * dx + dz * dz;
         if (d2 < bestD2) { bestD2 = d2; best = i; }
+        if (++i === n) i = 0;
       }
     }
     // refine on the two adjacent segments

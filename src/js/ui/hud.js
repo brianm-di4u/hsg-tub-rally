@@ -62,10 +62,12 @@ export class Hud {
   setMirror(on) {
     if (!!on === !!this.mirror) return;
     this.mirror = !!on;
+    this.last.map = '';
     if (this.track) this.setTrack(this.track);
   }
   setTrack(track) {
     this.track = track;
+    this.last.map = '';
     // minimap: project the centreline into the canvas, north up
     const a = track.a, n = track.n;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -82,6 +84,7 @@ export class Hud {
     const [sx, sz] = this.mapT(a.x[0], a.z[0]);
     g.fillStyle = '#C8322A'; g.fillRect(sx - 4, sz - 4, 8, 8);
     this.mapCache = c;
+    this.mapExtent = `${x0.toFixed(1)},${x1.toFixed(1)},${z0.toFixed(1)},${z1.toFixed(1)}`;
   }
   // Time Trial: the gold-medal time (the staff ghost's) under the clock, or nothing in other modes
   // (the top-right tile shows it in place of the position, which is always 1st when racing alone)
@@ -118,6 +121,7 @@ export class Hud {
   }
   update(race, track, me, dt) {
     const L = this.last, el = this.el;
+    const tipOpen = !!this.root.querySelector('.hud-tip:not([hidden])');
     // countdown / go
     const ct = me?.out ? '' : race.phase === 'countdown' ? (race.time + 3.2 < 1.1 ? 'READY' : race.time + 3.2 < 2.2 ? 'SET' : '') : race.time < 0.9 ? 'SCRUB!' : '';
     if (ct !== L.ct) {
@@ -126,13 +130,13 @@ export class Hud {
       this.root.classList.toggle('scrub', ct === 'SCRUB!');
       if (ct) pixelText(ct, { scale: window.innerWidth < 600 ? 6 : 9, canvas: el.count, fill: ct === 'SCRUB!' ? ['#E9FBFF', '#3FA8C0'] : ['#FFF6C8', '#F2A541'] });
       el.count.style.display = ct ? 'block' : 'none';
-      if (ct && !this.root.querySelector('.hud-tip:not([hidden])')) el.sr.textContent = ct;
+      if (ct && !tipOpen) el.sr.textContent = ct;
     }
     // S2-25: a local fact under READY and SET, unless a first-run tip is already talking
-    const factOn = !me?.out && !!this.fact && (race.phase === 'countdown' || race.time < (race.battle ? 6 : 0.9)) && !this.root.querySelector('.hud-tip:not([hidden])');
+    const factOn = !me?.out && !!this.fact && (race.phase === 'countdown' || race.time < (race.battle ? 6 : 0.9)) && !tipOpen;
     if (factOn !== L.factOn || (factOn && el.fact.textContent !== this.fact)) { L.factOn = factOn; el.fact.textContent = this.fact; el.fact.classList.toggle('show', factOn); }
     // S2-04: how to get a GREAT START, from SET until SCRUB!
-    const startOn = !!this.startHint && race.phase === 'countdown' && race.time >= -2.1 && !this.root.querySelector('.hud-tip:not([hidden])');
+    const startOn = !!this.startHint && race.phase === 'countdown' && race.time >= -2.1 && !tipOpen;
     if (startOn !== L.startOn || (startOn && el.start.textContent !== this.startHint)) { L.startOn = startOn; el.start.textContent = this.startHint || ''; el.start.classList.toggle('show', startOn); }
     if (!me) return;
     // S1-14: a chevron on the screen edge the thing is coming from (the left and right edges swap in a mirrored race)
@@ -331,30 +335,57 @@ export class Hud {
   }
   drawMap(race, me) {
     if (!this.mapCache) return;
-    const c = this.el.map, g = c.getContext('2d');
-    g.clearRect(0, 0, c.width, c.height);
+    const c = this.el.map, vis = !c.hidden && c.style.display !== 'none';
+    if (!vis) { this.last.map = 'hidden'; return; }
+    let key = `${c.width}x${c.height}|${this.track?.id || ''}|${this.mapExtent || ''}|${this.mirror ? 1 : 0}|`;
     if (race.row) {
+      const rw = race.row, len = rw.len || 1;
+      key += `row|${rw.s0}|${len}|${rw.stops.map(st => Math.round((this.track.ds(rw.s0, st.s) / len) * 504)).join(',')}|`;
+      for (let i = 0; i < race.karts.length; i++) {
+        const k = race.karts[i];
+        const px = Math.round(Math.max(0, Math.min(1, k.rowDist / len)) * 504);
+        key += `${k.id}:${k === me ? 1 : 0}:${px},`;
+      }
+      if (key === this.last.map) return;
+      this.last.map = key;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, c.width, c.height);
       const x = d => 12 + 126 * (this.mirror ? 1 - d : d);
       g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.moveTo(12, 75); g.lineTo(138, 75); g.stroke();
       g.fillStyle = '#71DDF0';
-      for (const st of race.row.stops) g.fillRect(x(this.track.ds(race.row.s0, st.s) / race.row.len) - 2, 54, 4, 42);
+      for (const st of rw.stops) g.fillRect(x(this.track.ds(rw.s0, st.s) / len) - 2, 54, 4, 42);
       for (const k of race.karts) {
-        const px = x(Math.max(0, Math.min(1, k.rowDist / race.row.len)));
+        const px = x(Math.max(0, Math.min(1, k.rowDist / len)));
         g.fillStyle = k === me ? '#FFDC69' : '#fff';
         g.fillRect(px - 7, k === me ? 72 : 49 - k.id * 14, 14, 14);
       }
       return;
     }
-    g.drawImage(this.mapCache, 0, 0);
-    for (const k of race.karts) {
+    const pts = [];
+    for (let i = 0; i < race.karts.length; i++) {
+      const k = race.karts[i];
       if (k === me || k.out) continue;
       const [x, z] = this.mapT(k.x, k.z);
-      g.fillStyle = TEAM_BY_ID[k.team].colors.tub; g.strokeStyle = '#111'; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(x, z, 4, 0, Math.PI * 2); g.fill(); g.stroke();
+      pts.push(x, z, k.team);
+      key += `${k.team}:${Math.round(x * 4)},${Math.round(z * 4)};`;
+    }
+    let mx = 0, mz = 0, ma = 0;
+    if (!me.out) {
+      [mx, mz] = this.mapT(me.x, me.z);
+      ma = Math.atan2(Math.cos(me.yaw), this.mirror ? -Math.sin(me.yaw) : Math.sin(me.yaw)) + Math.PI / 2;
+      key += `me:${Math.round(mx * 4)},${Math.round(mz * 4)},${Math.round(ma * 200)}`;
+    } else key += 'out';
+    if (key === this.last.map) return;
+    this.last.map = key;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    g.drawImage(this.mapCache, 0, 0);
+    for (let i = 0; i < pts.length; i += 3) {
+      g.fillStyle = TEAM_BY_ID[pts[i + 2]].colors.tub; g.strokeStyle = '#111'; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(pts[i], pts[i + 1], 4, 0, Math.PI * 2); g.fill(); g.stroke();
     }
     if (me.out) return;
-    const [x, z] = this.mapT(me.x, me.z);
-    g.save(); g.translate(x, z); g.rotate(Math.atan2(Math.cos(me.yaw), this.mirror ? -Math.sin(me.yaw) : Math.sin(me.yaw)) + Math.PI / 2);
+    g.save(); g.translate(mx, mz); g.rotate(ma);
     g.fillStyle = '#FFF6C8'; g.strokeStyle = '#2A1A10'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 6); g.lineTo(-6, 6); g.closePath(); g.fill(); g.stroke();
     g.restore();

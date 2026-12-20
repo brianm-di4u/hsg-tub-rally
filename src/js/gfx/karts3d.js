@@ -374,9 +374,22 @@ export class FootBlobs {
   }
   // views: KartViews whose feet were placed this frame
   set(views) {
-    let n = 0;
-    for (const v of views) for (let i = 0; i < 4 && n < this.max; i++) { this.m.makeTranslation(v.feet[i * 3], v.feet[i * 3 + 1], v.feet[i * 3 + 2]); this.mesh.setMatrixAt(n++, this.m); }
-    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true;
+    const arr = this.mesh.instanceMatrix.array;
+    let n = 0, dirty = false;
+    for (let vi = 0; vi < views.length; vi++) {
+      const f = views[vi].feet;
+      for (let i = 0; i < 4 && n < this.max; i++) {
+        const x = f[i * 3], y = f[i * 3 + 1], z = f[i * 3 + 2], o = n * 16;
+        if (n >= this.mesh.count || arr[o + 12] !== x || arr[o + 13] !== y || arr[o + 14] !== z || arr[o] !== 1) {
+          this.m.makeTranslation(x, y, z);
+          this.mesh.setMatrixAt(n, this.m);
+          dirty = true;
+        }
+        n++;
+      }
+    }
+    if (n !== this.mesh.count) { this.mesh.count = n; dirty = true; }
+    if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -392,7 +405,14 @@ export class KartView {
     const ghost = opts.ghost ? { transparent: true, alpha: 0.42, depthWrite: false } : {};
     this.mat = partMat({ map: packed ? crewAtlas() : printAtlas(THREE), decal: true, ...ghost });
     this.mesh = new THREE.Mesh(this.near, this.mat);
-    this.mesh.frustumCulled = false;
+    // Vertices are stored relative to different pivots. Bound every rigid pose for both
+    // the chase and the sun camera, keeping the original centres for transparent sorting.
+    // |part(p) - centre| <= |translation| + scale * (radius + |centre|) + |centre|.
+    for (const geometry of [this.near, this.farGeo, near.water]) {
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+      const sphere = geometry.boundingSphere, c = sphere.center.length();
+      sphere.radius = 2.6 + 1.25 * (sphere.radius + c) + c;
+    }
     this.mesh.matrixAutoUpdate = false;
     // see-through water on the same part palette
     // (opaque on Low: blending costs more than it shows at that size)
@@ -402,13 +422,13 @@ export class KartView {
     // the water steps aside with its tub
     wm.uniforms.uParts = this.mat.uniforms.uParts; wm.uniforms.uFade = this.mat.uniforms.uFade;
     this.water = new THREE.Mesh(near.water, wm);
-    this.water.frustumCulled = false;
     this.water.renderOrder = 3;
     this.mesh.add(this.water);
     // callers dispose `geo` when the tub leaves the scene
     this.geo = { dispose: () => { this.near.dispose(); this.farGeo.dispose(); this.water.geometry.dispose(); } };
     if (!opts.ghost) { this.mesh.userData.caster = true; this.mesh.userData.depthMat = partDepthMat(THREE, this.mat.uniforms.uParts, MAX_PARTS); this.mesh.userData.depthGeo = this.farGeo; }
     this.wheelA = 0; this.roll = 0; this.pitch = 0; this.circleA = 0;
+    this.cargoMask = -1;
     // smoothed acceleration; water spring [x, vx, z, vz]
     this.vPrev = null; this.acc = 0; this.slosh = [0, 0, 0, 0];
     // world position under each pusher, for FootBlobs
@@ -459,6 +479,10 @@ export class KartView {
   }
   setPart(i, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
     const t = this.tmp;
+    // Fail open if a new pose exceeds the envelope (including a small rounding margin).
+    if (x * x + y * y + z * z > 2.5 * 2.5 || Math.max(Math.abs(sx), Math.abs(sy), Math.abs(sz)) > 1.2) {
+      this.mesh.frustumCulled = this.water.frustumCulled = false;
+    }
     t.e.set(rx, ry, rz, 'YXZ');
     t.q.setFromEuler(t.e);
     t.v.set(x, y, z); t.s.set(sx, sy, sz);
@@ -472,6 +496,7 @@ export class KartView {
     if (dt > 0) { const a = this.vPrev === null ? 0 : (v - this.vPrev) / dt; this.vPrev = v; this.acc += (Math.max(-40, Math.min(40, a)) - this.acc) * Math.min(1, dt * 5); }
     // near or far geometry by distance to the camera
     if (lodCam) { const d = Math.hypot(lodCam.position.x - x, lodCam.position.z - z); const gg = d > FAR_AT ? this.farGeo : this.near; if (this.mesh.geometry !== gg) this.mesh.geometry = gg; }
+    if (this.mesh.geometry !== this.near && this.mesh.geometry !== this.farGeo) this.mesh.frustumCulled = false;
     // body attitude: lean out in turns/slides, pitch with acceleration, bounce with speed
     const rollT = Math.max(-0.22, Math.min(0.22, -k.yawRate * Math.abs(v) * 0.012 + (k.drift ? k.drift * 0.12 : 0)));
     this.roll += (rollT - this.roll) * Math.min(1, dt * 8);
@@ -498,7 +523,7 @@ export class KartView {
     this.setPart(BODY, 0, 0, 0);
     this.wheelA += (v / 0.3) * dt;
     const steerA = -k.steer * 0.35;
-    WHEEL.forEach((p, i) => { const w = P.wheels[i]; this.setPart(p, w[0], w[1], w[2], this.wheelA, i < 2 ? steerA : 0, 0); });
+    for (let i = 0; i < WHEEL.length; i++) { const w = P.wheels[i]; this.setPart(WHEEL[i], w[0], w[1], w[2], this.wheelA, i < 2 ? steerA : 0, 0); }
     const sway = Math.sin(time * 6 + k.id) * 0.15 + Math.min(0.5, Math.abs(v) * 0.02);
     this.setPart(FLAG, P.flag[0], P.flag[1], P.flag[2], 0, sway * 0.6, 0);
     this.setPart(DUCK, P.duck[0], P.duck[1] + Math.abs(Math.sin(time * 5 + k.id)) * 0.04, P.duck[2], 0, 0.4, Math.sin(time * 3) * 0.1);
@@ -520,10 +545,17 @@ export class KartView {
     const circling = k.state === 'circle' || ring;
     const fraction = ring ? tt / (task.duration || TASKS.ring.secs) : circling ? 1 - k.stateT / CIRCLE_T : 0;
     this.circleA = Math.min(1, Math.max(0, fraction)) * 2 * Math.PI;
-    syncCargo(this.near, k.items);
-    syncCargo(this.farGeo, k.items);
+    const it = k.items;
+    const cmask = (it?.towel === false ? 1 : 0) | (it?.mat === false ? 2 : 0) | (it?.soap === false ? 4 : 0) | (it?.loofah === false ? 8 : 0);
+    if (cmask !== this.cargoMask) {
+      this.cargoMask = cmask;
+      syncCargo(this.near, it);
+      syncCargo(this.farGeo, it);
+    }
     const jacks = task && task.id === 'jacks', pushups = task && task.id === 'pushups';
-    ATT.forEach((parts, i) => {
+    const e = M.elements;
+    for (let i = 0; i < ATT.length; i++) {
+      const parts = ATT[i];
       let [ax, hip, az, face] = P.att[i];
       // pushers dig in on a push-off or a boost and straighten up as the tub slows
       let leanF = Math.min(0.5, 0.15 + Math.abs(v) * 0.02) + Math.max(-0.15, Math.min(0.3, this.acc * 0.035)) + (k.boostT > 0 ? 0.12 : 0);
@@ -542,9 +574,8 @@ export class KartView {
       this.setPart(parts[0], ax, hip + hop, az, leanF, face, 0);
       this.setPart(parts[1], ax, hip + hop, az, swing, face, -splay);
       this.setPart(parts[2], ax, hip + hop, az, -swing, face, splay);
-      const e = M.elements;
       this.feet[i * 3] = e[0] * ax + e[8] * az + e[12]; this.feet[i * 3 + 1] = pose.groundY + 0.06; this.feet[i * 3 + 2] = e[2] * ax + e[10] * az + e[14];
-    });
+    }
     // water surface: height from fill, tilt from the slosh state
     const w = k.water, fill = w.cap ? w.gal / w.cap : 0;
     const wy = 0.5 + P.water * fill;

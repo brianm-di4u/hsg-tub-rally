@@ -176,6 +176,7 @@ export class Fx {
         this.pv[k * 3 + 1] -= grav * age;
       }
     }
+    if (n > 0) { this.pAlive = true; this.pDirty = true; }
   }
   update(race, track, dt, time, reduced, events = []) {
     if (!race) return;
@@ -188,13 +189,25 @@ export class Fx {
     const S = race.items;
     if (this.pickupMesh) {
       const a = this.pickupMesh.geometry.getAttribute('iSize'), p = this.pickupMesh.geometry.getAttribute('iPos');
-      S.bubbles.forEach((b, i) => { const s = b.on ? 1.6 : 0; a.setXY(i, s, s); p.setY(i, b.y - 0.8 + Math.sin(this.bobT * 3 + i) * 0.15); });
-      a.needsUpdate = true; p.needsUpdate = true;
+      let sizeDirty = false, posDirty = false;
+      for (let i = 0; i < S.bubbles.length; i++) {
+        const b = S.bubbles[i], s = b.on ? 1.6 : 0, py = b.y - 0.8 + Math.sin(this.bobT * 3 + i) * 0.15;
+        if (a.getX(i) !== s || a.getY(i) !== s) { a.setXY(i, s, s); sizeDirty = true; }
+        if (p.getY(i) !== py) { p.setY(i, py); posDirty = true; }
+      }
+      if (sizeDirty) a.needsUpdate = true;
+      if (posDirty) p.needsUpdate = true;
     }
     if (this.ticketMesh) {
       const a = this.ticketMesh.geometry.getAttribute('iSize');
-      S.tickets.forEach((t, i) => { const w = t.on ? (reduced ? 1.25 : 1.1 * Math.abs(Math.cos(this.bobT * 3 + i)) + 0.15) : 0; a.setXY(i, w, t.on ? 0.7 : 0); });
-      a.needsUpdate = true;
+      let sizeDirty = false;
+      for (let i = 0; i < S.tickets.length; i++) {
+        const t = S.tickets[i];
+        const w = t.on ? (reduced ? 1.25 : 1.1 * Math.abs(Math.cos(this.bobT * 3 + i)) + 0.15) : 0;
+        const h = t.on ? 0.7 : 0;
+        if (a.getX(i) !== w || a.getY(i) !== h) { a.setXY(i, w, h); sizeDirty = true; }
+      }
+      if (sizeDirty) a.needsUpdate = true;
     }
     // thrown items
     const used = { duck: 0, soap: 0, loofah: 0, bomb: 0, slick: 0, globe: 0 };
@@ -256,17 +269,28 @@ export class Fx {
       if (e.type === 'wall') this.burst(k.x, k.y + 0.6, k.z, 6, [0.9, 0.9, 0.85], { speed: 2.5, up: 2, size: 0.15, life: 0.4 });
     }
     for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m, i) => { if (i >= used[kind]) m.visible = false; });
-    // integrate particles
-    for (let k = 0; k < MAXP; k++) {
-      if (this.life[k] <= 0) { this.ps[k] = 0; continue; }
-      this.life[k] -= dt;
-      // Only the fixed finish decoration remains in Reduced, with no travel or scaling.
-      if (reduced) { if (this.life[k] <= 0) this.ps[k] = 0; continue; }
-      this.pv[k * 3 + 1] -= this.grav[k] * dt;
-      this.pp[k * 3] += this.pv[k * 3] * dt; this.pp[k * 3 + 1] += this.pv[k * 3 + 1] * dt; this.pp[k * 3 + 2] += this.pv[k * 3 + 2] * dt;
-      // rising steam swells as it goes; every bead shrinks away over its last quarter instead of popping off
-      const age = this.maxLife[k] - this.life[k], q = Math.min(1, this.life[k] / (0.25 * this.maxLife[k]));
-      this.ps[k] = this.life[k] <= 0 ? 0 : this.ps0[k] * (1 + this.grow[k] * age) * q * (2 - q);
+    // integrate particles only when live or dirty, avoiding unchanged GPU uploads
+    let pDirty = !!this.pDirty;
+    if (this.pAlive || pDirty) {
+      let anyAlive = false;
+      for (let k = 0; k < MAXP; k++) {
+        if (this.life[k] <= 0) {
+          if (this.ps[k] !== 0) { this.ps[k] = 0; pDirty = true; }
+          continue;
+        }
+        anyAlive = true;
+        if (dt <= 0) continue;
+        pDirty = true;
+        this.life[k] -= dt;
+        // Only the fixed finish decoration remains in Reduced, with no travel or scaling.
+        if (reduced) { if (this.life[k] <= 0) this.ps[k] = 0; continue; }
+        this.pv[k * 3 + 1] -= this.grav[k] * dt;
+        this.pp[k * 3] += this.pv[k * 3] * dt; this.pp[k * 3 + 1] += this.pv[k * 3 + 1] * dt; this.pp[k * 3 + 2] += this.pv[k * 3 + 2] * dt;
+        // rising steam swells as it goes; every bead shrinks away over its last quarter instead of popping off
+        const age = this.maxLife[k] - this.life[k], q = Math.min(1, this.life[k] / (0.25 * this.maxLife[k]));
+        this.ps[k] = this.life[k] <= 0 ? 0 : this.ps0[k] * (1 + this.grow[k] * age) * q * (2 - q);
+      }
+      this.pAlive = anyAlive;
     }
     // Keep the active spray and thrust readable without a moving trail. These
     // points are fixed to the tub. In Reduced only the finish uses live slots.
@@ -279,15 +303,30 @@ export class Fx {
         for (let j = thrust ? -2 : 0; j < (spray ? 8 : 0); j++) {
           const d = j < 0 ? -1.1 : 1.5 + j * 1.5, side = j < 0 ? (j + 1.5) : 0;
           const o = --i * 3;
-          this.pp[o] = k.x + x * d + z * side; this.pp[o + 1] = k.y + (j < 0 ? 0.4 : 1); this.pp[o + 2] = k.z + z * d - x * side;
-          this.pc[o] = j < 0 ? 1 : 0.35; this.pc[o + 1] = 0.82; this.pc[o + 2] = 1;
-          this.ps[i] = j < 0 ? 0.28 : 0.17;
+          const px = k.x + x * d + z * side, py = k.y + (j < 0 ? 0.4 : 1), pz = k.z + z * d - x * side;
+          const cr = j < 0 ? 1 : 0.35, ps = j < 0 ? 0.28 : 0.17;
+          if (this.pp[o] !== px || this.pp[o + 1] !== py || this.pp[o + 2] !== pz || this.pc[o] !== cr || this.ps[i] !== ps) {
+            this.pp[o] = px; this.pp[o + 1] = py; this.pp[o + 2] = pz;
+            this.pc[o] = cr; this.pc[o + 1] = 0.82; this.pc[o + 2] = 1;
+            this.ps[i] = ps;
+            pDirty = true;
+          }
         }
       }
+      if (this.reducedMin && this.reducedMin < i) {
+        for (let j = this.reducedMin; j < i; j++) { if (this.ps[j] !== 0) { this.ps[j] = 0; pDirty = true; } }
+      }
+      this.reducedMin = i < MAXP ? i : 0;
+    } else if (this.reducedMin) {
+      for (let j = this.reducedMin; j < MAXP; j++) { if (this.life[j] <= 0 && this.ps[j] !== 0) { this.ps[j] = 0; pDirty = true; } }
+      this.reducedMin = 0;
     }
-    const geo = this.points.geometry;
-    geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.attributes.aSize.needsUpdate = true;
+    this.pDirty = false;
+    if (pDirty) {
+      const geo = this.points.geometry;
+      geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.attributes.aSize.needsUpdate = true;
+    }
   }
   setScale(h) { this.points.material.uniforms.uScale.value = h * 1.2; }
-  clear() { this.life.fill(0); this.ps.fill(0); this.next = 0; }
+  clear() { this.life.fill(0); this.ps.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; }
 }

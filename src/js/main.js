@@ -361,16 +361,33 @@ function setMirror(on) {
 const lastClass = () => (CLASSES[App.save.lastClass] && App.save.unlocked.classes.includes(App.save.lastClass) ? App.save.lastClass : 'soak');
 // opts: { track, team, classId, laps, seed, mode, noItems, paused, autoplay }
 // The governor found the frames slow: what a lower tier takes away goes at once, the rest from the next race.
+function applyTier(tier) {
+  App.tier = tier;
+  const TT = TIERS[tier];
+  App.renderer.dprCap = TT.dprCap;
+  App.renderer.resize();
+  setCrewDetail(tier, App.renderer.camera);
+  setLite(tier === 'low');
+  setBevel(tier !== 'low');
+  const on = !!TT.shadow;
+  setShadowDefault(on);
+  if (App.shadow) { App.shadow.setEnabled(on); App.shadow.skip = TT.shadowCrowd ? null : /^crowd$/; }
+}
+
 function stepTierDown(down) {
-  App.tier = down; if (App.renderer.ssao) { App.renderer.ssao.dispose(); App.renderer.ssao = null; } if (down === 'low' && App.shadow) App.shadow.setEnabled(false); const env = App.track.json.env || {}; App.renderer.setEnv({ ...env, fog: env.fog ? [Math.min(env.fog[0], TIERS[down].fogFar * 0.4), Math.min(env.fog[1], TIERS[down].fogFar)] : undefined });
+  App.tier = down;
+  const TT = TIERS[down];
+  if (App.renderer.ssao) { App.renderer.ssao.dispose(); App.renderer.ssao = null; }
+  App.renderer.dprCap = TT.dprCap;
+  App.renderer.resize();
+  if (down === 'low' && App.shadow) App.shadow.setEnabled(false);
+  const env = App.track.json.env || {};
+  App.renderer.setEnv({ ...env, fog: env.fog ? [Math.min(env.fog[0], TT.fogFar * 0.4), Math.min(env.fog[1], TT.fogFar)] : undefined });
 }
 
 // The governor stepped down in a race; the scene about to be built goes back up to a tier this visit already had.
 function climbTier(tier) {
-  App.tier = tier;
-  const on = !!TIERS[tier].shadow;
-  setShadowDefault(on);
-  if (App.shadow && on) App.shadow.setEnabled(true);
+  applyTier(tier);
 }
 
 export async function startRace(opts = {}) {
@@ -388,15 +405,11 @@ export async function startRace(opts = {}) {
   // S2-01: first-run tips (not Row, Water Fight or autoplay)
   const tips = !App.save.settings.seenIntro && !o.autoplay && o.mode !== 'row' && o.mode !== 'battle';
   if (tips) await ensureTeach();
+  // Apply the effective tier before building the world and crews so a mid-race step-down takes full effect.
+  applyTier(App.tier);
   const track = loadCourse(o.track);
   clearKarts();
   setMirror(o.mirror);
-  // the crews (and anything else built from here) follow the current tier, so a governor step-down mid-race
-  // takes full effect from the next race
-  setCrewDetail(App.tier, App.renderer.camera); setLite(App.tier === 'low'); setBevel(App.tier !== 'low');
-  if (App.shadow && App.tier === 'low') { App.shadow.setEnabled(false); setShadowDefault(false); }
-  // Medium: spectators cast no sun shadow
-  if (App.shadow) App.shadow.skip = TIERS[App.tier].shadowCrowd ? null : /^crowd$/;
   App.builtTier = App.tier;
   const count = o.mode === 'timetrial' ? 1 : (o.count ?? 8);
   if (o.mode === 'battle') App.race = makeBattle(track, { human: o.team, seed: o.seed, classId: o.classId, autoplay: o.autoplay, count: o.count });
@@ -1217,26 +1230,38 @@ function drawRace(r, alpha, dt, held) {
     App.cam.snap();
   }
   const follow = watching && r.watch ? r.watch.id : r.player;
-  r.karts.forEach((k, i) => {
-    if (k.out) { App.views[i].mesh.visible = App.views[i].shadow.visible = false; return; }
+  for (let i = 0; i < r.karts.length; i++) {
+    const k = r.karts[i], view = App.views[i];
+    if (k.out) { view.mesh.visible = view.shadow.visible = false; continue; }
     const p = App.prev[i] || k;
-    const pose = { x: p.x + (k.x - p.x) * alpha, y: p.y + (k.y - p.y) * alpha, z: p.z + (k.z - p.z) * alpha, yaw: lerpAngle(p.yaw, k.yaw, alpha) };
-    pose.groundY = tr.surface(pose.x, pose.z, k.s).h;
-    // the ground's normal under the tub, from the surface 1.2 m either side (lays the contact shadow and ring on it)
-    const hx = tr.surface(pose.x + 1.2, pose.z, k.s).h - tr.surface(pose.x - 1.2, pose.z, k.s).h, hz = tr.surface(pose.x, pose.z + 1.2, k.s).h - tr.surface(pose.x, pose.z - 1.2, k.s).h;
-    const gl = Math.hypot(hx, 2.4, hz); pose.gn = [-hx / gl, 2.4 / gl, -hz / gl];
-    App.views[i].update(k, pose, dt, App.motionTime, App.reducedMotion);
+    const pose = view.pose || (view.pose = { x: 0, y: 0, z: 0, yaw: 0, groundY: 0, gn: null });
+    pose.x = p.x + (k.x - p.x) * alpha;
+    pose.y = p.y + (k.y - p.y) * alpha;
+    pose.z = p.z + (k.z - p.z) * alpha;
+    pose.yaw = lerpAngle(p.yaw, k.yaw, alpha);
+    // The contact plane depends only on the baked terrain, interpolated x/z and
+    // the route hint (nearby switchbacks can have very different heights).
+    let contact = view.contact;
+    if (!contact || contact.track !== tr || contact.x !== pose.x || contact.z !== pose.z || contact.s !== k.s) {
+      const h = tr.surface(pose.x, pose.z, k.s).h;
+      const hx = tr.surface(pose.x + 1.2, pose.z, k.s).h - tr.surface(pose.x - 1.2, pose.z, k.s).h;
+      const hz = tr.surface(pose.x, pose.z + 1.2, k.s).h - tr.surface(pose.x, pose.z - 1.2, k.s).h;
+      const gl = Math.hypot(hx, 2.4, hz);
+      contact = view.contact = { track: tr, x: pose.x, z: pose.z, s: k.s, h, gn: [-hx / gl, 2.4 / gl, -hz / gl] };
+    }
+    pose.groundY = contact.h; pose.gn = contact.gn;
+    view.update(k, pose, dt, App.motionTime, App.reducedMotion);
     // a rival tub in the sightline from the chase camera to the player's tub steps aside (fades out over a short band,
     // since a half-faded tub that close reads as a ghost) so the player's own tub stays in view; never in close-ups
     if (i !== follow && follow >= 0) {
       const cam = App.renderer.camera.position, pp = r.karts[follow], ax = pp.x - cam.x, az = pp.z - cam.z, l2 = ax * ax + az * az || 1;
       const t = Math.max(0, Math.min(1, ((pose.x - cam.x) * ax + (pose.z - cam.z) * az) / l2)), off = Math.hypot(pose.x - cam.x - ax * t, pose.z - cam.z - az * t);
       const fade = !App.camOverride && t > 0.02 && t < 0.9 && off < 2.4 ? Math.min(1, (2.4 - off) / 0.5) : 0;
-      App.views[i].mat.uniforms.uFade.value = fade; App.views[i].shadow.visible = fade < 0.5;
+      view.mat.uniforms.uFade.value = fade; view.shadow.visible = fade < 0.5;
     }
-    else if (watching) { App.views[i].mat.uniforms.uFade.value = 0; App.views[i].shadow.visible = true; }
+    else if (watching) { view.mat.uniforms.uFade.value = 0; view.shadow.visible = true; }
     if (i === follow || (r.player < 0 && i === 0)) { App.camPose = { k, pose }; setFocus(pose.x, pose.y, pose.z); }
-  });
+  }
   App.footBlobs.set(r.battle ? App.views.filter((v,i) => !r.karts[i].out) : App.views);
   // the player's marker waits out the countdown (READY sits where it floats)
   const pv = App.views[r.player];
