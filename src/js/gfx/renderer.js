@@ -28,13 +28,33 @@ export class Renderer {
     initMaterials();
     this.mode = opts.mode || 'native';
     this.dprCap = opts.dprCap || 2;
+    this.sceneScale = opts.sceneScale || 1;
     this.sunDir = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
     this.size = { w: 0, h: 0 };
+    this.sceneSize = { w: 0, h: 0 };
     this.info = { draws: 0, tris: 0 };
+    this.lowRT = null;
+    this.lowBlit = null;
     // ambient occlusion (High): the scene goes through a multisampled target and the AO composite (native mode only)
     this.ssao = opts.ao ? new SSAO(THREE, { samples: this.aa ? 4 : 0, strength: 0.85 }) : null;
   }
   setMode(mode) { this.mode = RES_MODES[mode] != null ? mode : 'native'; this.resize(true); }
+  _ensureLowBlit() {
+    if (this.lowBlit) return this.lowBlit;
+    const THREE = this.THREE;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { tScene: { value: null } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D tScene; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tScene, vUv); }',
+      depthTest: false, depthWrite: false,
+    });
+    const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false;
+    scene.add(mesh);
+    return (this.lowBlit = { scene, cam, mat });
+  }
   resize(force = false) {
     const cw = this.canvas.clientWidth || window.innerWidth, ch = this.canvas.clientHeight || window.innerHeight;
     const short = RES_MODES[this.mode];
@@ -42,10 +62,28 @@ export class Renderer {
     if (!short) { const dpr = Math.min(this.dprCap, window.devicePixelRatio || 1); w = Math.round(cw * dpr); h = Math.round(ch * dpr); }
     else if (cw >= ch) { h = short; w = Math.round((short * cw) / ch); }
     else { w = short; h = Math.round((short * ch) / cw); }
-    if (!force && w === this.size.w && h === this.size.h) return false;
+    const scaled = !short && !this.ssao && this.sceneScale > 0 && this.sceneScale < 0.999;
+    const sw = scaled ? Math.max(1, Math.round(w * this.sceneScale)) : w;
+    const sh = scaled ? Math.max(1, Math.round(h * this.sceneScale)) : h;
+    if (!force && w === this.size.w && h === this.size.h && sw === this.sceneSize.w && sh === this.sceneSize.h) return false;
     this.size = { w, h };
+    this.sceneSize = { w: sw, h: sh };
     this.gl.setSize(w, h, false);
     if (this.ssao) this.ssao.setSize(w, h);
+    if (scaled) {
+      if (!this.lowRT) {
+        const THREE = this.THREE;
+        this.lowRT = new THREE.WebGLRenderTarget(sw, sh, {
+          minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+          format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+          depthBuffer: true, stencilBuffer: false, generateMipmaps: false,
+        });
+      } else {
+        this.lowRT.setSize(sw, sh);
+      }
+    } else if (this.lowRT) {
+      this.lowRT.dispose(); this.lowRT = null;
+    }
     this.camera.aspect = w / h;
     // portrait phones get a wider vertical field of view so the road still fits
     this.baseFov = cw >= ch ? 62 : 78;
@@ -73,7 +111,14 @@ export class Renderer {
     this.gl.info.reset();
     if (this.shadow && this.shadowFocus) this.shadow.render(this.gl, this.scene, this.shadowFocus, this.sunDir);
     if (this.ssao && !RES_MODES[this.mode]) this.ssao.render(this.gl, this.scene, this.camera);
-    else this.gl.render(this.scene, this.camera);
+    else if (this.lowRT && !RES_MODES[this.mode]) {
+      const blit = this._ensureLowBlit();
+      this.gl.setRenderTarget(this.lowRT);
+      this.gl.render(this.scene, this.camera);
+      this.gl.setRenderTarget(null);
+      blit.mat.uniforms.tScene.value = this.lowRT.texture;
+      this.gl.render(blit.scene, blit.cam);
+    } else this.gl.render(this.scene, this.camera);
     const r = this.gl.info.render;
     this.info.draws = r.calls; this.info.tris = r.triangles;
   }

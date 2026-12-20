@@ -102,7 +102,7 @@ async function boot() {
   App.tier = pickTier(App.save.settings.quality);
   App.governor = new Governor(App.tier, (App.save.settings.quality || 'auto') === 'auto');
   const TT = TIERS[App.tier];
-  App.renderer = new Renderer($('#gl'), { mode: App.save.settings.res, antialias: TT.aa, dprCap: TT.dprCap, ao: !!TT.ao });
+  App.renderer = new Renderer($('#gl'), { mode: App.save.settings.res, antialias: TT.aa, dprCap: TT.dprCap, sceneScale: TT.sceneScale, ao: !!TT.ao });
   // sun shadows on the tiers that afford them: every brick material made from here on samples the map
   setShadowDefault(!!TT.shadow);
   setLite(App.tier === 'low');
@@ -365,6 +365,7 @@ function applyTier(tier) {
   App.tier = tier;
   const TT = TIERS[tier];
   App.renderer.dprCap = TT.dprCap;
+  App.renderer.sceneScale = TT.sceneScale;
   App.renderer.resize();
   setCrewDetail(tier, App.renderer.camera);
   setLite(tier === 'low');
@@ -379,6 +380,7 @@ function stepTierDown(down) {
   const TT = TIERS[down];
   if (App.renderer.ssao) { App.renderer.ssao.dispose(); App.renderer.ssao = null; }
   App.renderer.dprCap = TT.dprCap;
+  App.renderer.sceneScale = TT.sceneScale;
   App.renderer.resize();
   if (down === 'low' && App.shadow) App.shadow.setEnabled(false);
   const env = App.track.json.env || {};

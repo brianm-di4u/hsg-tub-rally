@@ -9,7 +9,8 @@ export const tests = [
         const s = await t.state();
         t.equal(s.render.tier, 'low', 'mobile starts on Low tier');
         t.equal(s.render.mode, 'native', 'native presentation mode preserved');
-        t.expect(s.render.w <= 332 && s.render.h <= 717, `Low scene at 390x844 is at most 332x717 (got ${s.render.w}x${s.render.h})`);
+        t.expect(s.render.w >= 390 && s.render.h >= 844, `native backing store covers 390x844 (got ${s.render.w}x${s.render.h})`);
+        t.expect(s.render.sceneW <= 332 && s.render.sceneH <= 717, `Low scene at 390x844 is at most 332x717 (got ${s.render.sceneW}x${s.render.sceneH})`);
         const hudRect = await t.page.evaluate(() => {
           const r = document.getElementById('hud').getBoundingClientRect();
           return { w: Math.round(r.width), h: Math.round(r.height) };
@@ -23,7 +24,8 @@ export const tests = [
         await t.game('newGame', { track: 'bathhouse-row', paused: true, seed: 7 });
         s = await t.state();
         t.equal(s.render.builtTier, 'low', 'next race builds at stepped-down Low tier');
-        t.expect(s.render.w === Math.round(1280 * 0.85) && s.render.h === Math.round(800 * 0.85), `Low desktop buffer uses 0.85 dprCap (got ${s.render.w}x${s.render.h})`);
+        t.expect(s.render.w === 1280 && s.render.h === 800, `native presentation keeps 1280x800 backing store (got ${s.render.w}x${s.render.h})`);
+        t.expect(s.render.sceneW === Math.round(1280 * 0.85) && s.render.sceneH === Math.round(800 * 0.85), `Low desktop scene uses 0.85 scale (got ${s.render.sceneW}x${s.render.sceneH})`);
       }
     },
   },

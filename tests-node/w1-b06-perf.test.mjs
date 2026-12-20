@@ -8,12 +8,13 @@ import { TIERS } from '../src/js/gfx/tiers.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('TIERS.low.dprCap matches tools/perf-budgets.json (0.85)', () => {
+test('TIERS.low separates native presentation (dprCap 1) from Low scene scale (0.85)', () => {
   const budgets = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/perf-budgets.json'), 'utf8'));
-  assert.equal(TIERS.low.dprCap, budgets.tiers.low.dprCap);
-  assert.equal(TIERS.low.dprCap, 0.85);
-  assert.equal(Math.round(390 * TIERS.low.dprCap), 332);
-  assert.equal(Math.round(844 * TIERS.low.dprCap), 717);
+  assert.equal(TIERS.low.dprCap, 1);
+  assert.equal(TIERS.low.sceneScale, budgets.tiers.low.dprCap);
+  assert.equal(TIERS.low.sceneScale, 0.85);
+  assert.equal(Math.round(390 * TIERS.low.sceneScale), 332);
+  assert.equal(Math.round(844 * TIERS.low.sceneScale), 717);
 });
 
 test('Track.at and hinted Track.locate match reference window on closed and open courses', () => {
