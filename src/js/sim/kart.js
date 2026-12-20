@@ -78,7 +78,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
         if (k.dropped && !k.items[k.dropped]) k.events.push({ type: 'regrip', item: k.dropped });
       }
       k.state = 'run';
-      if (k.dropped) { k.items[k.dropped] = true; k.dropped = null; }
+      if (k.dropped) { k.items[k.dropped] = true; k.dropped = null; k.fumbleWhy = ''; }
     }
   }
   if (k.state === 'rescue') { k.vf = 0; k.vl = 0; return; }

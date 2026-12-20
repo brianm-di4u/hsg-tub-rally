@@ -12,6 +12,8 @@ export const DT = 1 / 60;
 const AI_CAP_SHARE = 0.6;
 // seconds: Ready (0..1.1) Set (1.1..2.2) SCRUB! at 3.2? see phaseLabel
 export const COUNTDOWN = 3.2;
+// Maximum head-start boost the judges may hand out on a whim in a semifinal (rule 18)
+export const WHIM_BOOST_T = 0.55;
 
 export function gridPoses(track, n) {
   const out = [];
@@ -89,10 +91,10 @@ export function stepRace(race, track, inputs, dt = DT) {
       race.time = 0;
       race.karts.forEach((k, i) => {
         const t0 = race.pushAtGo[i];
-        if (k.whim) { k.boostT = 1.4; k.boostKind = 'whim'; k.events.push({ type: 'boost', kind: 'whim' }); }
-        else if (t0 != null && t0 > -0.45) { k.boostT = 0.9 * (k.stats.startBoost ?? 1); k.boostKind = 'start'; k.events.push({ type: 'boost', kind: 'start' }); }
+        if (t0 != null && t0 > -0.45) { k.boostT = 0.9 * (k.stats.startBoost ?? 1); k.boostKind = 'start'; k.events.push({ type: 'boost', kind: 'start' }); }
         // S2-04: pushing from READY costs 0.7 s of slow going, and the player is told
         else if (t0 != null && t0 < -1.6) { k.state = 'swap'; k.stateT = 0.7; if (k.human) k.events.push({ type: 'falsestart' }); }
+        else if (k.whim) { k.boostT = WHIM_BOOST_T; k.boostKind = 'whim'; k.events.push({ type: 'boost', kind: 'whim' }); }
         else if (!k.human && race.drivers[i] && race.rng.ai.next() < 0.45 * race.drivers[i].cls.aggro) { k.boostT = 0.7 * (k.stats.startBoost ?? 1); k.boostKind = 'start'; }
       });
     }
@@ -109,11 +111,13 @@ export function stepRace(race, track, inputs, dt = DT) {
     let capMul = 1;
     const drv = race.drivers[i];
     if (drv) {
-      // rubber band toward the human (or the leader when there is none), fading out late in the race
-      const ref = human ? progressOf(track, human) : leaderProg;
-      const gap = ref - progressOf(track, k);
-      const fade = raceFrac > 0.7 ? Math.max(0, 1 - (raceFrac - 0.7) / 0.3) : 1;
-      capMul = 1 + Math.max(-1, Math.min(1, gap / 70)) * drv.cls.rubber * fade;
+      if (!race.row) {
+        // rubber band toward the human (or the leader when there is none), fading out late in the race
+        const ref = human ? progressOf(track, human) : leaderProg;
+        const gap = ref - progressOf(track, k);
+        const fade = raceFrac > 0.7 ? Math.max(0, 1 - (raceFrac - 0.7) / 0.3) : 1;
+        capMul = 1 + Math.max(-1, Math.min(1, gap / 70)) * drv.cls.rubber * fade;
+      }
       // rivals in a harder class also get a faster top end, not only a faster line
       capMul *= 1 + AI_CAP_SHARE * (drv.cls.ai / CLASSES.soak.ai - 1);
       inp = driveAI(k, drv, track, { capMul, race }, dt);
@@ -121,6 +125,7 @@ export function stepRace(race, track, inputs, dt = DT) {
     inp = inp || { steer: 0, push: 0, brake: false, hop: false };
     const prevS = k.s;
     stepKart(k, inp, track, dt, { capMul: drv ? capMul : 1 });
+    k.prevInput = k.lastInput || null;
     k.lastInput = inp;
     if (!race.stepExtra) updateLaps(race, track, k, prevS);
   });

@@ -23,9 +23,22 @@ export const TASKS = {
 // passed you); a team that runs out of time, or an AI team that flubs it, drops an attendant item and circles the tub (rule 7).
 // seconds; was a free pass after 12 s
 export const TASK_LIMIT = { timing: 6, mash: 5, alt: 5, hold: 5 };
+// Shared Bath Toss open target band and miss time penalty (drawing and acceptance use the exact same constants)
+export const TOSS_LO = 0.4, TOSS_HI = 0.6, TOSS_MISS = 0.5;
 // the chance a rival's team flubs a task, by speed class (was 0: every rival passed every stop)
 export const TASK_FLUB = { splash: 0.25, soak: 0.15, scald: 0.08, boil: 0.04 };
 export const BADGE_TEAMS = ['engine-six', 'bubble-patrol', 'suds-posse'];
+export const TIMED_TASKS = ['toss', 'jacks', 'pushups', 'yodel'];
+const TASK_PAIRS = [];
+for (const a of TIMED_TASKS) for (const b of TIMED_TASKS) if (a !== b) TASK_PAIRS.push([a, b]);
+
+// One automatic Ring precedes two distinct rotating timed tasks, deterministic from the bracket RNG or heat seed.
+export function pickRowTasks(rngOrSeed) {
+  const idx = rngOrSeed && typeof rngOrSeed.int === 'function'
+    ? rngOrSeed.int(TASK_PAIRS.length)
+    : (((7 - ((rngOrSeed ?? 7) | 0)) % TASK_PAIRS.length) + TASK_PAIRS.length) % TASK_PAIRS.length;
+  return ['ring', ...TASK_PAIRS[idx]];
+}
 
 // The run on the Bathhouse Row course: start in front of the Arlington, finish at the Exchange St crosswalk.
 export function rowCourse(track) {
@@ -46,9 +59,10 @@ export function rowCourse(track) {
 export function makeHeat(track, opts) {
   const C = rowCourse(track);
   const race = makeRace(track, { laps: 1, classId: opts.classId || 'soak', player: opts.human, rivals: opts.teams.filter((t) => t !== opts.human), count: opts.teams.length, seed: opts.seed, mode: 'row', noItems: true, autoplay: opts.autoplay });
+  const taskList = opts.tasks && opts.tasks.length ? opts.tasks : pickRowTasks(opts.seed ?? 7);
   race.row = {
     s0: C.s0, s1: C.s1, len: C.len, stopsOn: opts.stops !== false, label: opts.label || 'Heat',
-    stops: (opts.stops === false ? [] : C.stops).map((s, i) => ({ s, task: (opts.tasks || ['ring', 'toss', 'jacks'])[i % 3], len: 12 })),
+    stops: (opts.stops === false ? [] : C.stops).map((s, i) => ({ s, task: taskList[i % taskList.length], len: 12 })),
     dq: {}, done: {},
   };
   // grid: side by side at the start line (s0), the human on the right lane
@@ -58,11 +72,15 @@ export function makeHeat(track, opts) {
     const p = track.point(C.s0 - 2, d);
     k.x = p.x; k.z = p.z; k.y = p.y; k.yaw = Math.atan2(c.tx, c.tz); k.s = track.wrapS(C.s0 - 2); k.safeS = k.s;
     k.lap = 1; k.rowDist = -2; k.rowPrev = k.s; k.rowStarted = false;
-    k.stopDone = {}; k.tasksWon = 0; k.task = null;
+    k.stopDone = {}; k.tasksWon = 0; k.task = null; k.prevInput = null; k.fumbleWhy = '';
   });
-  // the judges' whim: sometimes one team gets a head start (rule 18)
+  // the judges' whim: sometimes one team gets a brief head start in a semifinal (rule 18; never in Finals or Badge)
+  const isFinal = /\bfinal\b/i.test(opts.label || '');
   const r = race.rng.race;
-  if (r.chance(0.35)) { const lucky = race.karts[r.int(race.karts.length)]; lucky.whim = true; }
+  if (opts.stops !== false && !opts.exhibition && !isFinal && r.chance(0.35)) {
+    const lucky = race.karts[r.int(race.karts.length)];
+    lucky.whim = true;
+  }
   race.time = -3.2; race.phase = 'countdown';
   race.stepExtra = stepRow;
   return race;
@@ -81,17 +99,38 @@ export function stepRow(race, track, inputs, dt) {
     k.rowPrev = k.s;
     if (previous < 0 && k.rowDist >= 0) k.rowStarted = true;
     // Only the first unresolved judge may accept this team.
+    let entered = false;
     for (const [j, st] of R.stops.entries()) {
       if (k.stopDone[j]) continue;
       const ds = k.rowDist - track.ds(R.s0, st.s);
       if (k.rowStarted && Math.abs(ds) <= st.len / 2 && !k.task) {
-        k.task = { j, id: st.task, t: 0, n: 0, last: null, hold: 0, ok: false, marker: 0, flub: !!race.drivers[i] && TASKS[st.task].kind !== 'auto' && race.rng.race.chance(TASK_FLUB[race.drivers[i].cls.id] ?? 0) };
+        const prev = k.prevInput || {};
+        const cur = inputs[i] || {};
+        const prevSteer = prev.steer < -0.5 ? -1 : prev.steer > 0.5 ? 1 : 0;
+        const curSteer = cur.steer < -0.5 ? -1 : cur.steer > 0.5 ? 1 : 0;
+        const heldSteer = prevSteer || (cur.asked ? curSteer : 0);
+        const heldPush = (prev.rawPush ?? prev.push ?? 0) > 0.5
+          || (cur.asked ? (cur.rawPush ?? cur.push ?? 0) > 0.5 : (cur.push > 0.5 && cur.pushP === undefined));
+        const heldHop = !!prev.hop || (!!cur.asked && !!cur.hop);
+        k.task = {
+          j, id: st.task, t: 0, phase: 0, n: 0,
+          last: st.task === 'jacks' ? heldPush : null,
+          waitSteer: heldSteer,
+          waitHop: heldHop,
+          hold: 0, ok: false,
+          marker: (Math.sin(0) + 1) / 2,
+          shownMarker: null,
+          misses: 0, missFx: 0, actT: 99,
+          flub: !!race.drivers[i] && TASKS[st.task].kind !== 'auto' && race.rng.race.chance(TASK_FLUB[race.drivers[i].cls.id] ?? 0),
+        };
         k.state = 'judge'; k.stateT = 99; k.drift = 0; k.boostT = 0;
         k.events.push({ type: 'judge', task: st.task });
+        entered = true;
       }
       break;
     }
-    if (k.task) stepTask(race, k, inputs[i], race.drivers[i], dt);
+    // Interactive tasks flush pre-entry/entry edges so carried holds or driving taps cannot score before the prompt.
+    if (k.task && (!entered || TASKS[k.task.id].kind === 'auto')) stepTask(race, k, inputs[i], race.drivers[i], dt);
     // finish line
     if (k.rowStarted && previous < R.len && k.rowDist >= R.len &&
         !k.task && R.stops.every((st, j) => k.stopDone[j])) {
@@ -109,34 +148,79 @@ export function stepRow(race, track, inputs, dt) {
 function stepTask(race, k, inp, drv, dt) {
   const T = k.task, def = TASKS[T.id];
   T.t += dt;
+  T.actT = (T.actT ?? 99) + dt;
+  if (T.missFx > 0) T.missFx = Math.max(0, T.missFx - dt);
   k.vf *= Math.max(0, 1 - 6 * dt);
   // AI does the task in a time set by difficulty
   if (drv) {
     const need = { auto: def.secs || 1.6, timing: 1.4, mash: 2.0, alt: 2.4, hold: 1.8 }[def.kind] * (1.25 - drv.cls.aggro * 0.4);
     if (def.kind === 'auto') T.duration = need;
+    else if (def.kind === 'timing') { T.phase += dt; T.marker = (Math.sin(T.phase * 3.2) + 1) / 2; }
+    else if (def.kind === 'mash' || def.kind === 'alt') {
+      const nextN = Math.min(def.need, Math.floor((T.t / need) * def.need));
+      if (nextN > T.n) { T.n = nextN; T.actT = 0; T.last = T.n % 2 ? -1 : 1; }
+    } else if (def.kind === 'hold') T.hold = Math.min(def.secs, (T.t / need) * def.secs);
     if (T.t >= need) { if (T.flub) T.failed = true; else T.ok = true; }
   } else {
     inp = inp || {};
-    if (def.kind === 'auto') { if (T.t >= def.secs) T.ok = true; }
-    else if (def.kind === 'mash') {
-      const p = inp.push > 0.5;
-      if (inp.pushP ?? (p && !T.last)) T.n++;
-      T.last = p; if (T.n >= def.need) T.ok = true;
-    }
-    else if (def.kind === 'alt') { const s = inp.steer < -0.5 ? -1 : inp.steer > 0.5 ? 1 : 0; if (s && s !== T.last) { T.n++; T.last = s; } if (T.n >= def.need) T.ok = true; }
-    else if (def.kind === 'hold') { T.hold = inp.hop ? T.hold + dt : 0; if (T.hold >= def.secs) T.ok = true; }
-    else if (def.kind === 'timing') {
-      // 0..1 swing; the tub sits at 0.42–0.58
-      T.marker = (Math.sin(T.t * 3.2) + 1) / 2;
-      if (inp.item) { if (T.marker > 0.4 && T.marker < 0.6) T.ok = true; else T.t += 0.5; }
+    const limit = TASK_LIMIT[def.kind] ?? 12;
+    const expired = def.kind !== 'auto' && T.t >= limit - 1e-9;
+    if (def.kind === 'auto') {
+      if (T.t >= def.secs) T.ok = true;
+    } else if (expired) {
+      if (def.kind === 'timing') { T.phase += dt; T.marker = (Math.sin(T.phase * 3.2) + 1) / 2; }
+      T.failed = true;
+    } else if (def.kind === 'mash') {
+      const p = (inp.rawPush ?? inp.push ?? 0) > 0.5;
+      const edge = inp.pushP !== undefined ? !!inp.pushP : (p && !T.last);
+      if (edge) {
+        T.n++; T.actT = 0;
+        k.events.push({ type: 'taskStep', task: T.id, n: T.n, need: def.need });
+      }
+      T.last = p;
+      if (T.n >= def.need) T.ok = true;
+    } else if (def.kind === 'alt') {
+      const s = inp.steer < -0.5 ? -1 : inp.steer > 0.5 ? 1 : 0;
+      if (T.waitSteer) {
+        if (s !== T.waitSteer) T.waitSteer = 0;
+      }
+      if (!T.waitSteer && s && s !== T.last) {
+        T.n++; T.last = s; T.actT = 0;
+        k.events.push({ type: 'taskStep', task: T.id, n: T.n, need: def.need });
+      }
+      if (T.n >= def.need) T.ok = true;
+    } else if (def.kind === 'hold') {
+      if (T.waitHop) {
+        if (!inp.hop) T.waitHop = false;
+      } else {
+        T.hold = inp.hop ? T.hold + dt : 0;
+        if (T.hold >= def.secs) T.ok = true;
+      }
+    } else if (def.kind === 'timing') {
+      // 0..1 continuous swing; the open target band is (TOSS_LO, TOSS_HI).
+      // Misses spend TOSS_MISS from the remaining deadline only; phase never jumps.
+      const m = T.shownMarker ?? T.marker;
+      T.phase += dt;
+      if (inp.item) {
+        if (m > TOSS_LO && m < TOSS_HI) T.ok = true;
+        else {
+          T.t += TOSS_MISS;
+          T.misses = (T.misses || 0) + 1;
+          T.missFx = 0.45;
+          if (T.t >= limit - 1e-9) T.failed = true;
+          else k.events.push({ type: 'taskMiss', task: T.id, marker: m, left: Math.max(0, limit - T.t) });
+        }
+      }
+      T.marker = (Math.sin(T.phase * 3.2) + 1) / 2;
     }
     // the judges run out of patience
-    if (T.t > (TASK_LIMIT[def.kind] ?? 12) && !T.ok) T.failed = true;
+    if (def.kind !== 'auto' && T.t >= limit - 1e-9 && !T.ok) T.failed = true;
   }
   if (T.ok || T.failed) {
     k.stopDone[T.j] = true; k.task = null; k.state = 'run'; k.stateT = 0;
     if (T.failed) {
       race.row.fails = (race.row.fails || 0) + 1;
+      k.fumbleWhy = 'taskFail';
       fumble(k, race.rng.items, 3);
       k.events.push({ type: 'taskFail', task: T.id, item: k.dropped });
     } else {
@@ -168,7 +252,7 @@ export function makeBracket(division, human, rng) {
   const others = teams.filter((t) => t !== human);
   for (let i = others.length - 1; i > 0; i--) { const j = rng.int(i + 1); [others[i], others[j]] = [others[j], others[i]]; }
   const seeds = human ? [human, ...others] : others;
-  return { division, semis: [[seeds[0], seeds[3]], [seeds[1], seeds[2]]], winners: [], final: null, champion: null, log: [] };
+  return { division, semis: [[seeds[0], seeds[3]], [seeds[1], seeds[2]]], winners: [], final: null, champion: null, log: [], tasks: pickRowTasks(rng) };
 }
 
 // Awards ceremony (game rules; categories from coverage of the real event)

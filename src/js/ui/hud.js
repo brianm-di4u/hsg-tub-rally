@@ -5,7 +5,7 @@ import { pixelText } from './pixelfont.js';
 import { MIN_FINISH_GAL } from '../sim/water.js';
 import { TEAM_BY_ID } from '../data/teams.js';
 import { I, getBindings } from './input.js';
-import { TASKS, TASK_LIMIT } from '../sim/rules-real.js';
+import { TASKS, TASK_LIMIT, TOSS_LO, TOSS_HI, TOSS_MISS } from '../sim/rules-real.js';
 import { ITEMS, incoming } from '../sim/items.js';
 
 const ORD = ['', '1ST', '2ND', '3RD', '4TH', '5TH', '6TH', '7TH', '8TH'];
@@ -14,6 +14,8 @@ const ITEM_ICONS = { towel: '#F4F1EA', mat: '#3FA8C0', soap: '#F7B6CE', loofah: 
 const ITEM_NAMES = { towel: 'Towel', mat: 'Bath mat', soap: 'Soap', loofah: 'Loofah mitt' };
 // whole words that fit a 46 px pip
 const ITEM_LABELS = { towel: 'Towel', mat: 'Mat', soap: 'Soap', loofah: 'Loofah' };
+const KEY_NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt', Space: 'Space', Enter: 'Enter', Backspace: 'Backspace', Tab: 'Tab' };
+const fmtKey = (c) => KEY_NAMES[c] || String(c || '').replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
 
 // S1-15: the water gauge leans with the slosh (tilt in radians, at most TILT_MAX either way) and says SPILLING while the
 // spill glow is above SPILL_SHOW; a call-out names the cause when it passes SPILL_CALL, at most SPILL_CALLS a race and
@@ -48,10 +50,10 @@ export class Hud {
       <canvas class="hud-map" width="150" height="150" aria-hidden="true"></canvas>
       <div class="hud-center"><canvas class="hud-count" aria-hidden="true"></canvas><div class="hud-call" aria-hidden="true"></div><p class="hud-fact" aria-hidden="true"></p><p class="hud-start" aria-hidden="true"></p><p class="hud-lm" aria-hidden="true"></p><button type="button" class="hud-skip" hidden></button></div>
       <div class="hud-warn" aria-hidden="true" hidden><b>INCOMING</b><span><i></i><i></i><i></i></span></div>
-      <div class="hud-task" role="status" aria-live="assertive"><b class="t-name"></b><span class="t-how"></span><span class="t-time" aria-hidden="true"></span><canvas class="t-meter" width="220" height="26" aria-hidden="true"></canvas></div>
+      <div class="hud-task" role="status" aria-live="assertive"><b class="t-name"></b><span class="t-how"></span><span class="t-time" aria-hidden="true"></span><span class="sr-only t-sr"></span><canvas class="t-meter" width="220" height="26" aria-hidden="true"></canvas></div>
       <div class="sr-only" aria-live="polite" id="hud-sr"></div>`;
     const q = (s) => root.querySelector(s);
-    this.el = { itemStatus: q('#item-status'), effects: q('.hud-effects'), waterStatus: q('#water-status'), use: document.getElementById('t-item'), warn: q('.hud-warn'), lap: q('.hud-lap'), time: q('.hud-time'), timeC: q('.hud-timec'), place: q('.hud-place'), water: q('.hud-water'), amount: q('.hud-volume b'), pips: q('.hud-pips'), map: q('.hud-map'), count: q('.hud-count'), call: q('.hud-call'), fact: q('.hud-fact'), start: q('.hud-start'), lm: q('.hud-lm'), skipB: q('.hud-skip'), iname: q('.item-name'), icon: q('.item-icon'), tk: q('.tk-n'), tkL: q('.tk-l'), parL: q('.hud-par'), sr: q('#hud-sr'), item: q('.hud-item'), task: q('.hud-task'), tname: q('.t-name'), thow: q('.t-how'), timeLeft: q('.t-time'), tmeter: q('.t-meter') };
+    this.el = { itemStatus: q('#item-status'), effects: q('.hud-effects'), waterStatus: q('#water-status'), use: document.getElementById('t-item'), warn: q('.hud-warn'), lap: q('.hud-lap'), time: q('.hud-time'), timeC: q('.hud-timec'), place: q('.hud-place'), water: q('.hud-water'), amount: q('.hud-volume b'), pips: q('.hud-pips'), map: q('.hud-map'), count: q('.hud-count'), call: q('.hud-call'), fact: q('.hud-fact'), start: q('.hud-start'), lm: q('.hud-lm'), skipB: q('.hud-skip'), iname: q('.item-name'), icon: q('.item-icon'), tk: q('.tk-n'), tkL: q('.tk-l'), parL: q('.hud-par'), sr: q('#hud-sr'), item: q('.hud-item'), task: q('.hud-task'), tname: q('.t-name'), thow: q('.t-how'), timeLeft: q('.t-time'), tsr: q('.t-sr'), tmeter: q('.t-meter') };
     this.el.pips.innerHTML = Object.keys(ITEM_ICONS).map((k) => `<span class="pip pip-${k}" title="${ITEM_NAMES[k]}"><i></i><em>${ITEM_LABELS[k]}</em></span>`).join('');
     this.last = {};
     this.callT = 0;
@@ -191,8 +193,9 @@ export class Hud {
     }
     // held item and tickets (heats without items have neither, so the orb and the counter are not shown)
     const noOrb = !!(race.noItems || me.out);
-    if (L.use !== (!noOrb || me.task?.id === 'toss')) {
-      L.use = !noOrb || me.task?.id === 'toss';
+    const useOn = !noOrb || (race.phase !== 'done' && me.task?.id === 'toss');
+    if (L.use !== useOn) {
+      L.use = useOn;
       if (el.use) { el.use.style.visibility = L.use ? '' : 'hidden'; el.use.disabled = !L.use; }
     }
     if (arena !== L.survival) {
@@ -226,36 +229,65 @@ export class Hud {
     this.drawMap(race, me);
     // Recovery belongs to the missing article, not to a timer or a stale impact event.
     const lost = me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped] ? me.dropped : '';
+    const lostMsg = lost ? (me.fumbleWhy === 'taskFail' ? 'Time up! -3 gal · retrieving ' : 'Auto circle · retrieving ') + ITEM_NAMES[lost] : '';
     const resuming = el.call.classList.contains('resuming');
     if (me.out && !resuming && !el.call.classList.contains('watching'))
       this.flash('OUT · Watching · Pause to leave', 'bad watching', Infinity);
     if (!resuming) {
-      if (lost && (!el.call.classList.contains('retrieving') || L.lost !== lost))
-        this.flash('Auto circle · retrieving ' + ITEM_NAMES[lost], 'bad retrieving', Infinity);
+      if (lost && (!el.call.classList.contains('retrieving') || L.lost !== lostMsg))
+        this.flash(lostMsg, 'bad retrieving', Infinity);
       if (!lost && el.call.classList.contains('retrieving')) this.clearCall();
     }
-    L.lost = lost;
+    L.lost = lostMsg;
     // Rules of the Row: the judges' task prompt and its meter
     const tk = race.phase === 'done' ? null : me.task;
-    const tkey = tk ? tk.id + I.last : '';
+    const binds = getBindings();
+    const tkey = tk ? `${tk.j}:${tk.id}:${I.last}:${(binds.push || [])[0] || ''}:${(binds.item || [])[0] || ''}:${(binds.hop || [])[0] || ''}:${(binds.left || [])[0] || ''}:${(binds.right || [])[0] || ''}` : '';
     if (tkey !== L.task) {
       L.task = tkey;
       el.task.classList.toggle('show', !!tk);
+      el.task.classList.remove('miss');
       if (tk) {
         if (!resuming) this.clearCall();
         const def = TASKS[tk.id];
-        const key = a => I.last === 'touch' ? a : I.last === 'gamepad' ?
-          ({ITEM:'LB', PUSH:'A', HOP:'RB'}[a] || a) : getBindings()[a.toLowerCase()][0].replace(/^(Key|Digit)/,'');
-        const prompt = { auto: 'Crew circles automatically', timing: 'Press ITEM over the blue bar',
-          mash: 'Tap PUSH six times', alt: 'Alternate LEFT / RIGHT', hold: 'Hold HOP for 1.3 s' };
+        const key = (a) => I.last === 'touch' ? a : I.last === 'gamepad'
+          ? ({ ITEM: 'LB / X', PUSH: 'A / RT', HOP: 'RB' }[a] || a)
+          : fmtKey((binds[a.toLowerCase()] || [])[0]);
+        const prompt = {
+          auto: 'Auto · crew circles the tub',
+          timing: `Press ITEM over the blue bar (-${TOSS_MISS} s miss)`,
+          mash: 'Tap PUSH six times',
+          alt: I.last === 'touch' ? 'Steer LEFT / RIGHT six times' : 'Alternate LEFT / RIGHT six times',
+          hold: 'Hold HOP for 1.3 s',
+        };
         el.tname.textContent = def.name.toUpperCase();
-        el.thow.textContent = prompt[def.kind].replace(/ITEM|PUSH|HOP|LEFT|RIGHT/g,key);
+        el.thow.textContent = prompt[def.kind].replace(/ITEM|PUSH|HOP|LEFT|RIGHT/g, key);
+        const limit = TASK_LIMIT[def.kind] ?? def.secs;
+        el.tsr.textContent = def.kind === 'auto' ? `${limit.toFixed(1)} s automatic` : `${limit} s limit`;
+        L.taskSr = el.tsr.textContent;
+        L.taskTime = '';
+      } else {
+        el.tname.textContent = '';
+        el.thow.textContent = '';
+        el.timeLeft.textContent = '';
+        el.tsr.textContent = '';
+        L.taskTime = '';
+        L.taskSr = '';
       }
     }
     if (tk) {
-      const def = TASKS[tk.id], left = (TASK_LIMIT[def.kind] ?? def.secs) - tk.t;
-      const time = (def.need ? tk.n + '/' + def.need + ' · ' : '') + Math.max(0, left).toFixed(1) + ' s';
+      const def = TASKS[tk.id], limit = TASK_LIMIT[def.kind] ?? def.secs, left = Math.max(0, limit - tk.t);
+      const miss = def.kind === 'timing' && tk.missFx > 0;
+      el.task.classList.toggle('miss', miss);
+      const time = (miss ? `MISS -${TOSS_MISS} s · ` : '')
+        + (def.need ? `${tk.n}/${def.need} · ` : def.kind === 'hold' ? `${Math.min(def.secs, tk.hold).toFixed(1)}/${def.secs.toFixed(1)} s · ` : '')
+        + `${left.toFixed(1)} s`;
       if (time !== L.taskTime) el.timeLeft.textContent = L.taskTime = time;
+      const sr = def.need && tk.n > 0 ? `${tk.n} of ${def.need}`
+        : def.kind === 'timing' && tk.misses > 0 ? `Miss ${tk.misses}, minus ${TOSS_MISS} s`
+        : def.kind === 'hold' && tk.hold > 0 ? 'Holding'
+        : L.taskSr;
+      if (sr !== L.taskSr) el.tsr.textContent = L.taskSr = sr;
       this.drawTask(tk);
     }
     // call-outs
@@ -271,10 +303,11 @@ export class Hud {
     else if (def.kind === 'hold') f = tk.hold / def.secs;
     else if (def.kind === 'auto') f = tk.t / def.secs;
     if (def.kind === 'timing') {
-      // the tub
-      g.fillStyle = '#3FA8C0'; g.fillRect(W * 0.4, 2, W * 0.2, H - 4);
+      tk.shownMarker = tk.marker;
+      // the tub (shared open TOSS_LO..TOSS_HI band)
+      g.fillStyle = '#3FA8C0'; g.fillRect(W * TOSS_LO, 2, W * (TOSS_HI - TOSS_LO), H - 4);
       // the soap
-      g.fillStyle = '#F7B6CE'; g.fillRect(W * tk.marker - 6, 3, 12, H - 6);
+      g.fillStyle = tk.missFx > 0 ? '#E2574C' : '#F7B6CE'; g.fillRect(W * tk.marker - 6, 3, 12, H - 6);
       g.strokeStyle = '#2A1A10'; g.lineWidth = 2; g.strokeRect(W * tk.marker - 6, 3, 12, H - 6);
     } else {
       g.fillStyle = '#F2A541'; g.fillRect(2, 2, (W - 4) * Math.min(1, f), H - 4);

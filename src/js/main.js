@@ -415,7 +415,7 @@ export async function startRace(opts = {}) {
   App.builtTier = App.tier;
   const count = o.mode === 'timetrial' ? 1 : (o.count ?? 8);
   if (o.mode === 'battle') App.race = makeBattle(track, { human: o.team, seed: o.seed, classId: o.classId, autoplay: o.autoplay, count: o.count });
-  else if (o.mode === 'row') App.race = makeHeat(track, { teams: o.heatTeams, human: o.team, seed: o.seed, stops: o.stops, label: o.label, autoplay: o.autoplay, classId: o.classId });
+  else if (o.mode === 'row') App.race = makeHeat(track, { teams: o.heatTeams, human: o.team, seed: o.seed, stops: o.stops, tasks: o.tasks, label: o.label, exhibition: o.exhibition, autoplay: o.autoplay, classId: o.classId });
   else App.race = makeRace(track, { laps: o.laps, classId: o.classId, player: o.team, seed: o.seed, mode: o.mode, noItems: o.noItems ?? o.mode === 'timetrial', count, autoplay: o.autoplay, rivals: o.rivals, order: o.order });
   // dusk and sunset courses: a fill lifts the crews off the darker road
   const dusk = /dusk|sunset/.test((track.json && track.json.env && track.json.env.time) || '');
@@ -459,6 +459,7 @@ export async function startRace(opts = {}) {
   }
   App.cam.snap();
   App.acc = 0;
+  clearDriveEdges();
   App.paused = false; App.resumeT = 0; App.skipped = false;
   App._resultsShown = false;
   App.testPaused = !!o.paused;
@@ -580,6 +581,7 @@ function togglePause(force) {
   if (App.scene !== 'race' || !App.race || App.race.phase === 'done') return;
   App.paused = force ?? !App.paused;
   if (App.paused) { releaseTouch(); stopHaptics(); }
+  else clearDriveEdges();
   if (App.paused) { App.resumeT = 0; App.screens.app.battle = App.race.battle && App.race.karts[App.race.player]; App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact(); App.screens.show('pause', { fact: App.pauseFact }); } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.screens.hide(); }
 }
 
@@ -664,7 +666,7 @@ function selectMenu(act, data) {
       break;
     case 'rowStart': {
       const pair = App.row.bracket.semis.find((p) => p.includes(F.team));
-      startRace({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: pair, label: 'Semifinal', classId: F.classId });
+      startRace({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: pair, tasks: App.row.bracket.tasks, label: 'Semifinal', classId: F.classId });
       break;
     }
     case 'badge': {
@@ -673,7 +675,7 @@ function selectMenu(act, data) {
       break;
     }
     case 'rowIntroBack': App.screens.show('rowIntro', { team: F.team, bracket: App.row.bracket }); break;
-    case 'rowFinal': startRace({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: App.row.bracket.final, label: 'Final', classId: F.classId }); break;
+    case 'rowFinal': startRace({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: App.row.bracket.final, tasks: App.row.bracket.tasks, label: 'Final', classId: F.classId }); break;
     case 'rowAwards': showRowAwards(); break;
     case 'rowRetry': {
       const R = App.row, previous = R.heats.indexOf(App.race);
@@ -840,8 +842,8 @@ function selectMenu(act, data) {
 }
 
 // Rules of the Row: run an AI-only heat instantly (same sim, no rendering)
-function simulateHeat(teams, label) {
-  const h = makeHeat(App.track, { teams, human: null, seed: (Math.random() * 1e9) | 0, label });
+function simulateHeat(teams, label, tasks) {
+  const h = makeHeat(App.track, { teams, human: null, seed: (Math.random() * 1e9) | 0, label, tasks });
   for (let i = 0; i < 60 * 130 && h.phase !== 'done'; i++) stepRace(h, App.track, [], DT);
   return h;
 }
@@ -858,7 +860,7 @@ function onHeatDone(r) {
   R.heats.push(r);
   if (label === 'Semifinal') {
     const other = R.bracket.semis.find((p) => !p.includes(App.flow.team));
-    const oh = simulateHeat(other, 'Semifinal');
+    const oh = simulateHeat(other, 'Semifinal', R.bracket.tasks);
     R.heats.push(oh);
     const myWin = humanWin(r);
     R.bracket.final = [heatWinner(r), heatWinner(oh)].filter(Boolean);
@@ -874,7 +876,7 @@ function teamName(id) { const t = TEAMS.find((x) => x.id === id); return t ? t.n
 function showRowAwards() {
   const R = App.row;
   if (!R.bracket.champion && !R.heats.some(h => h.row.label === 'Final')) {
-    if (R.bracket.final && R.bracket.final.length === 2 && !R.bracket.final.includes(App.flow.team)) { const fh = simulateHeat(R.bracket.final, 'Final'); R.heats.push(fh); R.bracket.champion = heatWinner(fh); }
+    if (R.bracket.final && R.bracket.final.length === 2 && !R.bracket.final.includes(App.flow.team)) { const fh = simulateHeat(R.bracket.final, 'Final', R.bracket.tasks); R.heats.push(fh); R.bracket.champion = heatWinner(fh); }
     else if (R.bracket.final && R.bracket.final.length === 1) R.bracket.champion = R.bracket.final[0];
   }
   App.screens.show('awards', { a: awards(R.heats, null, R.vote), champion: R.bracket.champion, division: R.bracket.division });
@@ -984,9 +986,9 @@ function playerFeedback(me, events = me.events) {
     if (me.out && e.type !== 'drained') continue;
     if (e.type === 'drained') { releaseTouch(); $('#touch').style.display = 'none'; }
     if (e.type === 'jug') { sfx('splash'); App.hud.flash('Fountain +' + e.gain.toFixed(1) + ' gal', 'lap'); }
-    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', blocked: 'snap', drained: 'splash', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
+    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', taskMiss: 'bump', blocked: 'snap', drained: 'splash', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
     // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage)
-    if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
+    if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'taskMiss' ? 5 : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
     if (e.type === 'use') sfx(USE_CUE[e.item] || 'menu');
     // S1-14, S5-21: the chevron is the HUD's own
     if (e.type === 'incoming') { sfxPan('alert', (App.mirror ? -1 : 1) * e.side * 0.7); App.hud.say('Incoming'); }

@@ -843,3 +843,6 @@ body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
   .results>.finish { font-size:14px; padding:2px }
   .results>.menu.row .mbtn { padding:3px 5px; font-size:14px; letter-spacing:0 }
 }
+.hud-task.miss { border-color:#FF8A7A }
+.hud-task.miss .t-time { color:#FFD1C9 }
+

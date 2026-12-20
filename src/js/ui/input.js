@@ -7,7 +7,7 @@ export const DEFAULT_KEYS = {
   hop: ['ShiftLeft', 'ShiftRight', 'Space'], item: ['KeyX', 'KeyJ'], back: ['KeyC', 'KeyK'], pause: ['Escape', 'KeyP'],
 };
 export const I = {
-  steer: 0, push: 0, brake: false, hop: false, hopP: false, back: false, item: false, itemP: false, pauseP: false,
+  steer: 0, push: 0, pushP: false, brake: false, hop: false, hopP: false, back: false, item: false, itemP: false, pauseP: false,
   menu: { up: false, down: false, left: false, right: false, ok: false, cancel: false },
   autoPush: false, steerAssist: false, padPress: false, last: 'keyboard', touch: { steer: 0, id: null, push: false, brake: false, hop: false, item: false },
 };
@@ -18,7 +18,7 @@ const codeToAction = () => { const m = {}; for (const [a, codes] of Object.entri
 let map = codeToAction();
 export function setBindings(b) { binds = { ...JSON.parse(JSON.stringify(DEFAULT_KEYS)), ...(b || {}) }; map = codeToAction(); }
 export function getBindings() { return binds; }
-export function setEnabled(on) { enabled = on; if (!on) { keys.clear(); recompute(); } }
+export function setEnabled(on) { enabled = on; if (!on) { keys.clear(); clearDriveEdges(); recompute(); } }
 const has = (a) => binds[a].some((c) => keys.has(c));
 
 function recompute() {
@@ -53,13 +53,13 @@ export function initInput(onKey) {
     if (e.repeat) return;
     keys.add(e.code);
     if (a === 'push' && !document.body.dataset.screen) I.pushP = true;
-    if (a === 'item') I.itemP = true;
+    if (a === 'item' && !document.body.dataset.screen) I.itemP = true;
     if (a === 'hop' && !document.body.dataset.screen) I.hopP = true;
     if (a === 'pause') I.pauseP = true;
     recompute();
   });
   window.addEventListener('keyup', (e) => { keys.delete(e.code); recompute(); });
-  window.addEventListener('blur', () => { keys.clear(); recompute(); });
+  window.addEventListener('blur', () => { keys.clear(); clearDriveEdges(); recompute(); });
 }
 
 // Gamepads: standard mapping. A or RT push (RT is analog: a half pull is half the thrust), B or LT brake (C4-16: LT was an item button), RB hop, LB/X item, Y look back,
@@ -100,9 +100,12 @@ export function pollGamepads() {
     if (Object.values(now).some(Boolean)) I.padPress = true;
     pad.steer = ax || pad.steer; pad.push = pad.push || now.a || now.rt; pad.pushV = Math.max(pad.pushV, now.a ? 1 : rtV); pad.brake = pad.brake || now.b || now.lt;
     pad.hop = pad.hop || now.rb; pad.back = pad.back || now.y; pad.item = pad.item || now.lb || now.x;
-    if ((now.lb || now.x) && !(prev.lb || prev.x)) edges.itemP = true;
-    if (now.rb && !prev.rb) edges.hopP = true;
-    if ((now.a && !prev.a) || (rtV > .5 && !(prev.rtV > .5))) edges.pushP = true;
+    const screenOpen = !!globalThis.document?.body?.dataset?.screen;
+    if (!screenOpen) {
+      if ((now.lb || now.x) && !(prev.lb || prev.x)) edges.itemP = true;
+      if (now.rb && !prev.rb) edges.hopP = true;
+      if ((now.a && !prev.a) || (rtV > .5 && !(prev.rtV > .5))) edges.pushP = true;
+    }
     now.rtV = rtV;
     if (now.start && !prev.start) edges.pauseP = true;
     const m = edges.menu;
@@ -145,7 +148,7 @@ export function initTouch(zone, btns) {
   const hold = (el, key, edge) => {
     if (!el) return;
     el.addEventListener('pointerdown', (e) => {
-      if (contacts.has(el) || el.disabled) return;
+      if (contacts.has(el) || el.disabled || document.body.dataset.screen) return;
       contacts.set(el, e.pointerId);
       e.preventDefault(); el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (err) { /* ok */ } t[key] = true; if (edge) I[edge] = true; I.last = 'touch'; recompute(); });
     const off = e => {
@@ -176,12 +179,12 @@ export function releaseTouch() {
 export function readIntent() {
   const p = I.pad || {};
   const brake = I.brake || !!p.brake;
-  const push = I.push ? 1 : p.pushV || 0;
-  const out = { steer: I.steer || p.steer || 0, push: I.autoPush ? (brake ? 0 : 1) : push, brake, hop: I.hop || !!p.hop || I.hopP, back: I.back || !!p.back, item: I.itemP, asked: true };
-  out.pushP = !!I.pushP;
+  const rawPush = I.push ? 1 : p.pushV || 0;
+  let hopP = !!I.hopP, itemP = !!I.itemP, pushP = !!I.pushP;
   for (const e of padsSeen.values()) if (e) {
-    out.item ||= !!e.itemP; out.pushP ||= !!e.pushP; out.hop ||= !!e.hopP;
+    itemP ||= !!e.itemP; pushP ||= !!e.pushP; hopP ||= !!e.hopP;
   }
+  const out = { steer: I.steer || p.steer || 0, push: I.autoPush ? (brake ? 0 : 1) : rawPush, rawPush, pushP, brake, hop: I.hop || !!p.hop || hopP, hopP, back: I.back || !!p.back, item: itemP, asked: true };
   clearDriveEdges();
   return out;
 }

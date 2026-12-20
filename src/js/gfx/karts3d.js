@@ -527,16 +527,19 @@ export class KartView {
     const sway = Math.sin(time * 6 + k.id) * 0.15 + Math.min(0.5, Math.abs(v) * 0.02);
     this.setPart(FLAG, P.flag[0], P.flag[1], P.flag[2], 0, sway * 0.6, 0);
     this.setPart(DUCK, P.duck[0], P.duck[1] + Math.abs(Math.sin(time * 5 + k.id)) * 0.04, P.duck[2], 0, 0.4, Math.sin(time * 3) * 0.1);
-    // judge stops (Rules of the Row): the crew act out the task from its own clock (deterministic)
+    // judge stops (Rules of the Row): driven by accepted progress, never idle elapsed time
     const task = k.state === 'judge' && k.task ? k.task : null, tt = task ? task.t : 0;
-    const fl = k.state === 'circle' || k.state === 'rescue' || (task && task.id === 'yodel');
+    const yodeling = !!(task && task.id === 'yodel' && task.hold > 0);
+    const fl = k.state === 'circle' || k.state === 'rescue' || yodeling;
     // captain: steering arms and a lean
     const lean = -k.steer * 0.2;
     const ct = P.capT, ch = P.capH, cs = P.capS, hs = P.headS;
     this.setPart(CAP_T, ct[0], ct[1], ct[2], P.capRx, 0, lean, cs, cs, cs);
     this.setPart(CAP_H, ch[0] + Math.sin(lean) * -(ch[1] - ct[1]), ch[1], ch[2], 0, -k.steer * 0.3, lean * 0.5, hs, hs, hs);
     // arm swing relative to the rest pose (the code-built arms rest at -0.15 rad, the Blender arms reach forward)
-    const armUp = fl ? -1.05 + Math.sin(time * 14) * 0.6 : 0, armDn = fl ? -1.05 - Math.sin(time * 14) * 0.6 : 0, [al, ar] = P.arms;
+    const armPhase = yodeling ? task.hold * 14 : time * 14;
+    const armWave = reduced ? 0 : Math.sin(armPhase) * (yodeling ? 0.5 : 0.6);
+    const armUp = fl ? -1.05 + armWave : 0, armDn = fl ? -1.05 - armWave : 0, [al, ar] = P.arms;
     this.setPart(CAP_LA, al[0], al[1], al[2], P.armRx + armUp - k.steer * 0.25, 0, 0);
     this.setPart(CAP_RA, ar[0], ar[1], ar[2], P.armRx + armDn + k.steer * 0.25, 0, 0);
     // attendants: push-run behind the tub, or circle it after a fumble (real rule 7)
@@ -553,6 +556,7 @@ export class KartView {
       syncCargo(this.farGeo, it);
     }
     const jacks = task && task.id === 'jacks', pushups = task && task.id === 'pushups';
+    const actPulse = task && task.n > 0 ? Math.max(0, 1 - (task.actT ?? 1) / 0.26) : 0;
     const e = M.elements;
     for (let i = 0; i < ATT.length; i++) {
       const parts = ATT[i];
@@ -569,8 +573,9 @@ export class KartView {
       let swing = Math.sin(rp * 2 + i * 1.7) * (Math.abs(v) > 0.5 || circling ? 0.75 : 0.05);
       let hop = Math.abs(Math.sin(rp * 2 + i * 1.7)) * (Math.abs(v) > 0.5 || circling ? 0.07 : 0);
       let splay = 0;
-      if (jacks) { const j = Math.abs(Math.sin(tt * 6 + i * 0.5)); hop = j * 0.28; splay = j * 0.35; swing = 0; leanF = 0; }
-      if (pushups) { leanF = 1.25; hop = -0.32 + Math.abs(Math.sin(tt * 4 + i * 0.6)) * 0.12; swing = 0.5; }
+      if (jacks) { hop = actPulse * 0.28; splay = actPulse * 0.35; swing = 0; leanF = 0; }
+      else if (pushups) { leanF = 1.25; hop = -0.32 + actPulse * 0.14; swing = 0.5 + (task.last || 0) * 0.12 * actPulse; }
+      else if (task && !ring) { swing = 0; hop = 0; leanF = 0; }
       this.setPart(parts[0], ax, hip + hop, az, leanF, face, 0);
       this.setPart(parts[1], ax, hip + hop, az, swing, face, -splay);
       this.setPart(parts[2], ax, hip + hop, az, -swing, face, splay);
