@@ -102,14 +102,21 @@ export const tests = [
       await t.page.waitForFunction(() => { const e = document.querySelector('#boot-error'); return e && !e.hidden && /graphics/i.test(e.textContent); }, null, { timeout: 5000 });
       t.expect(true, 'notice shown while the context is lost');
       const steps = (await t.state()).steps;
+      const drawn = (await t.state()).render.drawn;
       await t.waitFrames(10);
-      t.expect((await t.state()).steps > steps, 'the simulation is not stalled by the lost context');
+      const lostState = await t.state();
+      t.equal(lostState.steps, steps, 'simulation holds still while the WebGL context is lost');
+      t.equal(lostState.render.drawn, drawn, 'rendering holds still while the WebGL context is lost');
       await t.page.evaluate(() => window.__lose.restoreContext());
       await t.page.waitForFunction(() => document.querySelector('#boot-error').hidden, null, { timeout: 5000 });
       await t.waitFrames(5);
-      const s = await t.state();
-      t.expect(s.render.draws > 0, 'drawing again after restore (' + s.render.draws + ' draws)');
+      const restored = await t.state();
+      t.expect(restored.render.draws > 0 && restored.render.drawn > drawn, 'drawing again after restore (' + restored.render.draws + ' draws)');
+      t.equal(restored.steps, steps, 'race stays held until deliberate resume after restore');
       await t.shot('after-context-restore');
+      await t.game('resume');
+      await t.waitFrames(10);
+      t.expect((await t.state()).steps > steps, 'simulation advances normally after deliberate resume');
     },
   },
 

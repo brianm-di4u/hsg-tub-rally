@@ -30,7 +30,10 @@ export class ChaseCam {
     this.lift = damp(this.lift || 0, opts.crowded ? CROWD_LIFT : 0, 2.5, dt);
     const height = 2.9 + Math.min(0.6, v * 0.02) + portrait * 1.6 + turn * 0.9 + this.lift;
     const snapped = !this.init;
+    const reframed = !snapped && dt === 0 && (this._portrait !== portrait || this._baseFov !== (opts.baseFov || 62));
+    this._portrait = portrait; this._baseFov = opts.baseFov || 62;
     if (snapped) { this.yaw = targetYaw; this.dist = dist; this.height = height; this.x = pose.x; this.y = pose.y; this.z = pose.z; this.liftY = undefined; this.init = true; }
+    else if (reframed) { this.dist = dist; this.height = height; }
     this.yaw = dampAngle(this.yaw, targetYaw, opts.lookBack ? 30 : 5.5, dt);
     this.dist = damp(this.dist, dist, 3, dt);
     this.height = damp(this.height, height, 3, dt);
@@ -63,7 +66,7 @@ export class ChaseCam {
     this.roll = snapped || opts.reducedMotion ? 0 : damp(this.roll, (k.drift || 0) * 0.044, 6, dt);
     if (this.roll) this.cam.rotateZ(this.roll);
     const fovT = (opts.baseFov || 62) + (k.boostT > 0 && !opts.reducedMotion ? 7 : 0) + Math.min(6, v * 0.18);
-    this.fovKick = snapped ? fovT : damp(this.fovKick, fovT, 4, dt);
+    this.fovKick = snapped || reframed ? fovT : damp(this.fovKick, fovT, 4, dt);
     // punch: a quick FOV kick (degrees) on slide releases and hits, gone in about 0.25 s
     this.punch = snapped || opts.reducedMotion ? 0 : Math.max(0, this.punch - fxDt * 20);
     const fov = this.fovKick + this.punch;

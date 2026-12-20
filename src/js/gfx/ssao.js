@@ -117,5 +117,5 @@ export class SSAO {
     gl.setRenderTarget(null);
     gl.render(this.compScene, this.cam);
   }
-  dispose() { if (this.rt) { this.rt.dispose(); this.rt.depthTexture.dispose(); this.aoRT.dispose(); } this.aoMat.dispose(); this.compMat.dispose(); }
+  dispose() { if (this.rt) { this.rt.dispose(); this.rt.depthTexture.dispose(); this.aoRT.dispose(); } this.aoMesh.geometry.dispose(); this.aoMat.dispose(); this.compMat.dispose(); }
 }

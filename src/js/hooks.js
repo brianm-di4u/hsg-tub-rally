@@ -11,11 +11,12 @@ export function installHooks(App, api) {
   const summary = () => {
     const r = App.race;
     const out = {
-      scene: App.scene, screen: App.screens.cur, screenMs: App.screens.cur ? Math.round(performance.now() - App.screens.shownAt) : null, paused: App.paused || App.testPaused, ready: App.ready,
+      scene: App.scene, screen: App.screens.cur, screenMs: App.screens.cur ? Math.round(performance.now() - App.screens.shownAt) : null, paused: App.paused || App.testPaused, glLost: !!App.glLost, hostHold: !!App.hostHold, ready: App.ready,
       track: App.track ? { id: App.track.id, name: App.track.name, length: +App.track.length.toFixed(1), n: App.track.n } : null,
       render: { drawn: App.drawn, throttled: App.throttled, w: App.renderer.size.w, h: App.renderer.size.h, sceneW: App.renderer.sceneSize.w, sceneH: App.renderer.sceneSize.h, mode: App.renderer.mode, draws: App.renderer.info.draws, tris: App.renderer.info.tris, tier: App.tier, builtTier: App.builtTier || App.tier, shadowSoft: App.renderer.shadowSoft },
       world: App.world ? App.world.userData : null,
       settings: App.save.settings, steps: App.steps, resumeHold: +(App.resumeT > 0 ? App.resumeT : 0).toFixed(2),
+      clocks: { time: +App.time.toFixed(4), deco: +(App.decoTime || 0).toFixed(4), motion: +App.motionTime.toFixed(4) },
       ghost: App.ghost ? { team: App.ghost.team, total: App.ghost.total, n: App.ghost.n } : null, par: App.par ? { team: App.par.team, total: App.par.total, n: App.par.n } : null, trial: App.trialResult || null, daily: App.dailyResult || null, newRecord: !!App.newRecord,
       best: App.track ? bestFor(App.save, App.track.id, (App.race && App.race.classId) || App.save.lastClass || 'soak') : null,
       audio: App.audioState ? App.audioState() : null,
@@ -63,7 +64,7 @@ export function installHooks(App, api) {
     // Android Back guard (ui/backguard.js): backGuard({ android: true|false, arm: true }) -> { android, armed, onEntry, live, arms, caught }
     backGuard: (o) => api.backGuard(o),
     pause() { App.testPaused = true; return true; },
-    resume() { const wasPaused = App.paused; App.testPaused = false; App.paused = false; if (wasPaused) clearDriveEdges(); return true; },
+    resume() { const wasPaused = App.paused; App.testPaused = false; App.paused = false; if (wasPaused) { if (App.screens.cur === 'pause') App.screens.hide(); clearDriveEdges(); } App.last = 0; App.acc = 0; return true; },
     async scene(name) {
       if (name === 'title') api.gotoTitle();
       else if (name === 'race' || name === 'game') return api.startRace({ seed: App.nextSeed ?? 7 }).then(summary);
@@ -77,6 +78,7 @@ export function installHooks(App, api) {
       switch (name) {
         // held player input for following steps
         case 'input': App.held = args[0] || null; return true;
+        case 'hostHold': api.setHostHold?.(!!args[0]); return !!App.hostHold;
         case 'hit': if (k) { const first = k.events.length, ok = fumble(k, r.rng.items, args[0] ?? 3); api.kartEvents(k, first); return ok; } return false;
         // hand a kart (the player's by default) a sim event (wall, land, charge...) as a step would
         case 'event': {
@@ -120,7 +122,7 @@ export function installHooks(App, api) {
         case 'clearSave': App.save.best = {}; App.save.bests = {}; App.save.ghosts = {}; return true;
         // review captures (tools/shots-gpu.mjs): freeze the render clock at ms, or release it with null
         // (CSS transitions and animations run on wall-clock time, so they hold still too while the clock is frozen)
-        case 'clock': { const was = App.clock; App.clock = args[0] == null ? null : args[0] / 1000; if (App.clock != null && was == null) App.time = App.clock; document.body.classList.toggle('clock-frozen', App.clock != null); return true; }
+        case 'clock': { const was = App.clock; App.clock = args[0] == null ? null : args[0] / 1000; if (App.clock != null && was == null) { App.time = App.clock; App.decoTime = App.reducedMotion ? 0 : App.clock; } document.body.classList.toggle('clock-frozen', App.clock != null); return true; }
         // close review camera on a target ('player', 'kart:N', 'preview', 'landmark:id', 'at:s,d,h'):
         // act('camLook', target, widthM, pitch, yaw); yaw 0 looks at the target's front. act('camLook', null) releases.
         case 'camLook': {

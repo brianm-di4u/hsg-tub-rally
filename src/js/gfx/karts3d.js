@@ -524,9 +524,12 @@ export class KartView {
     this.wheelA += (v / 0.3) * dt;
     const steerA = -k.steer * 0.35;
     for (let i = 0; i < WHEEL.length; i++) { const w = P.wheels[i]; this.setPart(WHEEL[i], w[0], w[1], w[2], this.wheelA, i < 2 ? steerA : 0, 0); }
-    const sway = Math.sin(time * 6 + k.id) * 0.15 + Math.min(0.5, Math.abs(v) * 0.02);
+    const mt = reduced ? 0 : time;
+    const sway = (reduced ? 0 : Math.sin(mt * 6 + k.id) * 0.15) + Math.min(0.5, Math.abs(v) * 0.02);
     this.setPart(FLAG, P.flag[0], P.flag[1], P.flag[2], 0, sway * 0.6, 0);
-    this.setPart(DUCK, P.duck[0], P.duck[1] + Math.abs(Math.sin(time * 5 + k.id)) * 0.04, P.duck[2], 0, 0.4, Math.sin(time * 3) * 0.1);
+    const duckBob = reduced ? 0 : Math.abs(Math.sin(mt * 5 + k.id)) * 0.04;
+    const duckRock = reduced ? 0 : Math.sin(mt * 3) * 0.1;
+    this.setPart(DUCK, P.duck[0], P.duck[1] + duckBob, P.duck[2], 0, 0.4, duckRock);
     // judge stops (Rules of the Row): driven by accepted progress, never idle elapsed time
     const task = k.state === 'judge' && k.task ? k.task : null, tt = task ? task.t : 0;
     const yodeling = !!(task && task.id === 'yodel' && task.hold > 0);
@@ -537,7 +540,7 @@ export class KartView {
     this.setPart(CAP_T, ct[0], ct[1], ct[2], P.capRx, 0, lean, cs, cs, cs);
     this.setPart(CAP_H, ch[0] + Math.sin(lean) * -(ch[1] - ct[1]), ch[1], ch[2], 0, -k.steer * 0.3, lean * 0.5, hs, hs, hs);
     // arm swing relative to the rest pose (the code-built arms rest at -0.15 rad, the Blender arms reach forward)
-    const armPhase = yodeling ? task.hold * 14 : time * 14;
+    const armPhase = yodeling ? task.hold * 14 : mt * 14;
     const armWave = reduced ? 0 : Math.sin(armPhase) * (yodeling ? 0.5 : 0.6);
     const armUp = fl ? -1.05 + armWave : 0, armDn = fl ? -1.05 - armWave : 0, [al, ar] = P.arms;
     this.setPart(CAP_LA, al[0], al[1], al[2], P.armRx + armUp - k.steer * 0.25, 0, 0);
@@ -589,15 +592,15 @@ export class KartView {
     const ws = fill > 0.02 ? 0.92 : 0.0001;
     // and keeps moving after a push, a stop or a turn: a damped spring driven by the tub's acceleration and turn
     const sl = this.slosh, tX = Math.max(-0.3, Math.min(0.3, this.acc * 0.03)), tZ = Math.max(-0.3, Math.min(0.3, -k.yawRate * Math.abs(v) * 0.03));
-    if (k.state === 'circle' && this.prevState !== 'circle') { sl[1] += 4.5; sl[3] -= 3.5; }
-    this.prevState = k.state;
     if (dt > 0) {
+      if (k.state === 'circle' && this.prevState !== 'circle') { sl[1] += 4.5; sl[3] -= 3.5; }
+      this.prevState = k.state;
       const h = Math.min(dt, 1 / 30);
       sl[1] += ((tX - sl[0]) * 70 - sl[1] * 4.5) * h; sl[0] += sl[1] * h;
       sl[3] += ((tZ - sl[2]) * 70 - sl[3] * 4.5) * h; sl[2] += sl[3] * h;
     }
     const wx = Math.max(-0.34, Math.min(0.34, -w.tf * 1.8 + sl[0])), wz = Math.max(-0.34, Math.min(0.34, w.tr * 1.8 + sl[2]));
-    const ripple = reduced ? 0 : Math.sin(time * 9 + k.id) * Math.min(0.03, (Math.abs(sl[1]) + Math.abs(sl[3])) * 0.02);
+    const ripple = reduced ? 0 : Math.sin(mt * 9 + k.id) * Math.min(0.03, (Math.abs(sl[1]) + Math.abs(sl[3])) * 0.02);
     this.setPart(WATER, 0, wy + ripple, 0, wx, 0, wz, ws, 1, ws);
     if (this.charge) {
       const ch = k.drift ? k.charge || 0 : 0, w = Math.min(1, ch / 0.85), h = Math.max(0, Math.min(1, (ch - 0.85) / 1.05)), u = this.charge.material.uniforms;
@@ -607,6 +610,6 @@ export class KartView {
       this.charge.visible = u.uA.value > 0.01 && u.uFill.value > 0.01;
     }
     // the marker stays upright whatever the tub's lean and drift: undo the body rotation, then spin about the vertical
-    if (this.marker) { this.marker.position.y = 2.2 + Math.sin(time * 3) * 0.08; this.marker.quaternion.copy(this.tmp.body).invert().multiply(this.tmp.spin.setFromAxisAngle(this.tmp.up, time * 1.5)); }
+    if (this.marker) { this.marker.position.y = 2.2 + (reduced ? 0 : Math.sin(mt * 3) * 0.08); this.marker.quaternion.copy(this.tmp.body).invert().multiply(this.tmp.spin.setFromAxisAngle(this.tmp.up, reduced ? 0 : mt * 1.5)); }
   }
 }

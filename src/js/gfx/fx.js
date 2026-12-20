@@ -191,7 +191,7 @@ export class Fx {
       const a = this.pickupMesh.geometry.getAttribute('iSize'), p = this.pickupMesh.geometry.getAttribute('iPos');
       let sizeDirty = false, posDirty = false;
       for (let i = 0; i < S.bubbles.length; i++) {
-        const b = S.bubbles[i], s = b.on ? 1.6 : 0, py = b.y - 0.8 + Math.sin(this.bobT * 3 + i) * 0.15;
+        const b = S.bubbles[i], s = b.on ? 1.6 : 0, py = b.y - 0.8 + (reduced ? 0 : Math.sin(this.bobT * 3 + i) * 0.15);
         if (a.getX(i) !== s || a.getY(i) !== s) { a.setXY(i, s, s); sizeDirty = true; }
         if (p.getY(i) !== py) { p.setY(i, py); posDirty = true; }
       }
@@ -225,7 +225,7 @@ export class Fx {
     for (const k of race.karts) {
       if (k.shield > 0) for (let s = 0; s < k.shield; s++) {
         const m = this.mesh('loofah', used.loofah++); m.visible = true;
-        const a = time * 4 + (s * Math.PI * 2) / 3;
+        const a = (reduced ? 0 : time * 4) + (s * Math.PI * 2) / 3;
         m.position.set(k.x + Math.sin(a) * 1.5, k.y + 0.6, k.z + Math.cos(a) * 1.5);
       }
       if (k.bubbleT > 0) { const m = this.mesh('globe', used.globe++); m.visible = true; m.position.set(k.x, k.y + 0.9, k.z); }

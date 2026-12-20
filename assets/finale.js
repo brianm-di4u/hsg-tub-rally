@@ -90,6 +90,7 @@
       e.acc += dt * (e.kind === 'roof' ? 2.2 : e.kind === 'mist' ? 4 : 3);
       while (e.acc >= 1) { e.acc -= 1; spawn(P, e); }
     }
+    if (dt <= 0) { P.mat.uniforms.uScale.value = App.renderer.size.h * 0.9; return; }
     const wx = 0.7 + 0.4 * Math.sin(S.clock * 0.05), wz = 0.3 * Math.cos(S.clock * 0.043);
     let live = 0;
     for (let k = 0; k < NP; k++) {
@@ -350,8 +351,10 @@
   // ------------------------------------------------------------------ the frame hook
   function tick() {
     if (S.dead) return;
-    const now = App.time, frozen = App.paused || App.resumeT > 0 || (App.testPaused && App.clock == null);
-    const dt = frozen ? 0 : Math.min(0.25, Math.max(0, now - S.last)); S.last = now; S.clock += dt;
+    const now = App.time;
+    const frozen = !!(App.glLost || document.hidden || App.hostHold || App.visualHold || App.paused || App.resumeT > 0 || (App.testPaused && App.clock == null));
+    const dt = frozen ? 0 : Math.min(0.25, Math.max(0, now - S.last)); S.last = now;
+    if (!App.reducedMotion) S.clock += dt;
     if (App.world !== S.world) {
       S.world = App.world; S.kids = 0; S.near = 0;
       findEmitters(); bindCrowd(); buildBirds(); buildClouds();

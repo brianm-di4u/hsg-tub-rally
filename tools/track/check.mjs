@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { Track } from '../../src/js/sim/track.js';
 import { makeRace, stepRace, DT } from '../../src/js/sim/race.js';
 import { landmarkPose } from '../../src/js/sim/landmarks.js';
+import { unpackModelPack } from '../../src/js/gfx/modelpack.js';
 import { segX } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -27,12 +28,14 @@ function modelPlans() {
   if (PLANS) return PLANS;
   const win = {}, dir = path.join(ROOT, 'assets');
   for (const f of fs.readdirSync(dir).filter((f) => /^models-.*\.js$/.test(f))) new Function('window', fs.readFileSync(path.join(dir, f), 'utf8'))(win);
+  const allModels = { ...(win.TR_MODELS2 || {}) };
+  for (const b64 of Object.values(win.TR_MODEL_PACKS || {})) Object.assign(allModels, unpackModelPack(b64));
   PLANS = {};
-  for (const [name, M] of Object.entries(win.TR_MODELS2 || {})) {
+  for (const [name, M] of Object.entries(allModels)) {
     const cells = new Set();
     let z0 = Infinity, z1 = -Infinity;
     for (const d of Object.values(M)) {
-      const P = new Int16Array(new Uint8Array(Buffer.from(d.p, 'base64')).buffer); // centimetres, x y z per vertex
+      const P = d.p instanceof Int16Array ? d.p : new Int16Array(new Uint8Array(Buffer.from(d.p, 'base64')).buffer); // centimetres, x y z per vertex
       for (let t = 0; t + 8 < P.length; t += 9) {
         const ax = P[t] / 100, az = P[t + 2] / 100, bx = P[t + 3] / 100, bz = P[t + 5] / 100, cx = P[t + 6] / 100, cz = P[t + 8] / 100;
         z0 = Math.min(z0, az, bz, cz); z1 = Math.max(z1, az, bz, cz);
@@ -116,11 +119,12 @@ export function checkTrack(id, { quick = false } = {}) {
   ok('no building over the road', bOnRoad === 0, `${bOnRoad} of ${(json.buildings || []).length} buildings touch the road`);
   // tubs are held in by the limit walls, not by buildings: no landmark model may stand inside the drivable band (out
   // to 0.5 m beyond the walls) anywhere on the course, including legs other than the one it is placed beside
-  const plans = modelPlans(), lmHits = [];
+  const plans = modelPlans(), lmHits = [], lmMissing = [];
   let lmCount = 0;
   for (const lm of json.landmarks || []) {
+    if (!lm.model) continue;
     const P = plans[lm.model];
-    if (!P) continue;
+    if (!P) { lmMissing.push(`${lm.id}:${lm.model}`); continue; }
     lmCount++;
     const q = landmarkPose(tr, lm, P.box), cy = Math.cos(q.yaw), sy = Math.sin(q.yaw), hit = [];
     for (let i = 0; i < n; i++) {
@@ -134,6 +138,7 @@ export function checkTrack(id, { quick = false } = {}) {
     for (const s of hit) { const r = runs[runs.length - 1]; if (r && s - r[1] <= 2 * st) r[1] = s; else runs.push([s, s]); }
     if (runs.length) lmHits.push(`${lm.id} at s ${runs.map(([a, b]) => (a === b ? a.toFixed(0) : `${a.toFixed(0)}–${b.toFixed(0)}`)).join(', ')}`);
   }
+  ok('all landmark models packed', lmMissing.length === 0, lmMissing.length ? `missing: ${lmMissing.join(', ')}` : `${lmCount} landmark models resolved`);
   ok('no landmark in the drivable band', lmHits.length === 0, lmHits.length ? lmHits.join('; ') : `${lmCount} landmark models clear of the limit walls`);
   // AI race
   const target = spec.lapTarget || [42, 62];

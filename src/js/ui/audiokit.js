@@ -281,11 +281,23 @@ export function makeAudioKit(ctx, out, opt = {}) {
     // Cue variation for the game's own tone() and noise(): multiply the frequency by f and the gain by g, start
     // a noise buffer at offset o (seconds), so no two repeats of a cue are sample-identical.
     jit(cents = 25, db = 1.5) { return { f: 2 ** (rr(-cents, cents) / 1200), g: 10 ** (rr(-db, 0) / 20), o: rr(0, 1.5) }; },
-    start() { if (!timer) timer = setInterval(() => { if (ctx.state === 'running') scheduleUntil(ctx.currentTime + 0.25); }, 25); },
+    start() { if (!timer) timer = setInterval(() => { if (ctx.state === 'running' && !held) scheduleUntil(ctx.currentTime + 0.25); }, 25); },
     stop() { if (timer) clearInterval(timer); timer = 0; },
+    running() { return !!timer; },
     // Pause card or hidden tab: fade both buses out and schedule nothing until release().
-    hold(tc = 0.08) { held = true; const t = ctx.currentTime; musicBus.gain.cancelScheduledValues(t); musicBus.gain.setTargetAtTime(0, t, tc); ambBus.gain.setTargetAtTime(0, t, tc); },
-    release(tc = 0.3) { held = false; const t = ctx.currentTime; musicBus.gain.setTargetAtTime(mLevel, t, tc); ambBus.gain.setTargetAtTime(aLevel, t, tc); },
+    hold(tc = 0.08) {
+      held = true;
+      const t = ctx.currentTime;
+      musicBus.gain.cancelScheduledValues(t); musicBus.gain.setTargetAtTime(0, t, tc);
+      ambBus.gain.cancelScheduledValues(t); ambBus.gain.setTargetAtTime(0, t, tc);
+    },
+    release(tc = 0.3) {
+      held = false;
+      const t = ctx.currentTime;
+      musicBus.gain.cancelScheduledValues(t); musicBus.gain.setTargetAtTime(mLevel, t, tc);
+      ambBus.gain.cancelScheduledValues(t); ambBus.gain.setTargetAtTime(aLevel, t, tc);
+      if (cur && cur.t < t + 0.02) cur.t = t + 0.05;
+    },
     get held() { return held; },
     // For tests and the settings: what each bus is set to right now.
     levels() { return { music: +musicBus.gain.value.toFixed(3), amb: +ambBus.gain.value.toFixed(3), held }; },

@@ -59,6 +59,13 @@ export class SunShadow {
     this.hidden = []; this.swapped = [];
   }
   setEnabled(on) { this.u.uShadowOn.value = on ? 1 : 0; this.on = on; }
+  rebuild() {
+    const THREE = this.THREE;
+    if (this.rt) this.rt.dispose();
+    this.rt = new THREE.WebGLRenderTarget(this.size, this.size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: false });
+    this.u.uShadowMap.value = this.rt.texture;
+    this.u.uShadowTexel.value = 1 / this.size;
+  }
   // focus: [x, y, z] the map centres on; sun: unit vector toward the sun
   render(gl, scene, focus, sun) {
     if (this.on === false) return;

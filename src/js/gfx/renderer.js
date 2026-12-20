@@ -36,9 +36,18 @@ export class Renderer {
     this.lowRT = null;
     this.lowBlit = null;
     // ambient occlusion (High): the scene goes through a multisampled target and the AO composite (native mode only)
-    this.ssao = opts.ao ? new SSAO(THREE, { samples: this.aa ? 4 : 0, strength: 0.85 }) : null;
+    this.ssao = opts.ao && this.gl.capabilities?.isWebGL2 ? new SSAO(THREE, { samples: this.aa ? 4 : 0, strength: 0.85 }) : null;
+    this._clearColor = null;
   }
   setMode(mode) { this.mode = RES_MODES[mode] != null ? mode : 'native'; this.resize(true); }
+  onContextRestored() {
+    if (this.gl.resetState) this.gl.resetState();
+    if (this._clearColor) this.gl.setClearColor(this._clearColor, 1);
+    if (this.lowRT) { this.lowRT.dispose(); this.lowRT = null; }
+    if (this.ssao) { this.ssao.w = 0; this.ssao.h = 0; }
+    if (this.shadow && this.shadow.rebuild) this.shadow.rebuild();
+    this.resize(true);
+  }
   _ensureLowBlit() {
     if (this.lowBlit) return this.lowBlit;
     const THREE = this.THREE;
@@ -102,7 +111,8 @@ export class Renderer {
     const sky = env.sky || ['#7FB6E0', '#D9ECF5'], c = new THREE.Color(sky[0]).lerp(new THREE.Color(sky[1]), 0.55);
     setHemi('#' + c.getHexString(), env.time === 'dusk' ? '#4A4556' : env.time === 'sunset' ? '#8C7652' : '#7E866A');
     setLightTint(env.lightTint || (env.time === 'dusk' ? [1.0, 0.8, 0.86] : env.time === 'sunset' ? [1.0, 0.86, 0.78] : [1, 1, 1]));
-    this.gl.setClearColor(new THREE.Color(fogC), 1);
+    this._clearColor = new THREE.Color(fogC);
+    this.gl.setClearColor(this._clearColor, 1);
     this.camera.far = fog[1] + 60;
     this.camera.updateProjectionMatrix();
   }

@@ -40,7 +40,7 @@ const CUE_TRIM = { quack: 3.48, splash: 13.2, steam: 7.8, snap: 4.727, whistle: 
 const DUCKS = { boost: 1, hit: 1, finish: 1.9, trophy: 1.9, record: 1 };
 // the crowd roars on a lap, the last lap and the finish
 const SWELLS = { lap: 0.5, finalLap: 0.8, finish: 1 };
-const state = { cues: [], cueN: 0, ducks: 0, on: true, music: true, ambience: true, vol: 0.6, musicVol: 1, started: false, theme: null, scene: null, intensity: 0, muffle: false, hidden: false, swell: 0, swells: 0, crowd: 0, wind: 0 };
+const state = { cues: [], cueN: 0, ducks: 0, on: true, music: true, ambience: true, vol: 0.6, musicVol: 1, started: false, theme: null, scene: null, intensity: 0, muffle: false, hidden: false, glLost: false, hostHold: false, swell: 0, swells: 0, crowd: 0, wind: 0 };
 
 // was 22000: a gentle low-pass keeps the tune under the cues
 const OPEN_HZ = 5200;
@@ -81,6 +81,22 @@ function withContext(c, vol, fn) {
   try { return fn(); } finally { ({ rivalVoices, slide, rumble, tub, ctx, rev, comp, master, sfxBus, ambBus, musicLP, noiseBuf } = saved); }
 }
 
+const isSuspended = () => !!(state.hidden || state.glLost || (typeof document !== 'undefined' && document.hidden));
+
+function silenceContinuous() {
+  footPhase = null;
+  lastRel.clear();
+  slideInfo.on = false; slideInfo.charge = 0; slideInfo.hz = 0;
+  tubInfo.air = false; tubInfo.boost = 0; tubInfo.slosh = 0;
+  rivalInfo.voices = [];
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (rumble) rumble.g.gain.setTargetAtTime(0, t, 0.02);
+  if (slide) slide.g.gain.setTargetAtTime(0, t, 0.02);
+  if (tub) { tub.boost.g.gain.setTargetAtTime(0, t, 0.02); tub.slosh.g.gain.setTargetAtTime(0, t, 0.02); }
+  if (rivalVoices) for (const v of rivalVoices) { v.id = -1; v.amp.gain.setTargetAtTime(0, t, 0.02); v.lg.gain.setTargetAtTime(0, t, 0.02); v.g = 0; v.p = 0; }
+}
+
 export function initAudio(settings) {
   state.on = settings.sound !== false; state.music = settings.music !== false; state.ambience = settings.ambience !== false; state.vol = settings.volume ?? 0.6; state.musicVol = settings.musicVol ?? 1;
   const start = wakeAudio;
@@ -94,6 +110,7 @@ export function initAudio(settings) {
 // A gesture: the first one builds the audio, later ones wake it if the browser put it to sleep. A gamepad button press
 // is one too (S5-29), so a player who never touches the keyboard or the screen still hears the game.
 export function wakeAudio() {
+  if (isSuspended()) return;
   if (!state.started) unlock();
   // iPad Safari can suspend an existing context while backgrounded. Resume it
   // inside the next user gesture instead of leaving a started game silent.
@@ -112,7 +129,7 @@ function unlock() {
     kit = newKit(ctx, { music: state.music ? MUSIC_BUS * state.musicVol : 0, ambience: state.ambience ? AMBIENCE_BUS : 0 }); applyHold(); kit.music.intensity(state.intensity);
     // a silent one-frame buffer on the gesture finishes the iOS unlock
     const silent = ctx.createBufferSource(); silent.buffer = ctx.createBuffer(1, 1, 22050); silent.connect(ctx.destination); silent.start(0);
-    kit.start();
+    if (!isSuspended()) kit.start();
     if (state.theme) kit.music.play(SCORES[state.theme] || null, { fade: FADE_MUSIC });
     if (state.scene) kit.amb.play(SCENES[state.scene] || null, { fade: FADE_AMB });
   } catch (e) { if (kit) kit.stop(); kit = null; if (ctx) ctx.close().catch(() => {}); ctx = null; }
@@ -120,8 +137,16 @@ function unlock() {
 
 // Music and ambience each have their own switch; the Sound switch (the master) silences everything.
 function applyLevels() { if (!kit) return; kit.music.level(state.music ? MUSIC_BUS * state.musicVol : 0); kit.amb.level(state.ambience ? AMBIENCE_BUS : 0); }
-// Under the pause card and while the page is hidden both buses fade out and nothing new is scheduled.
-function applyHold() { if (!kit) return; if (state.muffle || state.hidden) kit.hold(); else if (kit.held) kit.release(); }
+// Under the pause card, host hold, graphics loss, or while hidden both buses fade out and nothing new is scheduled.
+function applyHold() {
+  if (!kit) return;
+  const hard = !!(state.hidden || state.glLost);
+  const wantHold = hard || !!state.muffle || !!state.hostHold;
+  if (hard) kit.stop();
+  else if (state.started) kit.start();
+  if (wantHold) kit.hold();
+  else if (kit.held) kit.release();
+}
 export function setAudio(settings) {
   state.on = settings.sound !== false; state.music = settings.music !== false; state.ambience = settings.ambience !== false; state.vol = settings.volume ?? state.vol; state.musicVol = settings.musicVol ?? state.musicVol;
   if (!ctx) return;
@@ -131,17 +156,32 @@ export function setAudio(settings) {
 export function setMuffle(on) {
   if (state.muffle === on) return;
   state.muffle = on;
+  if (on) silenceContinuous();
   applyHold();
 }
+export function setAudioHold(kind, on) {
+  const b = !!on;
+  if (kind === 'gl') {
+    if (state.glLost === b) return;
+    state.glLost = b;
+    if (b) { silenceContinuous(); applyHold(); if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); }
+    else { applyHold(); if (ctx && !isSuspended() && ctx.state !== 'running') ctx.resume().catch(() => {}); }
+  } else if (kind === 'host') {
+    if (state.hostHold === b) return;
+    state.hostHold = b;
+    if (b) silenceContinuous();
+    applyHold();
+  }
+}
 // Page hidden: stop the clock so the rumble drone and the music scheduler do not run on in the background.
-export function suspendAudio() { state.hidden = true; applyHold(); if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); }
+export function suspendAudio() { state.hidden = true; silenceContinuous(); applyHold(); if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); }
 export function resumeAudio() {
   state.hidden = false; applyHold();
-  if (!ctx) return;
+  if (!ctx || isSuspended()) return;
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
 }
 export function audioState() {
-  return { started: state.started, on: state.on, music: state.music, musicVol: state.musicVol, ambience: state.ambience, muffled: state.muffle, theme: state.theme, scene: state.scene, intensity: state.intensity, ctx: ctx ? ctx.state : 'none', ducks: state.ducks, rivals: { ...rivalInfo, voices: rivalInfo.voices.slice() }, slide: { ...slideInfo }, tub: { ...tubInfo }, cues: state.cues.slice(), cueN: state.cueN,
+  return { started: state.started, on: state.on, music: state.music, musicVol: state.musicVol, ambience: state.ambience, muffled: state.muffle, hidden: state.hidden, glLost: state.glLost, hostHold: state.hostHold, schedulerRunning: !!(kit && kit.running()), theme: state.theme, scene: state.scene, intensity: state.intensity, ctx: ctx ? ctx.state : 'none', ducks: state.ducks, rivals: { ...rivalInfo, voices: rivalInfo.voices.slice() }, slide: { ...slideInfo }, tub: { ...tubInfo }, cues: state.cues.slice(), cueN: state.cueN,
     amb: { crowd: +state.crowd.toFixed(3), wind: +state.wind.toFixed(3), swells: state.swells }, kit: kit ? { ...kit.levels(), info: kit.music.info() } : null,
     mix: ctx ? { master: +master.gain.value.toFixed(3), sfx: sfxBus.gain.value, musicLP: Math.round(musicLP.frequency.value), limiter: { threshold: comp.threshold.value, ratio: comp.ratio.value } } : null };
 }
@@ -301,14 +341,14 @@ function playCue(name, pos, ...a) { cueG = (CUE_TRIM[name] ?? 1) * (pos ? pos.ga
 function logCue(name, pos, a) { state.cueN++; state.cues.push(name + (a.length && a[0] !== undefined ? ':' + a.map(String).join(',') : '') + (pos ? '@' + pos.pan.toFixed(2) + '*' + pos.gain.toFixed(2) : '')); if (state.cues.length > 24) state.cues.shift(); }
 // A cue placed on one side (pan -0.7 to 0.7) without the distance a rival's cue has: the warning knows where the threat is.
 export function sfxPan(name, pan, ...a) {
-  if (!ctx || !state.on || !SFX[name]) return;
+  if (!ctx || !state.on || isSuspended() || !SFX[name]) return;
   const pos = { pan: Math.max(-MAX_PAN, Math.min(MAX_PAN, pan || 0)), gain: 1 };
   playCue(name, pos, ...a); logCue(name, pos, a);
 }
 // Dip the music under a big cue: DUCK_DB for about DUCK_MS, then back to its own level.
 function duckMusic() { if (kit) kit.music.duck(DUCK_DB, DUCK_MS); }
 export function sfx(name, ...a) {
-  if (!ctx || !state.on || !SFX[name]) return;
+  if (!ctx || !state.on || isSuspended() || !SFX[name]) return;
   playCue(name, null, ...a); logCue(name, null, a);
   if (DUCKS[name] && state.music) { duckMusic(); state.ducks++; }
   if (SWELLS[name]) crowdSwell(SWELLS[name]);
@@ -467,13 +507,13 @@ export function rivalLoop(me, karts, active, dt) {
     list.sort((a, b) => a.dist - b.dist);
   }
   else lastRel.clear();
-  rivalPassT += dt;
+  if (active && dt > 0) rivalPassT += dt;
   rivalUpdate(list, ctx.currentTime, true);
 }
 let rivalPassT = 0;
 // a rival's sim event: heard if it is close enough, from its side, never twice for the same bump
 export function rivalEvent(me, k, e, time) {
-  if (!ctx || !state.on) return;
+  if (!ctx || !state.on || isSuspended()) return;
   const name = e.type === 'use' ? USE_CUE[e.item] : RIVAL_CUE[e.type];
   if (!name || (e.type === 'wall' && !(e.v > 4))) return;
   const sp = spatial(me, k, EVENT_RANGE), near = { pickup: 14, boost: 22 }[e.type] ?? EVENT_RANGE;

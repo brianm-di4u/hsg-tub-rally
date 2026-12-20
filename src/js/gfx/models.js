@@ -5,13 +5,23 @@
 // grade, facade faces +Z.
 import { litMat } from './brickmat.js';
 import { tex, hasArt } from './textures.js';
+import { decodeBase64, unpackModelPack } from './modelpack.js';
 
 const built = {};
 
-function dec(b64, T) {
-  const s = atob(b64), u = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
-  return new T(u.buffer);
+function dec(v, T) {
+  if (v instanceof T) return v;
+  const u = decodeBase64(v);
+  return new T(u.buffer, u.byteOffset, u.byteLength / T.BYTES_PER_ELEMENT);
+}
+
+export function decodeModelPack(pack) {
+  const b64 = window.TR_MODEL_PACKS && window.TR_MODEL_PACKS[pack];
+  if (!b64) return false;
+  const decoded = unpackModelPack(b64);
+  const M = (window.TR_MODELS2 = window.TR_MODELS2 || {});
+  Object.assign(M, decoded);
+  return true;
 }
 
 export function hasModel(name) { return !!(window.TR_MODELS2 && window.TR_MODELS2[name]); }

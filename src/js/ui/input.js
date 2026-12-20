@@ -59,7 +59,7 @@ export function initInput(onKey) {
     recompute();
   });
   window.addEventListener('keyup', (e) => { keys.delete(e.code); recompute(); });
-  window.addEventListener('blur', () => { keys.clear(); clearDriveEdges(); recompute(); });
+  window.addEventListener('blur', () => { releaseAllInputs(); });
 }
 
 // Gamepads: standard mapping. A or RT push (RT is analog: a half pull is half the thrust), B or LT brake (C4-16: LT was an item button), RB hop, LB/X item, Y look back,
@@ -173,6 +173,16 @@ export function releaseTouch() {
     for (const el of Object.values(touchEls.btns)) if (el) el.classList.remove('on');
   }
   recompute();
+}
+
+export function releaseAllInputs() {
+  keys.clear();
+  I.pauseP = false;
+  for (const k in I.menu) I.menu[k] = false;
+  I.pad = { steer: 0, push: false, pushV: 0, brake: false, hop: false, back: false, item: false };
+  I.padPress = false;
+  for (const idx of padsSeen.keys()) padsSeen.set(idx, null);
+  releaseTouch();
 }
 
 // Copy the intent for one fixed step. Edges are consumed.
