@@ -40,6 +40,7 @@ export const DEFAULT_SAVE = () => ({
   // trackId → last eligible recorded Time Trial
   ghosts: {},
   cups: {},
+  cupReceipts: {},
   // 'yyyy-mm-dd' → the best Daily Race of that day { track, team, place, time } (the latest DAILY_KEEP days)
   daily: {},
   // consecutive days with a Daily Race, and the last day played
@@ -186,15 +187,15 @@ function projection(raw) {
   return out;
 }
 
+const LS = () => window.localStorage;
+const isFuture = (raw) => { if (typeof raw !== 'string') return false; try { const v = JSON.parse(raw); return object(v) && Number.isFinite(v.v) && v.v > 1; } catch { return false; } };
+
 // The injected accessors are also used by portable storage-failure regression fixtures.
-export function createSaveWriter({
-  read = () => window.localStorage.getItem(KEY),
-  write = (raw) => window.localStorage.setItem(KEY, raw),
-  backup = (raw) => {
-    window.localStorage.setItem(KEY + '-corrupt', raw);
-    if (window.localStorage.getItem(KEY + '-corrupt') !== raw) throw Error('Backup failed');
-  },
-} = {}) {
+export function createSaveWriter(opts = {}) {
+  const read = opts.read ?? (() => LS().getItem(KEY));
+  const write = opts.write ?? ((r) => LS().setItem(KEY, r));
+  const backup = opts.backup ?? ((r) => { LS().setItem(KEY + '-corrupt', r); if (LS().getItem(KEY + '-corrupt') !== r) throw 0; });
+  const cupRead = own(opts, 'cupRead') ? opts.cupRead : (own(opts, 'read') ? null : () => LS().getItem(CUP_KEY));
   let memory = null;
   let settings = {}, selection = {}, races = 0, wins = 0, runs = new Map(), cups = [], trials = [], dailies = [], spilled = 0;
   const raceSeen = new WeakMap(), cupSeen = new WeakMap();
@@ -202,12 +203,17 @@ export function createSaveWriter({
   let grandfathered = false;
   // why the last read failed: 'blocked' (storage unavailable), 'damaged' (unreadable value) or 'newer' (written by a newer build)
   let problem = null, damaged = null;
+  const bad = (p, raw = null, cupRaw = null) => { problem = p; damaged = p === 'damaged' ? raw : null; return { readable: false, save: null, raw, cupRaw }; };
   const current = () => {
-    if (problem === 'newer') return { readable: false, save: null };
-    let raw;
-    try { raw = read(); } catch (e) { problem = 'blocked'; return { readable: false, save: null }; }
-    try { const save = projection(raw); problem = null; grandfathered = !!(save.unlocked && save.unlocked.grandfathered); delete save.unlocked.grandfathered; return { readable: true, save, raw }; }
-    catch (e) { problem = e && e.newer ? 'newer' : 'damaged'; damaged = raw; return { readable: false, save: null }; }
+    if (problem === 'newer') return { readable: false, save: null, raw: null, cupRaw: null };
+    let raw, cupRaw = null;
+    try { raw = read(); } catch { return bad('blocked'); }
+    if (cupRead) { try { cupRaw = cupRead(); if (isFuture(cupRaw)) return bad('newer'); } catch {} }
+    try {
+      const save = projection(raw);
+      problem = damaged = null; grandfathered = !!(save.unlocked && save.unlocked.grandfathered); delete save.unlocked.grandfathered;
+      return { readable: true, save, raw, cupRaw };
+    } catch (e) { return bad(e?.newer ? 'newer' : 'damaged', raw, cupRaw); }
   };
   const sync = (target, value) => {
     // Screens holds the outer save object: adopt fresh data without replacing that alias.
@@ -334,50 +340,52 @@ export function createSaveWriter({
     out.lastTeam = availableTeam(out, out.lastTeam);
     return out;
   };
+  const clear = (v) => { memory = copy(v); for (const c of dailies) c.info.credited = true; for (const c of cups) c.info.consumed = true; settings = {}; selection = {}; races = wins = spilled = 0; runs = new Map(); cups = []; trials = []; dailies = []; };
   return {
     current,
     damage: () => damaged,
-    newer: () => { problem = 'newer'; },
-    load() {
-      const fresh = current();
-      if (fresh.readable) memory = copy(fresh.save);
-      if (!memory) memory = DEFAULT_SAVE();
-      return copy(memory);
-    },
+    newer: () => { problem = 'newer'; damaged = null; },
+    load() { const f = current(); if (f.readable) memory = copy(f.save); if (!memory) memory = DEFAULT_SAVE(); return copy(memory); },
     commit(target, intent = {}) {
-      const info = remember(intent);
-      const fresh = current();
+      const info = remember(intent), fresh = current();
       if (fresh.readable) memory = copy(fresh.save);
       const value = merge(memory || DEFAULT_SAVE(), fresh.readable);
       sync(target, value);
-      let stored = false;
+      let stored = false, wp = null;
       if (fresh.readable) {
         try {
           const raw = JSON.stringify(value);
-          if (read() === fresh.raw) { write(raw); stored = true; }
-        } catch (e) { /* keep pending changes */ }
+          if (read() !== fresh.raw || (cupRead && cupRead() !== fresh.cupRaw)) { current(); wp = problem || 'changed'; }
+          else { write(raw); stored = true; }
+        } catch { wp = 'blocked'; }
       }
-      const result = { stored, readable: fresh.readable, problem: fresh.readable ? (stored ? null : 'blocked') : problem, ...(info || {}) };
+      const result = { stored, readable: fresh.readable, problem: stored ? null : (fresh.readable ? (wp || 'blocked') : problem), ...(info || {}) };
       if (info?.dailyFirst) result.dailyFirst = stored && !info.credited;
-      if (stored) for (const c of dailies) c.info.credited = true;
       if (info?.consumed) Object.assign(result, { claimed: true, unlockedTeam: null, unlockedClass: null, unlockedCup: null, unlockedMirror: false });
-      if (stored) for (const c of cups) c.info.consumed = true;
-      if (stored) { memory = copy(value); settings = {}; selection = {}; races = 0; wins = 0; runs = new Map(); cups = []; trials = []; dailies = []; spilled = 0; }
+      if (stored) clear(value);
       return result;
     },
     // Player-chosen recovery: keep a copy of the unreadable value under KEY-corrupt, store a fresh save, then
     // merge this session's pending changes into it. Never runs on its own.
     reset(target, expected = damaged) {
-      const refused = () => ({ stored: false, problem: problem || 'changed' });
-      current();
-      if (problem !== 'damaged' || damaged !== expected) return refused();
+      const no = (reason, p = problem, readable = false) => ({ stored: false, readable, problem: p, reason, damaged });
+      const check = () => {
+        const f = current();
+        if (problem === 'newer' || problem === 'blocked') return no(problem);
+        if (f.readable) { memory = copy(f.save); sync(target, merge(memory, false)); return no(f.raw === null ? 'removed' : 'repaired', null, true); }
+        return problem === 'damaged' && typeof expected === 'string' && damaged === expected ? f : no('changed', problem || 'changed');
+      };
+      let f = check(); if ('stored' in f) return f;
+      try { if (backup(expected) === false) throw 0; } catch { return no('backup', 'damaged'); }
+      f = check(); if ('stored' in f) return f;
+      const snap = cups.map((c) => ({ ...c.info })), val = merge(DEFAULT_SAVE(), true), raw = JSON.stringify(val);
+      const rev = () => cups.forEach((c, i) => Object.assign(c.info, snap[i]));
       try {
-        backup(expected);
-        current();
-        if (problem !== 'damaged' || damaged !== expected) return refused();
-        write(JSON.stringify(DEFAULT_SAVE()));
-      } catch (e) { return refused(); }
-      return this.commit(target);
+        if (read() !== expected || (cupRead && cupRead() !== f.cupRaw)) { rev(); return check(); }
+        write(raw);
+      } catch { rev(); return no('write', 'damaged'); }
+      problem = damaged = null; sync(target, val); clear(val);
+      return { stored: true, readable: true, problem: null, reason: 'reset' };
     },
     problem: () => problem,
     grandfathered: () => grandfathered,
@@ -460,30 +468,23 @@ function checkpoint(c) {
   return c;
 }
 
+const sameRaw = (o) => LS().getItem(KEY) === o.p && LS().getItem(CUP_KEY) === o.raw;
 function slot() {
-  const profile = writer.current();
-  if (!profile.readable) return null;
-  const raw = window.localStorage.getItem(CUP_KEY);
+  const p = writer.current();
+  if (!p.readable) return null;
   let c;
-  try { c = JSON.parse(raw); } catch { return { raw, cup: null }; }
-  if (c?.v > 1) { writer.newer(); return null; }
-  const cup = checkpoint(c);
-  return { raw, cup };
+  try { c = JSON.parse(p.cupRaw); } catch { return { raw: p.cupRaw, cup: null, p: p.raw }; }
+  return { raw: p.cupRaw, cup: checkpoint(c), p: p.raw };
 }
-export function loadCup() {
-  try { return slot()?.cup || null; } catch { return null; }
-}
-export function sameCup(a, b) {
-  return a === b || !!(a && b && a.id === b.id && a.round === b.round && a.revision === b.revision);
-}
+export const loadCup = () => { try { return slot()?.cup || null; } catch { return null; } };
+export const sameCup = (a, b) => a === b || !!(a && b && a.id === b.id && a.round === b.round && a.revision === b.revision);
 function changeCup(cup, expected) {
   try {
-    const observed = slot();
-    if (!observed || !sameCup(observed.cup, expected)) return false;
+    const o = slot();
+    if (!o || !sameCup(o.cup, expected)) return false;
     if (cup && (!checkpoint(copy(cup)) || (cup.id === expected?.id && cup.round <= expected.round))) return false;
-    if (window.localStorage.getItem(CUP_KEY) !== observed.raw) return false;
-    if (cup) window.localStorage.setItem(CUP_KEY, JSON.stringify(cup));
-    else window.localStorage.removeItem(CUP_KEY);
+    if (!sameRaw(o)) { slot(); return false; }
+    cup ? LS().setItem(CUP_KEY, JSON.stringify(cup)) : LS().removeItem(CUP_KEY);
     return true;
   } catch { return false; }
 }
@@ -498,61 +499,55 @@ export function queueSave(intent, action) {
   pending.add(intent);
   return withSaveLock(() => { if (pending.delete(intent)) return action(); });
 }
-export function pendingSettings(settings) {
-  for (const item of pending) if (item.settings) Object.assign(settings, item.settings);
-}
+export function pendingSettings(settings) { for (const item of pending) if (item.settings) Object.assign(settings, item.settings); }
 export function leaveSave() {
-  if (!pending.size) return;
+  if (!pending.size || writer.problem() === 'newer') return;
   try {
-    if (!slot()) return;
-    const changes = [], settings = {}, before = {}, current = writer.current();
-    if (!current.readable) return;
-    for (const { race, leg } of pending) {
-      if (race) changes.push({ race: { ...race, token: {} }, leg });
-    }
+    const o = slot(), cur = o && writer.current();
+    if (!cur?.readable || cur.raw !== o.p) return;
+    const changes = [], settings = {}, before = {};
+    for (const { race, leg } of pending) if (race) changes.push({ race: { ...race, token: {} }, leg });
     pendingSettings(settings);
-    for (const k of Object.keys(settings)) before[k] = current.save.settings[k];
-    window.localStorage.setItem(LEAVING + cupId(), JSON.stringify({ v: 1, changes, settings, before, existing: current.raw !== null }));
+    for (const k of Object.keys(settings)) before[k] = cur.save.settings[k];
+    if (!sameRaw(o)) { slot(); return; }
+    LS().setItem(LEAVING + cupId(), JSON.stringify({ v: 1, changes, settings, before, existing: cur.raw !== null }));
     pending.clear();
-  } catch { /* storage is unavailable */ }
+  } catch {}
 }
 export async function resumeSaves() {
+  if (writer.problem() === 'newer') return;
   let keys;
-  try { keys = Object.keys(window.localStorage).filter(k => k.startsWith(LEAVING)); } catch { return; }
+  try { keys = Object.keys(LS()).filter(k => k.startsWith(LEAVING)); } catch { return; }
   if (!keys.length) return;
   await withSaveLock(() => {
     for (const key of keys) {
+      if (writer.problem() === 'newer') break;
       try {
-        const ls = window.localStorage, raw = ls.getItem(key);
-        if (!raw || !slot()) continue;
-        const packet = JSON.parse(raw), current = writer.current();
-        if (!current.readable || packet?.v !== 1 || !Array.isArray(packet.changes) || !object(packet.settings) || !object(packet.before)) continue;
-        if (packet.existing && current.raw === null) { ls.removeItem(key); continue; }
+        const ls = LS(), raw = ls.getItem(key), o = slot();
+        if (!raw || !o) continue;
+        const packet = JSON.parse(raw), cur = writer.current();
+        if (!cur.readable || cur.raw !== o.p || packet?.v !== 1 || !Array.isArray(packet.changes) || !object(packet.settings) || !object(packet.before)) continue;
+        if (packet.existing && cur.raw === null) { if (sameRaw(o)) ls.removeItem(key); else slot(); continue; }
         // Ignore malformed/transplanted input. Replay only known preferences
         // that have not changed since the departing page handed them off.
         const settings = {};
         for (const k of Object.keys(DEFAULT_SAVE().settings)) {
-          if (own(packet.settings, k) && JSON.stringify(packet.before[k]) === JSON.stringify(current.save.settings[k])) {
-            settings[k] = packet.settings[k];
-          }
+          if (own(packet.settings, k) && JSON.stringify(packet.before[k]) === JSON.stringify(cur.save.settings[k])) settings[k] = packet.settings[k];
         }
-        let working = current.raw;
-        const batch = createSaveWriter({ read: () => working, write: raw => { working = raw; } });
-        const target = {};
+        let working = cur.raw;
+        const batch = createSaveWriter({ read: () => working, write: r => { working = r; } }), target = {};
         for (const { race } of packet.changes) {
-          for (const row of [race.record, race.trial]) {
-            if (row && (typeof row.track !== 'string' || !/^[a-z0-9-]+$/.test(row.track) || own(Object.prototype, row.track))) throw Error();
-          }
+          for (const row of [race.record, race.trial]) if (row && (typeof row.track !== 'string' || !/^[a-z0-9-]+$/.test(row.track) || own(Object.prototype, row.track))) throw Error();
           if (race.record && !own(CLASSES, race.record.value.cls)) throw Error();
           batch.commit(target, { race });
         }
         batch.commit(target, { settings });
         const value = JSON.stringify(projection(JSON.stringify(target)));
-        if (ls.getItem(key) !== raw || ls.getItem(KEY) !== current.raw) continue;
+        if (ls.getItem(key) !== raw || !sameRaw(o)) { slot(); continue; }
         ls.removeItem(key);
-        try { ls.setItem(KEY, value); } catch (e) { ls.setItem(key, raw); continue; }
+        try { ls.setItem(KEY, value); } catch { ls.setItem(key, raw); continue; }
         for (const { leg } of packet.changes) if (leg?.next) storeCup(leg.next, leg.expected);
-      } catch { /* damaged handoff or denied storage: never reset a profile */ }
+      } catch {}
     }
   });
 }

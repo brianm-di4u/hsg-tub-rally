@@ -175,6 +175,9 @@ export const tests = [
       await t.waitFrames(3);
       t.equal(await t.page.evaluate(() => localStorage.getItem('hsg-tub-rally-v1')), '{"v":1,"settings":{', 'damaged value untouched by ordinary changes');
       await t.page.locator('[data-save-status] button').click();
+      await t.waitFrames(2);
+      t.equal(await t.page.evaluate(() => localStorage.getItem('hsg-tub-rally-v1')), '{"v":1,"settings":{', 'arming reset leaves damaged value untouched');
+      await t.page.locator('[data-save-status] [data-save-confirm]').click();
       await t.waitFrames(3);
       const stored = await t.page.evaluate(() => JSON.parse(localStorage.getItem('hsg-tub-rally-v1')));
       t.equal(stored.v, 1, 'fresh save written');

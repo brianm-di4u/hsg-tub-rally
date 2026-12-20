@@ -569,10 +569,10 @@ body .hud-task:not(.show) { visibility:hidden }
 .screens :is(.chip,.ccard,.tcard):not(.sel,.postcard) { border-color:#A6C8DA }
 .screens :is(.chip,.ccard,.tcard):focus { border-color:var(--ink) }
 .screens :is(.chip,.ccard,.tcard):active { border-style:double }
-.screens [data-save-status] { color:#fff; background:#102339; border-radius:6px }
-.screens [data-save-status] { padding:6px 8px }
-.screens [data-save-status] { grid-column:1/-1; margin:0 }
-.screens [data-save-status] button { margin:12px auto 6px; display:block }
+.screens :is([data-save-status],[data-load-error]) { color:#fff; background:#102339; border-radius:6px; padding:8px 10px; grid-column:1/-1; margin:0 }
+.screens :is([data-save-status],[data-load-error]) button { margin:12px auto 6px; display:block }
+.screens .status-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:10px }
+.screens .status-actions button { margin:0; display:inline-flex; align-items:center; justify-content:center }
 
 /* The empty stage anchors the 3D camera, with no art or controls above it. */
 .screens:is(.scr-title,.scr-teams) { display:grid; grid-template-columns:min(58%,670px) 1fr; grid-template-rows:100%; align-items:center; justify-items:center }

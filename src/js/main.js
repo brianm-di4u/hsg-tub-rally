@@ -59,7 +59,7 @@ export function loadScript(src) {
     const s = document.createElement('script');
     s.src = src; s.async = false;
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error('could not load ' + src));
+    s.onerror = () => { s.remove(); reject(new Error('could not load ' + src)); };
     document.head.appendChild(s);
   });
 }
@@ -81,65 +81,59 @@ function applyMotion() {
 }
 
 async function boot() {
+  const A = App;
   // keeps the touch buttons and the steering pad out of Android's Back-gesture edge strips (CSS --edge-guard)
   document.documentElement.classList.toggle('android', IS_ANDROID);
   await resumeSaves();
-  App.save = loadSave();
-  App.saveProblem = saveProblem();
-  App.saveError = saveMessage(App.saveProblem);
-  App.loading++;
+  A.save = loadSave(); A.saveProblem = saveProblem(); A.saveError = saveMessage(A.saveProblem);
+  A.loading++;
   await loadScript('vendor/three-r186.min.js');
   await loadScript('assets/pack-core.js');
   await loadScript('assets/tracks.js');
-  App.loading--;
-  applyInputSettings(App.save.settings);
+  A.loading--;
+  const T = window.THREE;
+  applyInputSettings(A.save.settings);
   // tips name buttons, not keys
   if (window.matchMedia?.('(pointer: coarse)').matches) INPUT.last = 'touch';
-  App.loading++;
+  A.loading++;
   await loadPackTextures();
   // the Blender crews: optional (a missing pack or an old browser keeps the crews built in code)
-  try { await loadScript('assets/crew.js'); await loadScript('assets/crew-prints.js'); await loadCrew(window.THREE); } catch (e) { console.warn(e.message); }
-  App.tier = pickTier(App.save.settings.quality);
-  App.governor = new Governor(App.tier, (App.save.settings.quality || 'auto') === 'auto');
-  const TT = TIERS[App.tier];
-  App.renderer = new Renderer($('#gl'), { mode: App.save.settings.res, antialias: TT.aa, dprCap: TT.dprCap, sceneScale: TT.sceneScale, ao: !!TT.ao });
+  try { await loadScript('assets/crew.js'); await loadScript('assets/crew-prints.js'); await loadCrew(T); } catch (e) { console.warn(e.message); }
+  A.tier = pickTier(A.save.settings.quality);
+  A.governor = new Governor(A.tier, (A.save.settings.quality || 'auto') === 'auto');
+  const TT = TIERS[A.tier];
+  A.renderer = new Renderer($('#gl'), { mode: A.save.settings.res, antialias: TT.aa, dprCap: TT.dprCap, sceneScale: TT.sceneScale, ao: !!TT.ao });
   // sun shadows on the tiers that afford them: every brick material made from here on samples the map
-  setShadowDefault(!!TT.shadow);
-  setLite(App.tier === 'low');
-  setAlphaCoverage(!!TT.aa); setBevel(App.tier !== 'low');
-  if (TT.shadow) App.renderer.shadow = App.shadow = new SunShadow(window.THREE, TT.shadow, TT.shadowR);
-  App.renderer.resize(true);
-  App.cam = new ChaseCam(App.renderer.camera);
-  setCrewDetail(App.tier, App.renderer.camera);
-  App.footBlobs = new FootBlobs(window.THREE);
-  App.renderer.scene.add(App.footBlobs.mesh);
-  SHADOW_DIR = new window.THREE.Vector3();
-  App.fx = new Fx(window.THREE, App.renderer.scene);
-  App.frameEvents = [];
-  App.hud = new Hud($('#hud'));
-  App.screens = new Screens($('#screens'), { save: App.save, onMenu });
-  App.screens.app = { save: App.save, onMenu, cup: savedCup() };
-  initInput(onKey);
-  initAudio(App.save.settings);
-  applyMotion();
-  if (motionQuery?.addEventListener) motionQuery.addEventListener('change', applyMotion);
-  else motionQuery?.addListener?.(applyMotion);
-  App.audioState = audioState;
+  setShadowDefault(!!TT.shadow); setLite(A.tier === 'low'); setAlphaCoverage(!!TT.aa); setBevel(A.tier !== 'low');
+  if (TT.shadow) A.renderer.shadow = A.shadow = new SunShadow(T, TT.shadow, TT.shadowR);
+  A.renderer.resize(true);
+  A.cam = new ChaseCam(A.renderer.camera);
+  setCrewDetail(A.tier, A.renderer.camera);
+  A.footBlobs = new FootBlobs(T);
+  A.renderer.scene.add(A.footBlobs.mesh);
+  SHADOW_DIR = new T.Vector3();
+  A.fx = new Fx(T, A.renderer.scene);
+  A.frameEvents = []; A.hud = new Hud($('#hud'));
+  A.screens = new Screens($('#screens'), { save: A.save, onMenu });
+  A.screens.app = { save: A.save, onMenu, cup: savedCup() };
+  initInput(onKey); initAudio(A.save.settings); applyMotion();
+  motionQuery?.addEventListener ? motionQuery.addEventListener('change', applyMotion) : motionQuery?.addListener?.(applyMotion);
+  A.audioState = audioState;
   initTouch($('#touch-steer'), { push: $('#t-push'), brake: $('#t-brake'), hop: $('#t-hop'), item: $('#t-item') });
-  $('#t-pause').addEventListener('click', () => togglePause(true));
-  App.backGuard = initBackGuard({ live: backGuardLive, caught: backCaught });
+  $('#t-pause').onclick = () => togglePause(true);
+  A.backGuard = initBackGuard({ live: backGuardLive, caught: backCaught });
   initTouchMode();
-  App.hud.el.skipB.addEventListener('click', () => { if (skipReady()) skipToResults(); });
-  window.addEventListener('resize', () => { releaseTouch(); App.renderer.resize(); });
+  A.hud.el.skipB.onclick = () => skipReady() && skipToResults();
+  window.addEventListener('resize', () => { releaseTouch(); A.renderer.resize(); });
   // three.js re-creates its own resources after a lost context; the app tells the player and refits its render targets
-  $('#gl').addEventListener('webglcontextlost', (e) => { e.preventDefault(); App.glLost = true; showGlNotice('Graphics were interrupted. Waiting for the browser to restore them...'); });
-  $('#gl').addEventListener('webglcontextrestored', () => { App.glLost = false; App.last = 0; applyMotion(); App.renderer.resize(true); showGlNotice(''); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) onAway(); else onBack(); });
+  $('#gl').addEventListener('webglcontextlost', (e) => { e.preventDefault(); A.glLost = true; disarmResetSave(); showGlNotice('Graphics were interrupted. Waiting for the browser to restore them...'); });
+  $('#gl').addEventListener('webglcontextrestored', () => { A.glLost = false; A.last = 0; applyMotion(); A.renderer.resize(true); showGlNotice(''); });
+  document.addEventListener('visibilitychange', () => document.hidden ? onAway() : onBack());
   window.addEventListener('pagehide', e => { if (!e.persisted) leaveSave(); onAway(); });
   window.addEventListener('pageshow', onBack);
-  window.addEventListener('blur', pauseRace);
-  installHooks(App, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(window.THREE), stepTierDown, backGuard: (o) => App.backGuard.state(o) });
-  window.TR_APP = { App, KartView };
+  window.addEventListener('blur', () => { disarmResetSave(); pauseRace(); });
+  installHooks(A, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(T), stepTierDown, backGuard: (o) => A.backGuard.state(o) });
+  window.TR_APP = { App: A, KartView };
   // the finish ceremony and ambient motion
   await loadScript('assets/finale.js').catch((e) => console.warn(e.message));
   // the title screen sits over a slow flyover of the first course
@@ -147,9 +141,7 @@ async function boot() {
   if (saveGrandfathered()) await withSaveLock(() => persistSave({}));
   await ensureTrack(builtIds()[0] || 'bathhouse-row');
   loadCourse(builtIds()[0] || 'bathhouse-row');
-  gotoTitle();
-  App.loading--;
-  App.ready = true;
+  gotoTitle(); A.loading--; A.ready = true;
   requestAnimationFrame(frame);
 }
 
@@ -171,22 +163,18 @@ function applyInputSettings(s) {
 }
 
 // tips and the key screen: assets/teach.js, loaded when first needed
-let teachLoad = null;
-function ensureTeach() {
-  if (!teachLoad) {
-    App.loading++;
-    teachLoad = loadScript('assets/teach.js').then(() => {
-      window.TR_TEACH.api = { get: getBindings, set: setBindings, save: keys => setPreferences({ keys }) };
-    }).catch((e) => { console.warn(e.message); }).finally(() => { App.loading--; });
-  }
-  return teachLoad;
+function cachedLoad(src, ok, init) {
+  let d, q;
+  const chk = (a) => { if (!ok(a)) throw Error(src); init?.(); return true; };
+  return (a) => d && ok(a) ? (init?.(), Promise.resolve(true)) : (d = 0, q ? q.then(() => chk(a)) : (App.loading++, q = loadScript(src).then(() => (d = 1, chk(a))).catch((e) => { d = 0; console.warn(e.message); throw e; }).finally(() => { q = 0; App.loading--; })));
 }
-const controlsScreen = (d = {}) => { App.capture = d.capture || null; App.screens.show('controls', d); };
+export const ensureTeach = cachedLoad('assets/teach.js', () => !!(tch()?.controlsHtml && tch()?.capture && tch()?.tipStart),
+  () => { tch().api ||= { get: getBindings, set: setBindings, save: k => setPreferences({ keys: k }) }; });
+const controlsScreen = (d = {}) => { App.capture = d.capture || null; show('controls', d); };
 
 function showGlNotice(text) {
-  const el = $('#boot-error');
-  if (!el) return;
-  el.textContent = text; el.hidden = !text;
+  const e = $('#boot-error');
+  if (e) { e.textContent = text; e.hidden = !text; }
 }
 
 // What the player is told when progress cannot be kept, by cause.
@@ -200,28 +188,26 @@ function saveMessage(problem) {
 
 // S2-29: Esc and P pause or resume a race that is running or paused. On results, standings, Settings or Help they are
 // not the race's: Esc reaches the menu's Back, as Backspace and the pad's B do.
-const pauseKeyLive = () => App.scene === 'race' && !!App.race && App.race.phase !== 'done' && (!App.screens.cur || App.screens.cur === 'pause');
+const pauseKeyLive = () => App.scene === 'race' && !!App.race && App.race.phase !== 'done' && (!curS() || curS() === 'pause');
 
 function onKey(e) {
-  if (e.repeat && (e.code === 'Escape' || e.code === 'Backspace')) return true;
-  if (App.capture && App.screens.cur === 'controls' && window.TR_TEACH) return window.TR_TEACH.capture(e, App.capture, controlsScreen);
-  if (App.screens.cur && !e.altKey && !e.metaKey && !e.ctrlKey) {
+  const c = curS();
+  if (e.repeat && (e.code === 'Escape' || e.code === 'Backspace' || (c && /^(Enter|NumpadEnter|Space)$/.test(e.code)))) return true;
+  if (e.code === 'Escape' && !e.repeat && arm) { disarmResetSave(true); return true; }
+  if (App.capture && c === 'controls' && tch()) return tch().capture(e, App.capture, controlsScreen);
+  if (c && !e.altKey && !e.metaKey && !e.ctrlKey) {
     const page = /^Page(Up|Down)$/.test(e.code);
-    if (page || (['credits', 'records', 'help'].includes(App.screens.cur) && /^Arrow(Up|Down)$/.test(e.code))) {
-      const box = App.screens.root.querySelector('.sheet,.team-info');
-      const pane = box?.clientHeight ? box : App.screens.root.querySelector('.panel');
+    if (page || (['credits', 'records', 'help'].includes(c) && /^Arrow(Up|Down)$/.test(e.code))) {
+      const box = qs('.sheet,.team-info'), pane = box?.clientHeight ? box : qs('.panel');
       if (pane && pane.scrollHeight > pane.clientHeight) {
         pane.scrollBy(0, (e.code.endsWith('Up') ? -1 : 1) * (page ? .85 * pane.clientHeight : 56));
         return true;
       }
     }
   }
-  if (App.scene === 'race' && e.code === 'KeyT' && !e.repeat && window.TR_TEACH) window.TR_TEACH.tipSkip();
+  if (App.scene === 'race' && e.code === 'KeyT' && !e.repeat && tch()) tch().tipSkip();
   if (skipReady() && !e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) { skipToResults(); return true; }
-  if (pauseKeyLive() && (e.code === 'Escape' || e.code === 'KeyP')) {
-    if (!e.repeat) togglePause();
-    return true;
-  }
+  if (pauseKeyLive() && (e.code === 'Escape' || e.code === 'KeyP')) { if (!e.repeat) togglePause(); return true; }
   return false;
 }
 
@@ -261,61 +247,73 @@ function menuNote(text) {
 }
 
 // Course packs (and the texture/model packs they use) load on demand as classic scripts.
-const loadedPacks = new Set();
-async function ensurePack(name) {
-  if (loadedPacks.has(name)) return;
-  await loadScript(`assets/${name}.js`);
-  loadedPacks.add(name);
+const MKEY = { row: 'fordyce', downtown: 'medical-arts', mountain: 'hs-tower' }, ldP = new Set(), pdP = new Map();
+function ensurePack(n, ok) {
+  if (ldP.has(n) && (!ok || ok())) return Promise.resolve();
+  ldP.delete(n);
+  return pdP.get(n) || (pdP.set(n, loadScript(`assets/${n}.js`).then(() => { if (ok && !ok()) throw Error(n); ldP.add(n); }).finally(() => pdP.delete(n))), pdP.get(n));
 }
 // The par ghosts (Time Trial targets) load the first time Time Trial needs them; without them there are no medals.
-let parLoad = null;
-export function ensurePar() {
-  if (!parLoad) { App.loading++; parLoad = loadScript('assets/par-ghosts.js').catch((e) => { console.warn(e.message); }).finally(() => { App.loading--; }); }
-  return parLoad;
-}
+const parOk = (id) => { const p = parOf(id); return !!(p && p.total > 0 && p.lap > 0); };
+export const ensurePar = cachedLoad('assets/par-ghosts.js', (id) => id ? parOk(id) : builtCourses().length > 0 && builtCourses().every((c) => parOk(c.id)));
 export async function ensureTrack(id) {
   App.loading++;
   try {
-    if (!trackData(id)) await ensurePack('track-' + id);
+    if (!trackData(id)) await ensurePack('track-' + id, () => !!trackData(id));
     const t = TRACK_BY_ID[id] || {};
-    if (t.tex) await ensurePack('pack-' + t.tex);
-    if (t.tex2) await ensurePack('pack-' + t.tex2);
-    for (const m of [].concat(t.models || [])) await ensurePack('models-' + m);
+    for (const k of [t.tex, t.tex2]) if (k) await ensurePack('pack-' + k, () => !!window.TR_PACKS?.[k]);
+    for (const m of [].concat(t.models || [])) await ensurePack('models-' + m, MKEY[m] ? () => hasModel(MKEY[m]) : () => !!Object.keys(window.TR_MODELS2 || {}).length);
     await loadPackTextures();
   } finally { App.loading--; }
 }
 
+let txQ = 0, txA = null, arm = null, sn = null, fail = null;
+const live = (id) => id === txQ, foc = (e) => e?.focus({ preventScroll: true }), sr = () => App.screens?.root, qs = (s) => sr()?.querySelector(s), curS = () => App.screens?.cur, show = (n, d) => App.screens.show(n, d), fl = (...a) => App.hud.flash(...a), tch = () => window.TR_TEACH;
+const host = () => qs('.sheet,.team-grid,.title-wrap .menu') || sr()?.firstElementChild || sr();
+const el = (t, c, txt, a, fn) => { const e = document.createElement(t); if (c) e.className = c; if (txt) e.textContent = txt; for (const k in a) e.setAttribute(k, a[k]); if (fn) { e.type = 'button'; e.onclick = fn; } return e; };
+const mk = (t, a, fn) => el('button', 'mbtn', t, a, fn);
+const beg = () => { const tx = { id: ++txQ, d: 0 }; txA = tx; App.loading++; sr()?.firstElementChild?.setAttribute('aria-busy', 'true'); return tx; };
+const end = (tx) => { if (!tx || tx.d) return; tx.d = 1; App.loading = Math.max(0, App.loading - 1); if (txA === tx) { txA = null; sr()?.firstElementChild?.removeAttribute('aria-busy'); } };
+const cancelTx = () => { txQ++; end(txA); App.transition = null; };
+const clrErr = () => { fail = null; qs('[data-load-error]')?.remove(); };
+function errUI(f, d, retry) {
+  fail = retry;
+  if (!sr() || !curS()) return;
+  qs('[data-load-error]')?.remove();
+  const b = el('div', 'sub long', '', { 'data-load-error': '', role: 'alert' }), a = el('div', 'status-actions');
+  const r = mk('Retry', { 'data-act': 'retryLoad', 'data-load-retry': '' }, () => (sfx('confirm', false), onMenu('retryLoad')));
+  a.append(r);
+  if (!qs('[data-back],[data-act="quitCup"],[data-act="quit"]')) a.append(mk('Back', { 'data-act': 'back', 'data-back': '' }, () => (sfx('confirm', true), onMenu('back'))));
+  b.append(el('span', '', `${f} could not be loaded. ${d}`, { 'data-load-msg': '' }), a);
+  host().prepend(b); b.scrollIntoView?.({ block: 'nearest' }); foc(r);
+}
+
 export function loadCourse(id) {
-  if (App.track && App.track.id === id && App.worldTier === App.tier) return App.track;
+  const A = App;
+  if (A.track && A.track.id === id && A.worldTier === A.tier) return A.track;
   const json = trackData(id);
   if (!json) throw new Error('track data missing: ' + id);
-  const THREE = window.THREE;
-  if (App.world) { App.renderer.scene.remove(App.world); disposeTree(App.world); }
-  if (App.sky) { App.renderer.scene.remove(App.sky); disposeTree(App.sky); }
-  App.track = new Track(json);
-  const T = TIERS[App.tier];
-  const env = { ...(json.env || {}), boards: T.boards, kit: App.tier !== 'low' };
-  if (env.fog) env.fog = [Math.min(env.fog[0], T.fogFar * 0.4), Math.min(env.fog[1], T.fogFar)];
-  App.renderer.setEnv(env);
-  App.world = buildTrackWorld(THREE, App.track, env);
-  App.worldTier = App.tier;
+  const T = window.THREE, sc = A.renderer.scene;
+  if (A.world) { sc.remove(A.world); disposeTree(A.world); }
+  if (A.sky) { sc.remove(A.sky); disposeTree(A.sky); }
+  A.track = new Track(json);
+  const tr = TIERS[A.tier], env = { ...(json.env || {}), boards: tr.boards, kit: A.tier !== 'low' };
+  if (env.fog) env.fog = [Math.min(env.fog[0], tr.fogFar * 0.4), Math.min(env.fog[1], tr.fogFar)];
+  A.renderer.setEnv(env); A.world = buildTrackWorld(T, A.track, env); A.worldTier = A.tier;
   // Hot Springs Mountain rises right behind Bathhouse Row: a peak in the ridge ring toward the Row's bathhouses
   const row = (json.landmarks || []).filter((l) => /fordyce|quapaw|buckstaff|maurice|hale|superior|lamar|ozark/.test(l.id));
   if (row.length >= 3) {
     // the mountain lies behind the Row: the mean direction from the road out to each bathhouse
     let dx = 0, dz = 0;
-    for (const l of row) { const ls = l.s ?? l.at * App.track.length, q = App.track.point(ls, l.d || 0), o = App.track.point(ls, 0), m = Math.hypot(q.x - o.x, q.z - o.z) || 1; dx += (q.x - o.x) / m; dz += (q.z - o.z) / m; }
+    for (const l of row) { const ls = l.s ?? l.at * A.track.length, q = A.track.point(ls, l.d || 0), o = A.track.point(ls, 0), m = Math.hypot(q.x - o.x, q.z - o.z) || 1; dx += (q.x - o.x) / m; dz += (q.z - o.z) / m; }
     // a broad summit with two shoulders, so it reads as a mountain behind the Row rather than one wall
     const az = Math.atan2(dx, dz); env.peaks = [[az, 0.55, 70], [az - 0.7, 0.4, 38], [az + 0.75, 0.45, 44]];
   }
-  App.sky = buildSky(THREE, env);
+  A.sky = buildSky(T, env);
   // keep the sky inside the far plane (Low's shorter fog pulls the far plane in; a clipped dome shows as a disc)
-  App.sky.scale.setScalar(Math.min(1, (App.renderer.camera.far - 15) / 400));
-  App.renderer.scene.add(App.sky);
-  App.renderer.scene.add(App.world);
-  App.hud.setTrack(App.track);
-  placeLandmarks(App.track, App.world);
-  return App.track;
+  A.sky.scale.setScalar(Math.min(1, (A.renderer.camera.far - 15) / 400));
+  sc.add(A.sky); sc.add(A.world); A.hud.setTrack(A.track); placeLandmarks(A.track, A.world);
+  return A.track;
 }
 
 // Hero landmarks (Blender models) stand beside the road with their facade (+Z) facing it. Models that carry their own
@@ -329,10 +327,8 @@ function placeLandmarks(track, world) {
       if (App.world !== world) return;
       // how far the model reaches behind its front wall and in front of it (stairs, an arcaded base)
       if (tpl.userData.depth == null) { const bb = new window.THREE.Box3().setFromObject(tpl); tpl.userData.depth = Math.max(0, -bb.min.z); tpl.userData.fwd = Math.max(0, bb.max.z); }
-      const q = landmarkPose(track, lm, tpl.userData);
-      const g = cloneModel(tpl, q.x, q.y, q.z, q.yaw, q.scale);
-      g.name = 'landmark:' + lm.id;
-      world.add(g);
+      const q = landmarkPose(track, lm, tpl.userData), g = cloneModel(tpl, q.x, q.y, q.z, q.yaw, q.scale);
+      g.name = 'landmark:' + lm.id; world.add(g);
     }).catch((e) => console.warn(e.message)).finally(() => { App.loading--; });
   }
 }
@@ -340,7 +336,8 @@ function placeLandmarks(track, world) {
 function disposeTree(o) { o.traverse((n) => { if (n.geometry) n.geometry.dispose(); }); }
 
 function clearKarts() {
-  for (const v of App.views) { App.renderer.scene.remove(v.mesh); App.renderer.scene.remove(v.shadow); v.geo.dispose(); }
+  const sc = App.renderer.scene;
+  for (const v of App.views) { sc.remove(v.mesh); sc.remove(v.shadow); v.geo.dispose(); }
   App.views = [];
 }
 
@@ -392,90 +389,83 @@ function climbTier(tier) {
   applyTier(tier);
 }
 
-export async function startRace(opts = {}) {
-  const o = { track: 'bathhouse-row', team: availableTeam(App.save, App.save.lastTeam), classId: lastClass(), laps: 3, seed: (Math.random() * 1e9) | 0, mode: 'quick', ...opts };
+export async function startRace(opts = {}, tx) {
+  tx ||= beg();
+  const A = App, o = { track: 'bathhouse-row', team: availableTeam(A.save, A.save.lastTeam), classId: lastClass(), laps: 3, seed: (Math.random() * 1e9) | 0, mode: 'quick', ...opts };
   if (window.__TEST__ && opts.seed == null) o.seed = 7;
   o.mirror = opts.mirror ?? (o.daily ? false : mirrorOn() && o.mode !== 'battle' && o.mode !== 'row');
-  App.raceOpts = o;
-  setPreview(null);
-  await ensureTrack(o.track);
-  // C4-03: a race that held its frame rate with room to spare lets this scene be built one tier higher
-  const up = App.governor.climb((App.save.settings.quality || 'auto') === 'auto');
-  if (up) climbTier(up);
-  App.governor.beginRace();
-  if (o.mode === 'timetrial') await ensurePar();
   // S2-01: first-run tips (not Row, Water Fight or autoplay)
-  const tips = !App.save.settings.seenIntro && !o.autoplay && o.mode !== 'row' && o.mode !== 'battle';
-  if (tips) await ensureTeach();
+  const tips = !A.save.settings.seenIntro && !o.autoplay && o.mode !== 'row' && o.mode !== 'battle';
+  try {
+    await ensureTrack(o.track);
+    if (live(tx.id) && o.mode === 'timetrial') await ensurePar(o.track);
+    if (live(tx.id) && tips) await ensureTeach().catch(() => 0);
+    if (!live(tx.id)) return (end(tx), null);
+    if (!trackData(o.track)) throw Error('track data missing: ' + o.track);
+  } catch (e) {
+    const ok = live(tx.id); end(tx);
+    if (!ok) return null;
+    if (tx.onFail) return (tx.onFail(e), null);
+    throw e;
+  }
+  end(tx); clrErr(); disarmResetSave(); tx.commit?.(o); A.raceOpts = o; setPreview(null);
+  // C4-03: a race that held its frame rate with room to spare lets this scene be built one tier higher
+  const up = A.governor.climb((A.save.settings.quality || 'auto') === 'auto');
+  if (up) climbTier(up);
+  A.governor.beginRace();
   // Apply the effective tier before building the world and crews so a mid-race step-down takes full effect.
-  applyTier(App.tier);
-  const track = loadCourse(o.track);
-  clearKarts();
-  setMirror(o.mirror);
-  App.builtTier = App.tier;
+  applyTier(A.tier);
+  const track = loadCourse(o.track), sc = A.renderer.scene, T = window.THREE;
+  clearKarts(); setMirror(o.mirror); A.builtTier = A.tier;
   const count = o.mode === 'timetrial' ? 1 : (o.count ?? 8);
-  if (o.mode === 'battle') App.race = makeBattle(track, { human: o.team, seed: o.seed, classId: o.classId, autoplay: o.autoplay, count: o.count });
-  else if (o.mode === 'row') App.race = makeHeat(track, { teams: o.heatTeams, human: o.team, seed: o.seed, stops: o.stops, tasks: o.tasks, label: o.label, exhibition: o.exhibition, autoplay: o.autoplay, classId: o.classId });
-  else App.race = makeRace(track, { laps: o.laps, classId: o.classId, player: o.team, seed: o.seed, mode: o.mode, noItems: o.noItems ?? o.mode === 'timetrial', count, autoplay: o.autoplay, rivals: o.rivals, order: o.order });
+  if (o.mode === 'battle') A.race = makeBattle(track, { human: o.team, seed: o.seed, classId: o.classId, autoplay: o.autoplay, count: o.count });
+  else if (o.mode === 'row') A.race = makeHeat(track, { teams: o.heatTeams, human: o.team, seed: o.seed, stops: o.stops, tasks: o.tasks, label: o.label, exhibition: o.exhibition, autoplay: o.autoplay, classId: o.classId });
+  else A.race = makeRace(track, { laps: o.laps, classId: o.classId, player: o.team, seed: o.seed, mode: o.mode, noItems: o.noItems ?? o.mode === 'timetrial', count, autoplay: o.autoplay, rivals: o.rivals, order: o.order });
   // dusk and sunset courses: a fill lifts the crews off the darker road
-  const dusk = /dusk|sunset/.test((track.json && track.json.env && track.json.env.time) || '');
-  App.views = App.race.karts.map((k, i) => {
-    const v = new KartView(window.THREE, k.team, { hero: i === App.race.player });
+  const dusk = /dusk|sunset/.test(track.json?.env?.time || '');
+  A.views = A.race.karts.map((k, i) => {
+    const v = new KartView(T, k.team, { hero: i === A.race.player });
     v.mat.uniforms.uFill.value = dusk ? 0.32 : 0;
     if (dusk) v.mat.uniforms.uRim.value = 0.6;
-    App.renderer.scene.add(v.shadow);
-    App.renderer.scene.add(v.mesh);
+    sc.add(v.shadow); sc.add(v.mesh);
     return v;
   });
-  if (App.race.player >= 0 && App.views.length > 1) {
-    App.views[App.race.player].showMarker(App.race.karts[App.race.player].team);
-    App.views.forEach((v, i) => { if (i !== App.race.player) v.showRing(App.race.karts[i].team, true, dusk); });
+  if (A.race.player >= 0 && A.views.length > 1) {
+    A.views[A.race.player].showMarker(A.race.karts[A.race.player].team);
+    A.views.forEach((v, i) => { if (i !== A.race.player) v.showRing(A.race.karts[i].team, true, dusk); });
   }
-  App.prev = App.race.karts.map(poseOf);
-  App.fx.setRace(App.race, track); App.fx.clear(); App.frameEvents.length = 0;
-  if (App.world) clearAround(App.world, App.fx.booths);
+  A.prev = A.race.karts.map(poseOf); A.fx.setRace(A.race, track); A.fx.clear(); A.frameEvents.length = 0;
+  if (A.world) clearAround(A.world, A.fx.booths);
   // Time Trial: record this run; race the saved best as a see-through ghost
-  if (App.ghostView) { App.renderer.scene.remove(App.ghostView.mesh); App.ghostView.geo.dispose(); App.ghostView = null; }
-  if (App.parView) { App.renderer.scene.remove(App.parView.mesh); App.parView.geo.dispose(); App.parView = null; }
-  App.rec = null; App.ghost = null; App.par = null; App.newRecord = false; App.trialResult = null; App.dailyResult = null;
-  App.hud.setPar(o.mode === 'timetrial' && medalTimes(o.track) ? medalTimes(o.track).gold : null);
+  if (A.ghostView) { sc.remove(A.ghostView.mesh); A.ghostView.geo.dispose(); A.ghostView = null; }
+  if (A.parView) { sc.remove(A.parView.mesh); A.parView.geo.dispose(); A.parView = null; }
+  A.rec = A.ghost = A.par = A.trialResult = A.dailyResult = null; A.newRecord = false;
+  const mt = o.mode === 'timetrial' && medalTimes(o.track);
+  A.hud.setPar(mt ? mt.gold : null);
   if (o.mode === 'timetrial') {
-    App.rec = makeRecorder();
-    const g = App.save.ghosts[o.track];
-    if (g) {
-      try { App.ghost = unpackGhost(g); App.ghostView = new KartView(window.THREE, g.team, { ghost: true }); App.renderer.scene.add(App.ghostView.mesh); } catch (e) { App.ghost = null; }
-    }
+    A.rec = makeRecorder();
+    const g = A.save.ghosts[o.track];
+    if (g) { try { A.ghost = unpackGhost(g); A.ghostView = new KartView(T, g.team, { ghost: true }); sc.add(A.ghostView.mesh); } catch { A.ghost = null; } }
     // the staff ghost (par): the first target, with a gold marker over it so it reads apart from the player's own ghost
     const par = parOf(o.track);
     if (par) {
       try {
-        App.par = unpackPar(par, (x, z, h) => track.surface(x, z, h));
-        App.parView = new KartView(window.THREE, par.team, { ghost: true });
-        const THREE = window.THREE, gem = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.28, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xF2C230, fog: false }));
-        gem.position.set(0, 2.2, 0); App.parView.mesh.add(gem);
-        App.renderer.scene.add(App.parView.mesh);
-      } catch (e) { App.par = null; App.parView = null; }
+        A.par = unpackPar(par, (x, z, h) => track.surface(x, z, h));
+        A.parView = new KartView(T, par.team, { ghost: true });
+        const gem = new T.Mesh(new T.ConeGeometry(0.17, 0.28, 4).rotateX(Math.PI), new T.MeshBasicMaterial({ color: 0xF2C230, fog: false }));
+        gem.position.set(0, 2.2, 0); A.parView.mesh.add(gem); sc.add(A.parView.mesh);
+      } catch { A.par = A.parView = null; }
     }
   }
-  App.cam.snap();
-  App.acc = 0;
-  clearDriveEdges();
-  App.paused = false; App.resumeT = 0; App.skipped = false;
-  App._resultsShown = false;
-  App.testPaused = !!o.paused;
-  setScene('race');
-  App.screens.hide();
-  setIntensity(0);
-  playScene(sceneFor(o));
-  playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : (trackData(o.track) || {}).env?.music || ((TRACK_BY_ID[o.track] || {}).cup === 'ouachita' ? 'grass' : 'rag'));
-  document.body.classList.add('racing');
-  App.hud.root.classList.add('on');
-  App.hud.clearCall();
-  $('#touch').style.display = '';
-  App.hud.last = {}; App.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
-  App.hud.lmT = 0; App.hud.el.lm.classList.remove('show'); App.lmSeen = new Set(); App.lmS = null;
-  if (window.TR_TEACH) { if (tips && window.TR_TEACH.api) window.TR_TEACH.tipStart(App.hud, () => setPreferences({ seenIntro: true })); else window.TR_TEACH.tipStop(); }
-  return App.race;
+  A.cam.snap(); A.acc = 0; clearDriveEdges();
+  A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused;
+  setScene('race'); A.screens.hide(); setIntensity(0); playScene(sceneFor(o));
+  playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'));
+  document.body.classList.add('racing'); A.hud.root.classList.add('on'); A.hud.clearCall(); $('#touch').style.display = '';
+  A.hud.last = {}; A.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
+  A.hud.lmT = 0; A.hud.el.lm.classList.remove('show'); A.lmSeen = new Set(); A.lmS = null;
+  if (tch()) { if (tips && tch().api) tch().tipStart(A.hud, () => setPreferences({ seenIntro: true })); else tch().tipStop(); }
+  return A.race;
 }
 
 // Perf lab (tools/perf-gpu.mjs --scenes=lab): a real-time AI race with synthetic brick crews at a chosen detail
@@ -498,17 +488,18 @@ function poseOf(k) { return { x: k.x, y: k.y, z: k.z, yaw: k.yaw }; }
 function setScene(name) { App.scene = name; document.body.dataset.scene = name; }
 
 function gotoTitle() {
+  cancelTx(); clrErr(); disarmResetSave();
   if (App.backGuard) App.backGuard.disarm();
   clearKarts();
   App.race = null;
   App.paused = false;
   setScene('title');
   setMirror(false);
-  if (window.TR_TEACH) window.TR_TEACH.tipStop();
+  if (tch()) tch().tipStop();
   document.body.classList.remove('racing');
   App.hud.root.classList.remove('on');
   App.titleTeam = null; titleTub();
-  App.screens.show('title');
+  show('title'); showSaveStatus();
   setIntensity(0);
   playScene('town');
   playTheme('title');
@@ -547,7 +538,7 @@ function audioFrame(r, dt, live) {
 function pauseRace() {
   if (App.scene === 'race' && App.race && App.race.phase !== 'done' && !App.paused) togglePause(true);
 }
-function onAway() { releaseTouch(); pauseRace(); stopHaptics(); suspendAudio(); }
+function onAway() { disarmResetSave(); releaseTouch(); pauseRace(); stopHaptics(); suspendAudio(); }
 function onBack() { App.last = 0; applyMotion(); resumeAudio(); }
 
 // Android Back guard (ui/backguard.js): live from the countdown until the player's tub is over the line. The finish, the results
@@ -560,6 +551,7 @@ function backGuardLive() {
 // Back); otherwise the race pauses (or stays paused: the pause menu's Back is Resume, which would restart a race the player
 // may be trying to leave) and the pause menu says how to leave. The next Back leaves the page.
 function backCaught() {
+  disarmResetSave();
   releaseTouch();
   if (!backGuardLive()) return;
   const cur = App.screens.cur;
@@ -574,7 +566,7 @@ function resumeCountdown(dt) {
   clearDriveEdges();
   const n = Math.ceil(App.resumeT / (RESUME_HOLD / 3) - 1e-6);
   if (!n && App.hud.el.call.classList.contains('resuming')) App.hud.clearCall();
-  if (n > 0 && n !== App.resumeN) { App.resumeN = n; App.hud.flash('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
+  if (n > 0 && n !== App.resumeN) { App.resumeN = n; fl('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
 }
 
 function togglePause(force) {
@@ -582,7 +574,7 @@ function togglePause(force) {
   App.paused = force ?? !App.paused;
   if (App.paused) { releaseTouch(); stopHaptics(); }
   else clearDriveEdges();
-  if (App.paused) { App.resumeT = 0; App.screens.app.battle = App.race.battle && App.race.karts[App.race.player]; App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact(); App.screens.show('pause', { fact: App.pauseFact }); } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.screens.hide(); }
+  if (App.paused) { App.resumeT = 0; App.screens.app.battle = App.race.battle && App.race.karts[App.race.player]; App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact(); show('pause', { fact: App.pauseFact }); } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.screens.hide(); }
 }
 
 // courses that are built (data present) in registry order, with card info
@@ -607,163 +599,182 @@ function setPreferences(settings) {
   applyPreferences();
   return App.saving;
 }
-function persistSave(intent) {
-  const result = intent && intent.reset ? resetSave(App.save, intent.expected) : writeSave(App.save, intent);
-  applyPreferences();
-  App.saveProblem = result.stored ? null : result.problem;
-  App.saveError = saveMessage(App.saveProblem);
-  // a newer build's save is explained once by showSaveStatus, not flashed on every change
-  if (App.saveError) { if (App.saveProblem !== 'newer') App.hud.flash('Changes not saved · kept in this tab', 'bad', 3); }
-  else {
-    App.screens.root.querySelector('[data-save-status]')?.remove();
-    // Retire only our own stale warning; leave later lap/boost callouts intact.
-    if (App.hud.el.call.textContent === 'Changes not saved · kept in this tab') App.hud.flash('Changes saved', '', 1.4);
-  }
-  return result;
-}
+const disarmResetSave = (rf = false) => { const a = arm; if (a) { arm = null; a.r?.(rf); } };
+const focusPanel = () => foc(qs('[autofocus],button:not([data-save-reset]):not([data-save-confirm]):not([data-save-cancel])'));
 
-function showSaveStatus() {
-  if (!App.saveError || !App.screens.cur || App.screens.root.querySelector('[data-save-status]')) return;
+function renderSaveStatus(focus) {
+  const A = App, cur = curS(); if (!sr() || !cur) return;
+  const old = qs('[data-save-status]'); arm = null;
+  if (sn?.s !== cur) sn = null;
+  const text = sn ? sn.t : A.saveError;
+  if (!text) return (old?.remove(), focus === 'panel' && focusPanel());
   // a newer build's save is explained once: on the first screen, and not again after the player moves on
-  if (App.saveProblem === 'newer') {
-    if (App.newerTold) return;
-    if (App.newerScreen && App.newerScreen !== App.screens.cur) { App.newerTold = true; return; }
-    App.newerScreen = App.screens.cur;
+  if (!sn && A.saveProblem === 'newer') {
+    if (A.newerTold || (A.newerScreen && A.newerScreen !== cur)) return (A.newerTold = true, old?.remove());
+    A.newerScreen = cur;
   }
-  const p = document.createElement('p');
-  p.className = 'sub long'; p.dataset.saveStatus = ''; p.setAttribute('role', 'status');
-  p.textContent = App.saveError;
-  if (App.saveProblem === 'damaged') {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'mbtn'; b.textContent = 'Reset saved data';
-    const expected = damagedSave();
-    b.addEventListener('click', () => onMenu('resetSave', { expected }));
-    p.append(' ', b);
+  const p = el('p', 'sub long', '', { 'data-save-status': '', role: 'status' }), sp = el('span', '', text, { 'data-save-text': '' });
+  p.append(sp);
+  const exp = A.saveProblem === 'damaged' && sn?.ar !== false ? (typeof sn?.exp === 'string' ? sn.exp : damagedSave()) : null;
+  let btn;
+  if (typeof exp === 'string') {
+    p.dataset.saveExpected = exp;
+    const clr = () => p.querySelectorAll('.status-actions,button').forEach((e) => e.remove());
+    const idle = (rf) => { clr(); sp.textContent = text; btn = mk('Reset saved data', { 'data-save-reset': '' }, () => !arm?.b && armUI()); p.append(' ', btn); if (rf) foc(btn); };
+    const armUI = () => {
+      clr(); sp.textContent = 'Back up the damaged save and start fresh with this tab’s changes?';
+      const ok = mk('Confirm reset', { 'data-save-confirm': '', 'data-armed': '1' }, () => { if (arm?.el === p && !arm.b) { arm.b = 1; onMenu('resetSave', { expected: exp }); } });
+      const row = el('span', 'status-actions'); row.append(ok, mk('Cancel', { 'data-save-cancel': '' }, () => disarmResetSave(true)));
+      p.append(row); arm = { el: p, exp, b: 0, r: (rf) => p.isConnected && idle(rf) }; foc(ok);
+    };
+    p.addEventListener('focusout', (e) => { if (arm?.el === p && !arm.b && !p.contains(e.relatedTarget)) disarmResetSave(false); });
+    idle(false);
   }
-  (App.screens.root.querySelector('.sheet,.team-grid,.title-wrap .menu') || App.screens.root).appendChild(p);
+  old ? old.replaceWith(p) : host().appendChild(p);
+  focus === 'reset' && btn ? foc(btn) : focus === 'panel' && focusPanel();
 }
 
-function onMenu(act, data) {
-  if (['teamOk', 'cls', 'resetSave', 'trophy', 'cup', 'cupNew'].includes(act)) {
-    const panel = App.screens.root.firstElementChild;
-    return withSaveLock(() => {
-      if (panel === App.screens.root.firstElementChild) selectMenu(act, data);
-    });
+const RNOTE = {
+  repaired: [0, 'Saved data was restored in another tab. Saved progress intact.'],
+  removed: [0, 'Damaged save removed in another tab. Tab progress kept.'],
+  changed: [1, 'Saved data changed and is still damaged. Review and reset again.'],
+  backup: [1, 'Backup failed; nothing was reset. Free storage and try again.'],
+  write: [1, 'Could not save reset; damaged data untouched. Try again.'],
+};
+function persistSave(intent) {
+  const A = App, isR = !!intent?.reset, res = isR ? resetSave(A.save, intent.expected) : writeSave(A.save, intent);
+  applyPreferences();
+  const prev = A.saveProblem, cur = curS();
+  A.saveProblem = res.stored ? null : res.problem; A.saveError = saveMessage(A.saveProblem);
+  if (A.saveProblem === 'newer' && prev !== 'newer') { A.newerTold = false; A.newerScreen = cur || null; }
+  refreshCup();
+  if (isR) {
+    arm = null;
+    if (res.stored) { sn = null; qs('[data-save-status]')?.remove(); A.hud && fl('Saved data reset · backup kept', '', 2); focusPanel(); }
+    else if (RNOTE[res.reason]) { const [ar, t] = RNOTE[res.reason]; sn = { s: cur, ar: !!ar, exp: ar ? damagedSave() : null, t }; renderSaveStatus(ar ? 'reset' : 'panel'); }
+    else { sn = null; renderSaveStatus('panel'); }
+    return res;
+  }
+  // a newer build's save is explained once by showSaveStatus, not flashed on every change
+  if (A.saveError) {
+    if (A.saveProblem !== 'newer') fl('Changes not saved · kept in this tab', 'bad', 3);
+    if (cur && (qs('[data-save-status]') || A.saveProblem === 'newer')) { sn = null; renderSaveStatus(); }
+  } else {
+    sn = arm = null; qs('[data-save-status]')?.remove();
+    // Retire only our own stale warning; leave later lap/boost callouts intact.
+    if (A.hud.el.call.textContent === 'Changes not saved · kept in this tab') fl('Changes saved', '', 1.4);
+  }
+  return res;
+}
+const showSaveStatus = () => { if (curS() && !qs('[data-save-status]') && (App.saveError || sn?.s === curS())) renderSaveStatus(); };
+
+const ASYNC = /^(nextRace|cup|cupNew|course|dailyGo|rowStart|badge|rowFinal|rowRetry|restart|teamOk|controls|retryLoad)$/;
+const STAY = /^(raceOpt|raceSetup|mirror|helpAll|locked|rebind|rebindReset|set|resetSave|fanVote)$/;
+const TMSG = 'Medals unavailable until loaded. Retry or go Back.', RMSG = 'Progress intact. Retry or go Back.';
+
+function txGo(load, ok, f, d, retry, tx) {
+  tx ||= beg();
+  return (App.transition = tx.p = Promise.resolve().then(load).then((v) => live(tx.id) ? (end(tx), clrErr(), ok(v), true) : null)
+    .catch(() => { const ok2 = live(tx.id); end(tx); if (ok2) errUI(f, d, retry); return null; }).finally(() => end(tx)));
+}
+function go(opts, x = {}, tx) {
+  tx ||= beg(); tx.commit = x.commit;
+  const f = x.f || TRACK_BY_ID[opts.track]?.name || 'Race', d = x.d || (opts.mode === 'timetrial' ? TMSG : RMSG);
+  tx.onFail = () => errUI(f, d, x.retry || (() => go(opts, x)));
+  return (App.transition = tx.p = startRace(opts, tx));
+}
+function ltx(under, after) {
+  const p = sr().firstElementChild; const tx = beg();
+  const lock = withSaveLock(() => (!live(tx.id) || p !== sr().firstElementChild ? (end(tx), null) : under(tx)));
+  App.transition = tx.p = lock.then((st) => (!st || !live(tx.id) ? (end(tx), null) : after(st, tx))).catch(() => (end(tx), null));
+  return lock;
+}
+function teamMode(st, tx) {
+  if (st.mode === 'battle') return go({ mode: 'battle', track: 'hill-wheatley', team: st.team, classId: st.classId }, { f: 'Water Fight' }, tx);
+  if (st.mode === 'row') {
+    const b = makeBracket(TEAMS.find((t) => t.id === st.team).div, st.team, makeRng((Math.random() * 1e9) | 0));
+    return txGo(() => ensureTrack('bathhouse-row'), () => { App.row = { bracket: b, heats: [] }; loadCourse('bathhouse-row'); show('rowIntro', { team: st.team, bracket: b, choosing: true }); }, 'Rules of the Row', RMSG, () => teamMode(st), tx);
+  }
+  if (st.mode === 'timetrial') return txGo(() => ensurePar(), () => show('courses', { list: builtCourses(), trial: true }), 'Time Trial par targets', TMSG, () => teamMode(st), tx);
+  return (end(tx), Promise.resolve(null));
+}
+function onMenu(act, data = {}) {
+  if (ASYNC.test(act) && txA) return txA.p;
+  if (!ASYNC.test(act) && !STAY.test(act)) { cancelTx(); clrErr(); }
+  const A = App;
+  if (act === 'teamOk') return ltx((tx) => {
+    const F = A.flow ||= {}; persistSave({ lastTeam: F.team });
+    // A sibling may have replaced this profile since the preview opened.
+    if (A.save.lastTeam !== F.team) { end(tx); showTeams(A.save.lastTeam, true); return null; }
+    if (/^(battle|row|timetrial)$/.test(F.mode)) return { mode: F.mode, team: F.team, classId: F.classId };
+    end(tx); show('classes', { focus: F.choice }); return null;
+  }, teamMode);
+  if (act === 'cup' || act === 'cupNew') return ltx((tx) => {
+    const F = A.flow ||= {}, cup = CUP_BY_ID[data.id];
+    // a cup that is not open (a stale card, a hand-edited choice) is never raced
+    if (!cup || !A.save.unlocked.cups.includes(cup.id)) return (end(tx), null);
+    // C4-04: a cup that can be continued is only replaced when the player says so
+    const kept = savedCup();
+    if (kept && (act === 'cup' || !sameCup(kept, F.replace))) { F.replace = kept; end(tx); show('replaceCup', { id: cup.id, keptName: kept.name, done: kept.round + 1, of: kept.tracks.length, newName: cup.name }); return null; }
+    const tracks = cup.tracks.filter((tid) => builtIds().includes(tid));
+    return tracks.length ? { cup, tracks, kept, team: F.team, classId: F.classId } : (end(tx), null);
+  }, (st, tx) => go({ mode: 'gp', track: st.tracks[0], team: st.team, classId: st.classId, seed: (Math.random() * 1e9) | 0 }, {
+    f: TRACK_BY_ID[st.tracks[0]]?.name || st.cup.name, d: 'Saved cup intact. Retry or go Back.', retry: () => onMenu(act, data),
+    commit() { A.gp = { id: cupId(), expected: st.kept, eligible: true, cup: st.cup.id, name: st.cup.name, tracks: st.tracks, round: 0, table: {} }; (A.flow ||= {}).replace = null; },
+  }, tx));
+  if (/^(cls|resetSave|trophy)$/.test(act)) {
+    const p = sr().firstElementChild, req = txQ;
+    return withSaveLock(() => { if (req === txQ && p === sr().firstElementChild) selectMenu(act, data); });
   }
   return selectMenu(act, data);
 }
-function selectMenu(act, data) {
-  const s = App.save;
-  const F = App.flow || (App.flow = {});
+function selectMenu(act, data = {}) {
+  const A = App, s = A.save, F = A.flow ||= {}, sa = A.screens.app, bc = builtCourses;
   switch (act) {
-    case 'battle':
-      App.flow = { mode: 'battle', team: s.lastTeam, classId: lastClass() };
-      showTeams(s.lastTeam);
-      break;
-    case 'row':
-      App.flow = { mode: 'row', team: s.lastTeam, classId: lastClass() };
-      showTeams(s.lastTeam);
-      break;
-    case 'rowStart': {
-      const pair = App.row.bracket.semis.find((p) => p.includes(F.team));
-      startRace({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: pair, tasks: App.row.bracket.tasks, label: 'Semifinal', classId: F.classId });
-      break;
-    }
-    case 'badge': {
-      const me = BADGE_TEAMS.includes(F.team) ? F.team : 'engine-six';
-      startRace({ mode: 'row', track: 'bathhouse-row', team: me, heatTeams: BADGE_TEAMS, stops: false, label: 'Battle of the Badge', exhibition: true, classId: F.classId });
-      break;
-    }
-    case 'rowIntroBack': App.screens.show('rowIntro', { team: F.team, bracket: App.row.bracket }); break;
-    case 'rowFinal': startRace({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: App.row.bracket.final, tasks: App.row.bracket.tasks, label: 'Final', classId: F.classId }); break;
+    case 'retryLoad': fail?.(); break;
+    case 'battle': case 'row': A.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
+    case 'rowStart': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.semis.find((p) => p.includes(F.team)), tasks: A.row.bracket.tasks, label: 'Semifinal', classId: F.classId }, { f: 'Rules of the Row' }); break;
+    case 'badge': go({ mode: 'row', track: 'bathhouse-row', team: BADGE_TEAMS.includes(F.team) ? F.team : 'engine-six', heatTeams: BADGE_TEAMS, stops: false, label: 'Battle of the Badge', exhibition: true, classId: F.classId }, { f: 'Battle of the Badge' }); break;
+    case 'rowIntroBack': show('rowIntro', { team: F.team, bracket: A.row.bracket }); break;
+    case 'rowFinal': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.final, tasks: A.row.bracket.tasks, label: 'Final', classId: F.classId }, { f: 'Rules of the Row Final' }); break;
     case 'rowAwards': showRowAwards(); break;
     case 'rowRetry': {
-      const R = App.row, previous = R.heats.indexOf(App.race);
-      if (previous >= 0) R.heats.length = previous;
-      if (App.race.row.label === 'Semifinal') R.bracket.final = null;
-      R.bracket.champion = null;
-      startRace({ ...App.raceOpts });
+      const R = A.row, prev = A.race;
+      go({ ...A.raceOpts }, { f: 'Rules of the Row', commit() {
+        const i = R.heats.indexOf(prev); if (i >= 0) R.heats.length = i;
+        if (prev?.row?.label === 'Semifinal') R.bracket.final = null; R.bracket.champion = null;
+      } });
       break;
     }
-    case 'fanVote':
-      App.row.vote = data.id;
-      showRowAwards();
-      App.screens.root.querySelector('[data-act="fanVote"][aria-pressed="true"]')?.focus();
-      break;
-    case 'gp': case 'quick': case 'timetrial':
-      App.flow = { mode: act, team: s.lastTeam, classId: lastClass() };
-      App.screens.app.setupOpen = null;
-      showTeams(s.lastTeam);
-      break;
-    case 'daily': App.screens.show('daily', dailyView()); break;
+    case 'fanVote': A.row.vote = data.id; showRowAwards(); qs('[data-act="fanVote"][aria-pressed="true"]')?.focus(); break;
+    case 'gp': case 'quick': case 'timetrial': A.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; sa.setupOpen = null; showTeams(s.lastTeam); break;
+    case 'daily': show('daily', dailyView()); break;
     case 'dailyGo': {
-      const p = App.dailyOffer;
-      if (!p || p.date !== today()) {
-        App.screens.show('daily', { ...dailyView(), changed: true });
-        break;
-      }
-      App.dailyOffer = null;
-      setPreview(null);
-      startRace({ mode: 'quick', count: 8, track: p.track, team: p.team, classId: p.classId, laps: p.laps, seed: p.seed, daily: p.date });
+      const p = A.dailyOffer;
+      if (!p || p.date !== today()) { show('daily', { ...dailyView(), changed: true }); break; }
+      go({ mode: 'quick', count: 8, track: p.track, team: p.team, classId: p.classId, laps: p.laps, seed: p.seed, daily: p.date }, { commit() { A.dailyOffer = null; } });
       break;
     }
-    case 'records': App.screens.show('records', recordsView()); break;
+    case 'records': show('records', recordsView()); break;
     case 'team': showTeams(data.id); break;
-    case 'teamOk': {
-      const panel = App.screens.root.firstElementChild;
-      persistSave({ lastTeam: F.team });
-      // A sibling may have replaced this profile since the preview opened.
-      if (s.lastTeam !== F.team) { showTeams(s.lastTeam, true); break; }
-      if (F.mode === 'battle') { setPreview(null); startRace({ mode: 'battle', track: 'hill-wheatley', team: F.team, classId: F.classId }); break; }
-      if (F.mode === 'row') {
-        App.row = { bracket: makeBracket(TEAMS.find((t) => t.id === F.team).div, F.team, makeRng((Math.random() * 1e9) | 0)), heats: [] };
-        ensureTrack('bathhouse-row').then(() => {
-          if (App.screens.root.firstElementChild !== panel) return;
-          loadCourse('bathhouse-row');
-          App.screens.show('rowIntro', { team: F.team, bracket: App.row.bracket, choosing: true });
-        });
-        break;
-      }
-      if (F.mode === 'timetrial') ensurePar().then(() => { if (App.screens.root.firstElementChild === panel) App.screens.show('courses', { list: builtCourses(), trial: true }); });
-      else App.screens.show('classes', { focus: F.choice });
-      break;
-    }
     case 'cls':
-      F.choice = `[data-id="${data.id}"]`;
-      F.classId = data.id; persistSave({ lastClass: data.id });
+      F.choice = `[data-id="${data.id}"]`; F.classId = data.id; persistSave({ lastClass: data.id });
       if (availableTeam(s, F.team) !== F.team) { showTeams(s.lastTeam, true); break; }
-      if (F.mode === 'gp') App.screens.show('cups', { built: builtCourses().map((c) => c.id) });
-      else App.screens.show('courses', { list: builtCourses(), trial: F.mode === 'timetrial' });
+      if (F.mode === 'gp') show('cups', { built: bc().map((c) => c.id) });
+      else show('courses', { list: bc(), trial: F.mode === 'timetrial' });
       break;
-    case 'cup': case 'cupNew': {
-      const cup = CUP_BY_ID[data.id];
-      // a cup that is not open (a stale card, a hand-edited choice) is never raced
-      if (!cup || !s.unlocked.cups.includes(cup.id)) break;
-      // C4-04: a cup that can be continued is only replaced when the player says so
-      const kept = savedCup();
-      if (kept && (act === 'cup' || !sameCup(kept, F.replace))) {
-        F.replace = kept;
-        App.screens.show('replaceCup', { id: cup.id, keptName: kept.name, done: kept.round + 1, of: kept.tracks.length, newName: cup.name });
-        break;
-      }
-      const tracks = cup.tracks.filter((id) => builtIds().includes(id));
-      App.gp = { id: cupId(), expected: kept, eligible: true, cup: cup.id, name: cup.name, tracks, round: 0, table: {} };
-      F.replace = null;
-      setPreview(null);
-      startRace({ mode: 'gp', track: tracks[0], team: F.team, classId: F.classId, seed: (Math.random() * 1e9) | 0 });
-      break;
-    }
     case 'course':
-      setPreview(null);
-      if (F.mode === 'timetrial') startRace({ mode: 'timetrial', count: 1, track: data.id, team: F.team, classId: 'scald' });
       // P-N06: the Quick Race setup
-      else startRace({ mode: 'quick', count: s.settings.raceRivals + 1, laps: s.settings.raceLaps, noItems: s.settings.raceItems === false, track: data.id, team: F.team, classId: F.classId });
+      go(F.mode === 'timetrial'
+        ? { mode: 'timetrial', count: 1, track: data.id, team: F.team, classId: 'scald' }
+        : { mode: 'quick', count: s.settings.raceRivals + 1, laps: s.settings.raceLaps, noItems: s.settings.raceItems === false, track: data.id, team: F.team, classId: F.classId });
       break;
     case 'nextRace': {
-      const g = App.gp;
-      g.round++;
+      const g = A.gp;
+      if (!g || g.recorded !== g.round || g.round + 1 >= g.tracks.length) break;
+      const r = g.round + 1;
       // S1-19: the grid follows the standings
-      startRace({ mode: 'gp', track: g.tracks[g.round], team: App.raceOpts.team, classId: App.raceOpts.classId, seed: App.raceOpts.seed + 17, rivals: g.rivals, order: gpRows().map((r) => r.team) });
+      go({ mode: 'gp', track: g.tracks[r], team: A.raceOpts?.team || g.team, classId: A.raceOpts?.classId || g.classId, seed: (A.raceOpts?.seed ?? g.seed ?? 0) + 17, rivals: g.rivals, order: gpRows().map((x) => x.team) }, { commit() { g.round = r; } });
       break;
     }
     case 'standingsGo': showStandings(); break;
@@ -772,70 +783,66 @@ function selectMenu(act, data) {
     // the laps, items and rivals chips under the Quick Race course list
     case 'raceOpt': {
       const v = data.v === 'true' ? true : data.v === 'false' ? false : +data.v;
-      setPreferences({ [data.k]: v });
-      App.screens.show('courses', { list: builtCourses(), trial: false });
-      App.screens.root.querySelector(`[data-act="raceOpt"][data-k="${data.k}"][data-v="${data.v}"]`)?.focus({ preventScroll: true });
-      return App.saving;
+      setPreferences({ [data.k]: v }); show('courses', { list: bc(), trial: false });
+      foc(qs(`[data-act="raceOpt"][data-k="${data.k}"][data-v="${data.v}"]`));
+      return A.saving;
     }
     // C4-14: the Race setup button opens and closes the chips on a phone
-    case 'raceSetup': {
-      App.screens.app.setupOpen = App.screens.root.querySelector('.setup-toggle')?.getAttribute('aria-expanded') !== 'true';
-      App.screens.show('courses', { list: builtCourses(), trial: false });
-      App.screens.root.querySelector('[data-act="raceSetup"]')?.focus({ preventScroll: true });
-      break;
-    }
+    case 'raceSetup':
+      sa.setupOpen = qs('.setup-toggle')?.getAttribute('aria-expanded') !== 'true';
+      show('courses', { list: bc(), trial: false }); foc(qs('[data-act="raceSetup"]')); break;
     // the Mirror switch on the course and cup screens
-    case 'mirror': {
+    case 'mirror':
       if (!s.unlocked.mirror) break;
       setPreferences({ mirror: data.v === 'true' });
-      if (App.screens.cur === 'cups') App.screens.show('cups', { built: builtCourses().map((c) => c.id) });
-      else App.screens.show('courses', { list: builtCourses(), trial: F.mode === 'timetrial' });
-      return App.saving;
+      curS() === 'cups' ? show('cups', { built: bc().map((c) => c.id) }) : show('courses', { list: bc(), trial: F.mode === 'timetrial' });
+      return A.saving;
+    case 'help': sa.helpAll = false; show('help'); break;
+    case 'helpAll': sa.helpAll = !sa.helpAll; show('help'); foc(qs('[data-act="helpAll"]')); break;
+    case 'credits': show('credits'); break;
+    case 'controls': {
+      const retry = () => txGo(() => ensureTeach(), () => tch()?.api && controlsScreen(), 'Controls', 'Key settings unavailable. Retry or select Done.', retry);
+      retry(); break;
     }
-    case 'help': App.screens.app.helpAll = false; App.screens.show('help'); break;
-    case 'helpAll': App.screens.app.helpAll = !App.screens.app.helpAll; App.screens.show('help'); App.screens.root.querySelector('[data-act="helpAll"]')?.focus({ preventScroll: true }); break;
-    case 'credits': App.screens.show('credits'); break;
-    case 'controls': ensureTeach().then(() => { if (window.TR_TEACH && window.TR_TEACH.api) controlsScreen(); }); break;
-    case 'rebind': App.capture = data.a; controlsScreen({ capture: data.a }); break;
-    case 'rebindReset': setPreferences({ keys: null }); controlsScreen({ msg: 'Keys are back to their defaults.' }); return App.saving;
-    case 'settings': App.capture = null; App.prevScreen = App.screens.cur; App.screens.show('settings'); break;
+    case 'rebind': A.capture = data.a; controlsScreen({ capture: data.a }); break;
+    case 'rebindReset': setPreferences({ keys: null }); controlsScreen({ msg: 'Keys are back to their defaults.' }); return A.saving;
+    case 'settings': A.capture = null; A.prevScreen = curS(); show('settings'); break;
     case 'back':
-      if (App.scene === 'race' && App.paused) App.screens.show('pause', { fact: App.pauseFact });
-      else if (['classes', 'rowIntro'].includes(App.screens.cur) || (App.screens.cur === 'courses' && F.mode === 'timetrial')) showTeams(F.team, true);
-      else if (['courses', 'cups'].includes(App.screens.cur)) App.screens.show('classes', { focus: F.choice });
+      if (A.scene === 'race' && A.paused) show('pause', { fact: A.pauseFact });
+      else if (['classes', 'rowIntro'].includes(curS()) || (curS() === 'courses' && F.mode === 'timetrial')) showTeams(F.team, true);
+      else if (['courses', 'cups'].includes(curS())) show('classes', { focus: F.choice });
       else {
         // Keep my cup exits setup to Continue. Back from the roster restores its mode.
-        const focus = App.screens.cur === 'teams' ? `[data-act="${F.mode}"]` : null;
-        titleTub(); App.screens.show('title', { focus });
+        const focus = curS() === 'teams' ? `[data-act="${F.mode}"]` : null;
+        titleTub(); show('title', { focus });
       }
       break;
     case 'continueCup': {
       const c = savedCup();
-      if (!c) { refreshCup(); App.screens.show('title'); break; }
+      if (!c) { refreshCup(); show('title'); break; }
       setPreview(null);
-      App.gp = { ...c, expected: c, recorded: c.round, eligible: c.eligible === true && !!c.runId && !c.id.startsWith('legacy-') };
-      App.raceOpts = { team: c.team, classId: c.classId, seed: c.seed };
-      App.flow = { mode: 'gp', team: c.team, classId: c.classId };
-      showStandings();
-      break;
+      A.gp = { ...c, expected: c, recorded: c.round, eligible: c.eligible === true && !!c.runId && !c.id.startsWith('legacy-') };
+      A.raceOpts = { team: c.team, classId: c.classId, seed: c.seed };
+      A.flow = { mode: 'gp', team: c.team, classId: c.classId };
+      showStandings(); break;
     }
     case 'resume': togglePause(false); break;
     case 'resetSave': persistSave({ reset: true, expected: data.expected }); break;
     // the day's race keeps its seed
-    case 'restart': startRace({ ...App.raceOpts, seed: App.raceOpts.daily ? App.raceOpts.seed : App.raceOpts.seed + 1 }); break;
+    case 'restart': go({ ...A.raceOpts, seed: A.raceOpts.daily ? A.raceOpts.seed : A.raceOpts.seed + 1 }); break;
     // abandoning a cup needs a second, deliberate press; Back and Esc never reach this button
     case 'quitCup': {
-      const b = App.screens.root.querySelector('[data-act="quitCup"]');
+      const b = qs('[data-act="quitCup"]');
       if (b && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Quit cup? Press again'; break; }
-      App.gp = null; gotoTitle(); break;
+      A.gp = null; gotoTitle(); break;
     }
-    case 'quit': App.gp = null; gotoTitle(); break;
+    case 'quit': A.gp = null; gotoTitle(); break;
     case 'set': {
       let v = data.v;
       if (v === 'true') v = true; else if (v === 'false') v = false; else if (data.k === 'hudScale' || data.k === 'volume' || data.k === 'musicVol') v = +v;
       setPreferences({ [data.k]: v });
-      if (data.k !== 'reducedMotion') App.screens.show('settings');
-      return App.saving;
+      if (data.k !== 'reducedMotion') show('settings');
+      return A.saving;
     }
     default: break;
   }
@@ -854,7 +861,7 @@ function onHeatDone(r) {
   const R = App.row, label = r.row.label;
   const me = r.results.find((x) => x.human);
   if (label === 'Battle of the Badge') {
-    App.screens.show('rowResult', { results: r.results, title: 'BATTLE OF THE BADGE', msg: 'Exhibition heat: fire, police and sheriff teams, no judge stops.', next: { act: 'rowIntroBack', label: 'Back to the bracket' } });
+    show('rowResult', { results: r.results, title: 'BATTLE OF THE BADGE', msg: 'Exhibition heat: fire, police and sheriff teams, no judge stops.', next: { act: 'rowIntroBack', label: 'Back to the bracket' } });
     return;
   }
   R.heats.push(r);
@@ -865,11 +872,11 @@ function onHeatDone(r) {
     const myWin = humanWin(r);
     R.bracket.final = [heatWinner(r), heatWinner(oh)].filter(Boolean);
     const msg = myWin ? `You won your heat! ${heatWinner(oh) ? 'The other semifinal went to ' + teamName(heatWinner(oh)) + '.' : 'No one qualified in the other semifinal.'}` : me && me.dq ? `Disqualified: ${me.dq}.` : 'Out in the semifinal.';
-    App.screens.show('rowResult', { results: r.results, title: myWin ? 'INTO THE FINAL!' : 'SEMIFINAL', msg, next: myWin ? { act: 'rowFinal', label: 'Race the final' } : { act: 'rowAwards', label: 'Final and awards' } });
+    show('rowResult', { results: r.results, title: myWin ? 'INTO THE FINAL!' : 'SEMIFINAL', msg, next: myWin ? { act: 'rowFinal', label: 'Race the final' } : { act: 'rowAwards', label: 'Final and awards' } });
   } else {
     R.bracket.champion = heatWinner(r);
     const won = humanWin(r);
-    App.screens.show('rowResult', { results: r.results, title: won ? 'DIVISION CHAMPS!' : 'FINAL', msg: won ? 'You win the Division Cup!' : me && me.dq ? `Disqualified: ${me.dq}.` : `${teamName(R.bracket.champion)} take the Division Cup.`, next: { act: 'rowAwards', label: 'Awards ceremony' } });
+    show('rowResult', { results: r.results, title: won ? 'DIVISION CHAMPS!' : 'FINAL', msg: won ? 'You win the Division Cup!' : me && me.dq ? `Disqualified: ${me.dq}.` : `${teamName(R.bracket.champion)} take the Division Cup.`, next: { act: 'rowAwards', label: 'Awards ceremony' } });
   }
 }
 function teamName(id) { const t = TEAMS.find((x) => x.id === id); return t ? t.name : '–'; }
@@ -879,7 +886,7 @@ function showRowAwards() {
     if (R.bracket.final && R.bracket.final.length === 2 && !R.bracket.final.includes(App.flow.team)) { const fh = simulateHeat(R.bracket.final, 'Final', R.bracket.tasks); R.heats.push(fh); R.bracket.champion = heatWinner(fh); }
     else if (R.bracket.final && R.bracket.final.length === 1) R.bracket.champion = R.bracket.final[0];
   }
-  App.screens.show('awards', { a: awards(R.heats, null, R.vote), champion: R.bracket.champion, division: R.bracket.division });
+  show('awards', { a: awards(R.heats, null, R.vote), champion: R.bracket.champion, division: R.bracket.division });
 }
 
 // What the Daily Race and Records screens show: the saved results against today's date
@@ -896,7 +903,7 @@ function recordsView() {
 function showTeams(id, returning) {
   id = availableTeam(App.save, id);
   (App.flow || (App.flow = {})).team = id;
-  App.screens.show('teams', { sel: id, focus: returning && '.tcard.sel' });
+  show('teams', { sel: id, focus: returning && '.tcard.sel' });
   setPreview(id);
 }
 
@@ -920,6 +927,8 @@ function setPreview(teamId) {
 function prepareLeg(r) {
   const g = App.gp;
   if (!g || g.recorded === g.round) return;
+  const sequential = g.recorded == null ? g.round === 0 : g.round === g.recorded + 1;
+  if (!sequential) { g.eligible = false; return; }
   g.recorded = g.round;
   g.rivals = g.rivals || r.karts.filter((k) => !k.human).map((k) => k.team);
   for (const res of r.results) {
@@ -927,7 +936,7 @@ function prepareLeg(r) {
     row.points += res.points; row.clean += res.clean ? 1 : 0; row.bribes += res.tickets || 0;
   }
   const o = App.raceOpts;
-  g.eligible = !!(g.eligible && !o.autoplay && !o.unranked && r.results.some(x => x.human && x.eligible) &&
+  g.eligible = !!(g.eligible && sequential && !o.autoplay && !o.unranked && r.results.some(x => x.human && x.eligible) &&
     r.trackId === g.tracks[g.round] && r.laps === 3 && r.results.length === 8);
   g.runId ||= cupId();
   const next = { v: 1, id: g.id, revision: cupId(), cup: g.cup, name: g.name, tracks: g.tracks,
@@ -952,7 +961,7 @@ function gpRows() {
 }
 function showStandings() {
   const g = App.gp, final = g.round >= g.tracks.length - 1;
-  App.screens.show('standings', { rows: gpRows(), round: g.round + 1, rounds: g.tracks.length, cupName: g.name, final, unsaved: !!g.unsaved });
+  show('standings', { rows: gpRows(), round: g.round + 1, rounds: g.tracks.length, cupName: g.name, final, unsaved: !!g.unsaved });
 }
 function showTrophy() {
   const g = App.gp;
@@ -961,7 +970,7 @@ function showTrophy() {
   if (g.unsaved && storeCup(g.unsaved, g.expected)) { g.expected = g.unsaved; g.unsaved = null; }
   const current = loadCup();
   if (!saveProblem() && !sameCup(current, g.expected)) {
-    App.screens.show('trophy', { place, cupName: g.name, changed: true });
+    show('trophy', { place, cupName: g.name, changed: true });
     App.gp = null;
     refreshCup();
     return;
@@ -971,7 +980,7 @@ function showTrophy() {
   const unlockedTeam = saved.unlockedTeam, unlockedClass = saved.unlockedClass || null, unlockedCup = saved.unlockedCup || null, unlockedMirror = !!saved.unlockedMirror;
   if (saved.stored && g.expected?.id === g.id) clearCup(g.expected);
   refreshCup();
-  App.screens.show('trophy', { place, cupName: g.name, unlockedTeam, unlockedClass, unlockedCup, unlockedMirror, retry: !saved.stored });
+  show('trophy', { place, cupName: g.name, unlockedTeam, unlockedClass, unlockedCup, unlockedMirror, retry: !saved.stored });
   // S4-22
   sfx('trophy', place);
   // S5-06: a chime after the fanfare for what the cup opened
@@ -985,7 +994,7 @@ function playerFeedback(me, events = me.events) {
   for (const e of events) {
     if (me.out && e.type !== 'drained') continue;
     if (e.type === 'drained') { releaseTouch(); $('#touch').style.display = 'none'; }
-    if (e.type === 'jug') { sfx('splash'); App.hud.flash('Fountain +' + e.gain.toFixed(1) + ' gal', 'lap'); }
+    if (e.type === 'jug') { sfx('splash'); fl('Fountain +' + e.gain.toFixed(1) + ' gal', 'lap'); }
     const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', taskMiss: 'bump', blocked: 'snap', drained: 'splash', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
     // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage)
     if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'taskMiss' ? 5 : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
@@ -994,25 +1003,25 @@ function playerFeedback(me, events = me.events) {
     if (e.type === 'incoming') { sfxPan('alert', (App.mirror ? -1 : 1) * e.side * 0.7); App.hud.say('Incoming'); }
     // S5-19: wall, bump, land, boost, fumble; the rest are not felt
     haptic(e.type === 'wall' ? (e.v > 3 ? 'wall' : '') : e.type === 'charge' ? (e.stage >= 2 ? 'hot' : 'warm') : e.type);
-    if (e.type === 'boost') { App.hud.flash(e.kind === 'hot' ? 'HOT STEAM!' : e.kind === 'start' ? 'GREAT START!' : e.kind === 'whim' ? 'JUDGES’ HEAD START!' : 'WARM STEAM', 'boost', 1); App.cam.punch = e.kind === 'hot' ? 6 : 4; App.cam.shake = Math.max(App.cam.shake, 0.25); }
-    else if (e.type === 'falsestart') App.hud.flash('FALSE START! Too early on Push', 'bad', 1.6);
+    if (e.type === 'boost') { fl(e.kind === 'hot' ? 'HOT STEAM!' : e.kind === 'start' ? 'GREAT START!' : e.kind === 'whim' ? 'JUDGES’ HEAD START!' : 'WARM STEAM', 'boost', 1); App.cam.punch = e.kind === 'hot' ? 6 : 4; App.cam.shake = Math.max(App.cam.shake, 0.25); }
+    else if (e.type === 'falsestart') fl('FALSE START! Too early on Push', 'bad', 1.6);
     else if (e.type === 'fumble') App.cam.shake = 0.8;
     // S2-02: say what it is
-    else if (e.type === 'pickup' && ITEMS[e.item] && !(App.hud.callT > 0)) App.hud.flash(ITEMS[e.item].name + ': ' + ITEMS[e.item].tip, 'lap', 1.6);
+    else if (e.type === 'pickup' && ITEMS[e.item] && !(App.hud.callT > 0)) fl(ITEMS[e.item].name + ': ' + ITEMS[e.item].tip, 'lap', 1.6);
     else if (e.type === 'wall' && e.v > 7) App.cam.shake = Math.min(1, e.v / 14);
     else if (e.type === 'land' && e.v > 7) App.cam.shake = 0.4;
     else if (e.type === 'hit') {
       App.cam.shake = 0.7; App.cam.punch = 3;
       // S4-04: a rival's captain answers the first hit from their team in a race
       const r = App.race, o = r.karts[e.owner], tm = o && !o.human && TEAM_BY_ID[o.team], said = (r.said = r.said || new Set());
-      if (tm && !e.blocked && !said.has(o.team) && !(App.hud.callT > 0)) { said.add(o.team); App.hud.flash(`${tm.captain}: “${tm.say}”`, 'lap', 1.6); }
+      if (tm && !e.blocked && !said.has(o.team) && !(App.hud.callT > 0)) { said.add(o.team); fl(`${tm.captain}: “${tm.say}”`, 'lap', 1.6); }
     }
     else if (e.type === 'bump') App.cam.shake = Math.max(App.cam.shake, 0.35);
-    else if (e.type === 'fall') App.hud.flash('Over the edge! The refs will tow you back', 'bad', 2);
-    else if (e.type === 'bribe') App.hud.flash('Bribe accepted: HEAD START!', 'boost', 1.4);
-    else if (e.type === 'blocked') App.hud.flash('Blocked by your loofah!', 'lap', 1);
-    else if (e.type === 'scored') App.hud.flash('Splash! Got one!', 'lap', 0.9);
-    else if (e.type === 'sprayed') App.hud.flash('Getting soaked!', 'bad', 0.8);
+    else if (e.type === 'fall') fl('Over the edge! The refs will tow you back', 'bad', 2);
+    else if (e.type === 'bribe') fl('Bribe accepted: HEAD START!', 'boost', 1.4);
+    else if (e.type === 'blocked') fl('Blocked by your loofah!', 'lap', 1);
+    else if (e.type === 'scored') fl('Splash! Got one!', 'lap', 0.9);
+    else if (e.type === 'sprayed') fl('Getting soaked!', 'bad', 0.8);
   }
 }
 // test hooks that act on a kart outside a sim step (act('hit')) hand its events to the frame here, as a step would
@@ -1072,9 +1081,9 @@ function stepOnce() {
   if (me && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty }); }
   for (const e of r.events) {
     if (me && e.kart === me.id && e.type === 'lap') { if (e.lap === r.laps) setIntensity(1); if (e.lap > r.laps) sfx('finish', r.finishOrder.indexOf(me.id) + 1 || me.place); else sfx(e.lap === r.laps ? 'finalLap' : 'lap'); }
-    if (me && e.kart === me.id && e.type === 'lap') App.hud.flash(e.lap === r.laps ? 'FINAL LAP!' : e.lap > r.laps ? 'FINISH!' : `LAP ${e.lap}`, 'lap', 1.4);
+    if (me && e.kart === me.id && e.type === 'lap') fl(e.lap === r.laps ? 'FINAL LAP!' : e.lap > r.laps ? 'FINISH!' : `LAP ${e.lap}`, 'lap', 1.4);
   }
-  if (me && !me.out && me.water.gal <= 0.01 && !App._dryShown) { App.hud.flash('BONE DRY!', 'bad', 1.4); sfx('dry'); App._dryShown = true; }
+  if (me && !me.out && me.water.gal <= 0.01 && !App._dryShown) { fl('BONE DRY!', 'bad', 1.4); sfx('dry'); App._dryShown = true; }
   if (me && me.water.gal > 1) App._dryShown = false;
   // S5-21: two ticks at 5 gallons, once until the tub is above 6 again
   if (me && !me.out && r.phase === 'race' && me.water.gal <= LOW_WATER && !App._lowShown) { sfx('low'); App._lowShown = true; }
@@ -1083,12 +1092,11 @@ function stepOnce() {
 }
 
 function settleRace(r) {
-  if (!App._resultsShown) {
-    App._resultsShown = true;
-    releaseTouch();
-    App.held = null;
-    setIntensity(0);
-    if (window.TR_TEACH) window.TR_TEACH.tipFinish();
+  const A = App;
+  if (!A._resultsShown) {
+    A._resultsShown = true;
+    releaseTouch(); A.held = null; setIntensity(0);
+    if (tch()) tch().tipFinish();
     playTheme('results');
     const me = r.player >= 0 ? r.karts[r.player] : null;
     let record = null;
@@ -1097,32 +1105,32 @@ function settleRace(r) {
     const human = r.results.find(x => x.human);
     if (me && human?.eligible && r.mode !== 'row' && r.mode !== 'battle' && !custom) {
       const lap = me.lapTimes.length ? Math.min(...me.lapTimes.slice(1).concat(me.lapTimes.length === 1 ? me.lapTimes : [])) : null;
-      record = { track: App.track.id, finishT: me.finishT,
+      record = { track: A.track.id, finishT: me.finishT,
         value: { race: +me.finishT.toFixed(3), lap: lap ? +lap.toFixed(3) : null, team: me.team, cls: r.classId },
-        ghost: App.rec && App.rec.t.length > 10 ? packGhost(App.rec, { team: me.team, total: +me.finishT.toFixed(3) }) : null };
+        ghost: A.rec && A.rec.t.length > 10 ? packGhost(A.rec, { team: me.team, total: +me.finishT.toFixed(3) }) : null };
     }
     // Time Trial runs of the par length are scored against the par ghost's medal times
     const trial = record && r.mode === 'timetrial' && r.classId === 'scald' && r.laps === PAR_LAPS && parOf(record.track)
       ? { track: record.track, race: record.value.race, lap: record.value.lap, medal: medalFor(record.track, record.finishT), ghost: record.ghost } : null;
     // the Daily Race is its own board: its fixed field and short length never touch a course's best time
-    const daily = App.raceOpts.daily && human?.eligible ? { date: App.raceOpts.daily, track: App.track.id, team: human.team, place: human.place, time: +human.time.toFixed(3) } : null;
+    const daily = A.raceOpts.daily && human?.eligible ? { date: A.raceOpts.daily, track: A.track.id, team: human.team, place: human.place, time: +human.time.toFixed(3) } : null;
     if (daily) record = null;
     const intent = { race: { token: r, won: humanWin(r), record, trial, daily, spilled: human?.spilled ?? me?.water.spilled ?? 0 },
       leg: r.mode === 'gp' ? prepareLeg(r) : null };
     const describe = (saved, model) => {
-      App.newRecord = !!saved.recordAccepted && (saved.hadBest || r.mode === 'timetrial');
-      App.trialResult = trial ? { ...trial, ghost: undefined, medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, times: medalTimes(trial.track), parLap: parOf(trial.track).lap } : null;
-      App.dailyResult = daily ? { ...daily, local: model.daily[daily.date], streak: saved.streak, streakBest: !!saved.streakBest, first: !!saved.dailyFirst, better: !!saved.dailyBest } : null;
+      A.newRecord = !!saved.recordAccepted && (saved.hadBest || r.mode === 'timetrial');
+      A.trialResult = trial ? { ...trial, ghost: undefined, medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, times: medalTimes(trial.track), parLap: parOf(trial.track).lap } : null;
+      A.dailyResult = daily ? { ...daily, local: model.daily[daily.date], streak: saved.streak, streakBest: !!saved.streakBest, first: !!saved.dailyFirst, better: !!saved.dailyBest } : null;
     };
     // Score, medal and ghost become observable at the same boundary.
-    App.settling = queueSave(intent, () => {
+    A.settling = queueSave(intent, () => {
       const saved = persistSave(intent);
-      if (App.race !== r) return;
-      describe(saved, App.save);
-      if (App.trialResult && App.trialResult.medalNew) sfx('cheer');
+      if (A.race !== r) return;
+      describe(saved, A.save);
+      if (A.trialResult?.medalNew) sfx('cheer');
       if (intent.leg) recordGp(intent.leg);
-      if (r.mode === 'row') { setTimeout(() => { if (App.race === r) onHeatDone(r); }, window.__TEST__ ? 0 : 1200); return; }
-      setTimeout(() => { if (App.race !== r) return; App.screens.show('results', { results: r.results, laps: r.laps, trackName: App.track.name, gp: r.mode === 'gp', newRecord: App.newRecord, mode: r.mode, trial: App.trialResult, daily: App.dailyResult, fact: nextFact(), custom: custom && !daily && r.mode === 'quick' }); if (App.newRecord || (App.trialResult && App.trialResult.medalNew)) sfx('record'); }, window.__TEST__ ? 0 : App.skipped ? 300 : 1500);
+      if (r.mode === 'row') { setTimeout(() => { if (A.race === r) onHeatDone(r); }, window.__TEST__ ? 0 : 1200); return; }
+      setTimeout(() => { if (A.race !== r) return; show('results', { results: r.results, laps: r.laps, trackName: A.track.name, gp: r.mode === 'gp', newRecord: A.newRecord, mode: r.mode, trial: A.trialResult, daily: A.dailyResult, fact: nextFact(), custom: custom && !daily && r.mode === 'quick' }); if (A.newRecord || A.trialResult?.medalNew) sfx('record'); }, window.__TEST__ ? 0 : A.skipped ? 300 : 1500);
     });
   }
 }
@@ -1151,53 +1159,50 @@ function frame(t) {
 }
 
 function frameStep(t) {
-  if (document.hidden) { App.last = 0; return; }
-  const t0 = performance.now();
-  const now = t / 1000;
-  let dt = App.last ? now - App.last : 0;
-  App.last = now;
+  const A = App;
+  if (document.hidden) { A.last = 0; return; }
+  const t0 = performance.now(), now = t / 1000;
+  let dt = A.last ? now - A.last : 0;
+  A.last = now;
   dt = Math.min(0.25, Math.max(0, dt));
   // review captures freeze the render clock (act('clock')): animation, particles and HUD timers hold still, and
   // moving the frozen clock forward hands exactly that step to one frame (motion strips)
-  if (App.clock != null) dt = Math.min(0.25, Math.max(0, App.clock - App.time));
+  if (A.clock != null) dt = Math.min(0.25, Math.max(0, A.clock - A.time));
   pollGamepads();
   if (INPUT.padPress) { INPUT.padPress = false; wakeAudio(); }
-  setMuffle(!!App.paused && App.scene === 'race');
+  setMuffle(!!A.paused && A.scene === 'race');
   const m = consumeMenu();
   if (consumePause() && pauseKeyLive()) togglePause();
-  if (App.screens.cur) App.screens.nav(m);
+  if (curS()) A.screens.nav(m);
   else if (m.ok && skipReady()) skipToResults();
   showSaveStatus();
-  const r = App.race;
+  const r = A.race;
   // Capture the hold before decrementing the countdown. Its final frame is still frozen.
-  const held = App.scene === 'race' && (App.paused || App.resumeT > 0);
-  if (held !== App.visualHold) {
-    App.visualHold = held;
-    App.hud.root.classList.toggle('held', held);
-  }
-  if (!held) App.time = App.clock ?? App.time + dt;
-  const still = App.reducedMotion && App.scene !== 'race' && App.clock == null && now - App.lastDraw < 0.1;
+  const held = A.scene === 'race' && (A.paused || A.resumeT > 0);
+  if (held !== A.visualHold) { A.visualHold = held; A.hud.root.classList.toggle('held', held); }
+  if (!held) A.time = A.clock ?? A.time + dt;
+  const still = A.reducedMotion && A.scene !== 'race' && A.clock == null && now - A.lastDraw < 0.1;
   // frames the still-menu throttle left undrawn, for the tests to count by state
-  if (still) App.throttled++;
+  if (still) A.throttled++;
   // the finish line, the results or a quit ends the guard: step off its history entry
-  if (App.backGuard.armed && !App.backGuard.isLive()) App.backGuard.disarm();
-  if (App.scene === 'race' && r) {
-    if (App.skipped && r.mode === 'gp' && r.phase === 'race' && !held) {
-      advanceFinish(r, App.track);
+  if (A.backGuard.armed && !A.backGuard.isLive()) A.backGuard.disarm();
+  if (A.scene === 'race' && r) {
+    if (A.skipped && r.mode === 'gp' && r.phase === 'race' && !held) {
+      advanceFinish(r, A.track);
       if (r.phase === 'done') settleRace(r);
-    } else if (!App.paused && !App.testPaused && App.resumeT > 0) resumeCountdown(dt);
-    else if (!App.paused && !App.testPaused) {
-      App.acc += dt;
+    } else if (!A.paused && !A.testPaused && A.resumeT > 0) resumeCountdown(dt);
+    else if (!A.paused && !A.testPaused) {
+      A.acc += dt;
       let n = 0;
-      while (App.acc >= DT && n < 15) { stepOnce(); App.acc -= DT; n++; }
-      if (n === 15) App.acc = 0;
+      while (A.acc >= DT && n < 15) { stepOnce(); A.acc -= DT; n++; }
+      if (n === 15) A.acc = 0;
     }
-    const alpha = App.testPaused ? 1 : App.acc / DT;
+    const alpha = A.testPaused ? 1 : A.acc / DT;
     drawRace(r, alpha, held ? 0 : dt, held);
     skipPrompt();
-    audioFrame(r, dt, !App.paused && !App.testPaused && !(App.resumeT > 0));
-    const down = App.governor.frame(dt, !App.paused && !App.testPaused, App.cpuMs, r.phase !== 'countdown');
-    if (r.phase === 'done') App.governor.endRace();
+    audioFrame(r, dt, !A.paused && !A.testPaused && !(A.resumeT > 0));
+    const down = A.governor.frame(dt, !A.paused && !A.testPaused, A.cpuMs, r.phase !== 'countdown');
+    if (r.phase === 'done') A.governor.endRace();
     if (down) stepTierDown(down);
   } else {
     tubLoop(null, dt, false);
@@ -1205,17 +1210,17 @@ function frameStep(t) {
     if (!still) drawAttract(dt);
   }
   // S6-07: a menu under Reduced motion is a still scene, so it is drawn ten times a second at most; a hidden page is not drawn at all
-  if (still || App.glLost) return;
-  App.lastDraw = now; App.drawn++;
+  if (still || A.glLost) return;
+  A.lastDraw = now; A.drawn++;
   // the shadow map follows the action: a little ahead of the chased tub, or ahead of the attract camera
-  if (App.shadow) {
-    const cam = App.renderer.camera, p = App.scene === 'race' && App.camPose && !App.camOverride ? App.camPose.pose : null;
-    if (p) App.renderer.shadowFocus = [p.x + Math.sin(p.yaw) * 12, p.y, p.z + Math.cos(p.yaw) * 12];
-    else { cam.getWorldDirection(SHADOW_DIR); App.renderer.shadowFocus = [cam.position.x + SHADOW_DIR.x * 22, cam.position.y - 4, cam.position.z + SHADOW_DIR.z * 22]; }
+  if (A.shadow) {
+    const cam = A.renderer.camera, p = A.scene === 'race' && A.camPose && !A.camOverride ? A.camPose.pose : null;
+    if (p) A.renderer.shadowFocus = [p.x + Math.sin(p.yaw) * 12, p.y, p.z + Math.cos(p.yaw) * 12];
+    else { cam.getWorldDirection(SHADOW_DIR); A.renderer.shadowFocus = [cam.position.x + SHADOW_DIR.x * 22, cam.position.y - 4, cam.position.z + SHADOW_DIR.z * 22]; }
   }
-  App.renderer.render(App.motionTime);
+  A.renderer.render(A.motionTime);
   const ms = performance.now() - t0;
-  App.cpuMs = App.cpuMs == null ? ms : App.cpuMs * 0.9 + ms * 0.1;
+  A.cpuMs = A.cpuMs == null ? ms : A.cpuMs * 0.9 + ms * 0.1;
 }
 
 let SHADOW_DIR = null;
@@ -1227,21 +1232,14 @@ function crowded(r) {
   return !!me && r.karts.filter((o) => o !== me && ((o.s - me.s + L) % L) < reach).length >= 3;
 }
 function drawRace(r, alpha, dt, held) {
-  const tr = App.track;
-  const watching = r.karts[r.player]?.out;
-  if (watching && (!r.watch || r.watch.out)) {
-    r.watch = r.karts.find(k => k.place === 1 && !k.out);
-    App.cam.snap();
-  }
+  const A = App, tr = A.track, watching = r.karts[r.player]?.out;
+  if (watching && (!r.watch || r.watch.out)) { r.watch = r.karts.find(k => k.place === 1 && !k.out); A.cam.snap(); }
   const follow = watching && r.watch ? r.watch.id : r.player;
   for (let i = 0; i < r.karts.length; i++) {
-    const k = r.karts[i], view = App.views[i];
+    const k = r.karts[i], view = A.views[i];
     if (k.out) { view.mesh.visible = view.shadow.visible = false; continue; }
-    const p = App.prev[i] || k;
-    const pose = view.pose || (view.pose = { x: 0, y: 0, z: 0, yaw: 0, groundY: 0, gn: null });
-    pose.x = p.x + (k.x - p.x) * alpha;
-    pose.y = p.y + (k.y - p.y) * alpha;
-    pose.z = p.z + (k.z - p.z) * alpha;
+    const p = A.prev[i] || k, pose = view.pose || (view.pose = { x: 0, y: 0, z: 0, yaw: 0, groundY: 0, gn: null });
+    pose.x = p.x + (k.x - p.x) * alpha; pose.y = p.y + (k.y - p.y) * alpha; pose.z = p.z + (k.z - p.z) * alpha;
     pose.yaw = lerpAngle(p.yaw, k.yaw, alpha);
     // The contact plane depends only on the baked terrain, interpolated x/z and
     // the route hint (nearby switchbacks can have very different heights).
@@ -1254,54 +1252,52 @@ function drawRace(r, alpha, dt, held) {
       contact = view.contact = { track: tr, x: pose.x, z: pose.z, s: k.s, h, gn: [-hx / gl, 2.4 / gl, -hz / gl] };
     }
     pose.groundY = contact.h; pose.gn = contact.gn;
-    view.update(k, pose, dt, App.motionTime, App.reducedMotion);
+    view.update(k, pose, dt, A.motionTime, A.reducedMotion);
     // a rival tub in the sightline from the chase camera to the player's tub steps aside (fades out over a short band,
     // since a half-faded tub that close reads as a ghost) so the player's own tub stays in view; never in close-ups
     if (i !== follow && follow >= 0) {
-      const cam = App.renderer.camera.position, pp = r.karts[follow], ax = pp.x - cam.x, az = pp.z - cam.z, l2 = ax * ax + az * az || 1;
+      const cam = A.renderer.camera.position, pp = r.karts[follow], ax = pp.x - cam.x, az = pp.z - cam.z, l2 = ax * ax + az * az || 1;
       const t = Math.max(0, Math.min(1, ((pose.x - cam.x) * ax + (pose.z - cam.z) * az) / l2)), off = Math.hypot(pose.x - cam.x - ax * t, pose.z - cam.z - az * t);
-      const fade = !App.camOverride && t > 0.02 && t < 0.9 && off < 2.4 ? Math.min(1, (2.4 - off) / 0.5) : 0;
+      const fade = !A.camOverride && t > 0.02 && t < 0.9 && off < 2.4 ? Math.min(1, (2.4 - off) / 0.5) : 0;
       view.mat.uniforms.uFade.value = fade; view.shadow.visible = fade < 0.5;
     }
     else if (watching) { view.mat.uniforms.uFade.value = 0; view.shadow.visible = true; }
-    if (i === follow || (r.player < 0 && i === 0)) { App.camPose = { k, pose }; setFocus(pose.x, pose.y, pose.z); }
+    if (i === follow || (r.player < 0 && i === 0)) { A.camPose = { k, pose }; setFocus(pose.x, pose.y, pose.z); }
   }
-  App.footBlobs.set(r.battle ? App.views.filter((v,i) => !r.karts[i].out) : App.views);
+  A.footBlobs.set(r.battle ? A.views.filter((v, i) => !r.karts[i].out) : A.views);
   // the player's marker waits out the countdown (READY sits where it floats)
-  const pv = App.views[r.player];
+  const pv = A.views[r.player];
   if (pv && pv.marker) pv.marker.visible = r.phase !== 'countdown';
-  drawGhost(App.ghost, App.ghostView, r, dt);
-  drawGhost(App.par, App.parView, r, dt);
+  drawGhost(A.ghost, A.ghostView, r, dt); drawGhost(A.par, A.parView, r, dt);
   const lookBack = !watching && (INPUT.back || INPUT.pad?.back);
-  if (App.camPose) {
-    App.cam.update(App.camPose.k, App.camPose.pose, held ? 0 : dt || 1 / 60, {
-      crowded: crowded(r), fxDt: dt, lookBack, time: App.time, reducedMotion: App.reducedMotion, baseFov: App.renderer.baseFov, portrait: App.renderer.size.h > App.renderer.size.w,
-      groundAt: (x, z) => tr.surface(x, z, App.camPose.k.s).h,
+  if (A.camPose) {
+    A.cam.update(A.camPose.k, A.camPose.pose, held ? 0 : dt || 1 / 60, {
+      crowded: crowded(r), fxDt: dt, lookBack, time: A.time, reducedMotion: A.reducedMotion, baseFov: A.renderer.baseFov, portrait: A.renderer.size.h > A.renderer.size.w,
+      groundAt: (x, z) => tr.surface(x, z, A.camPose.k.s).h,
     });
   }
   // Parade of Tubs: during READY the camera sweeps from in front of the grid back to the chase view
-  if (r.phase === 'countdown' && App.camPose && !App.reducedMotion && !window.__TEST__) {
+  if (r.phase === 'countdown' && A.camPose && !A.reducedMotion && !window.__TEST__) {
     const t = r.time + 3.2, f = Math.min(1, t / 1.8), e = f * f * (3 - 2 * f);
     if (f < 1) {
-      const k = App.camPose.k, c = tr.at(k.s + 22), cam = App.renderer.camera;
+      const k = A.camPose.k, c = tr.at(k.s + 22), cam = A.renderer.camera;
       const ix = c.x - c.tz * 9, iz = c.z + c.tx * 9, iy = c.y + 6;
       cam.position.set(ix + (cam.position.x - ix) * e, iy + (cam.position.y - iy) * e, iz + (cam.position.z - iz) * e);
       const lx = k.x + (Math.sin(k.yaw) * 6) * e, lz = k.z + (Math.cos(k.yaw) * 6) * e;
       cam.lookAt(lx, k.y + 1, lz);
     }
   }
-  if (App.camOverride) {
-    const o = App.camOverride, cam = App.renderer.camera;
-    cam.position.set(o.pos[0], o.pos[1], o.pos[2]);
-    cam.lookAt(o.target[0], o.target[1], o.target[2]);
+  if (A.camOverride) {
+    const o = A.camOverride, cam = A.renderer.camera;
+    cam.position.set(o.pos[0], o.pos[1], o.pos[2]); cam.lookAt(o.target[0], o.target[1], o.target[2]);
   }
-  App.fx.setScale(App.renderer.size.h);
+  A.fx.setScale(A.renderer.size.h);
   // effects hold still while paused, except when a review capture steps the frozen clock (motion strips)
-  App.fx.update(r, tr, (App.testPaused && App.clock == null) ? 0 : dt, App.motionTime, App.reducedMotion, held ? [] : App.frameEvents);
-  App.frameEvents.length = 0;
-  if (App.sky) App.sky.position.copy(App.renderer.camera.position).setY(0);
-  App.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !App.raceOpts.autoplay ? startHint() : '';
-  App.hud.update(r, tr, r.player >= 0 ? r.karts[r.player] : null, dt);
+  A.fx.update(r, tr, (A.testPaused && A.clock == null) ? 0 : dt, A.motionTime, A.reducedMotion, held ? [] : A.frameEvents);
+  A.frameEvents.length = 0;
+  if (A.sky) A.sky.position.copy(A.renderer.camera.position).setY(0);
+  A.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !A.raceOpts.autoplay ? startHint() : '';
+  A.hud.update(r, tr, r.player >= 0 ? r.karts[r.player] : null, dt);
 }
 
 // A see-through Time Trial ghost (the player's own, or the staff par) at the race clock's pose.

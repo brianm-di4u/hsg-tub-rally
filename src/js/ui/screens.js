@@ -78,6 +78,7 @@ export class Screens {
         b.setAttribute('aria-pressed', buttons[i].getAttribute('aria-pressed'));
       });
       p.querySelector('[data-menu-note]')?.remove();
+      p.querySelector('[data-load-error]')?.remove();
       if (name === 'settings') {
         this.setMotion(this.app.reducedMotion);
         p.querySelectorAll('.set-note').forEach(n => n.remove());
