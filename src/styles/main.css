@@ -558,7 +558,8 @@ body .hud-task:not(.show) { visibility:hidden }
 .panel>.menu.row { display:flex; flex:none; width:100%; padding-top:10px; gap:16px 8px }
 .screens button { scroll-margin:7px; overflow-wrap:anywhere }
 .screens :is(.mbtn,.chip,.ccard,.tcard) { min-height:44px; min-width:44px; max-width:100% }
-.screens button:focus,.team-info:focus-visible { outline:3px solid white; outline-offset:1px; transform:none; z-index:1 }
+.screens button:focus,.screens button:focus-visible { outline:3px solid white; outline-offset:1px; transform:none; z-index:1 }
+.screens :is(.sheet[tabindex="0"],.team-info,[data-read-region]):is(:focus,:focus-visible) { outline:3px solid white; outline-offset:-3px; border-radius:6px }
 .screens .mbtn:focus { box-shadow:inset 0 3px 0 #ffffff80,inset 0 -5px 0 #783c0a47,0 0 0 5px var(--ink) }
 .screens .mbtn:focus::before { visibility:hidden }
 .screens :is(.chip,.tcard).sel { color:white }
@@ -691,7 +692,7 @@ body .tb-brake { background-color:#963A27 }
 body .tb-item { background-color:#913F71 }
 body .tb,body .t-pause,.hud-tip button,.hud-skip { box-shadow:inset 0 0 0 1px #C9D6E2 }
 body .tb.on { box-shadow:inset 0 0 0 4px var(--steam) }
-body :is(.t-pause,.hud-tip button,.hud-skip):focus-visible { outline:3px solid white; outline-offset:0 }
+body :is(.t-pause,.hud-tip button,.hud-skip):is(:focus,:focus-visible) { outline:3px solid white; outline-offset:0 }
 .hud-item .item-name:not(:empty),body .t-steer em { color:white; background:#102339; border-radius:4px; text-shadow:none }
 .hud-bl .hud-pips,.hud-item,.hud-tr,.hud-tl { background-color:#102339 }
 .hud-item .tickets .tk-l { color:white }

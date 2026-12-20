@@ -3,9 +3,10 @@
 // Settings > Controls opens, so the first-race download stays inside its budget. main.js hands it an API in TR_TEACH.api.
 (function (G) {
   'use strict';
-  const NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt', Space: 'Space', Enter: 'Enter', Backspace: 'Backspace', Tab: 'Tab' };
+  const NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt', Space: 'Space', Enter: 'Enter', Backspace: 'Backspace', Tab: 'Tab', Escape: 'Esc' };
   const keyName = (c) => NAMES[c] || String(c).replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
   const first = (b, a) => keyName((b[a] || [])[0] || '');
+  const hasCode = (b, code) => !!b && Object.values(b).some((codes) => Array.isArray(codes) && codes.includes(code));
   const ACTIONS = [['left', 'Steer left'], ['right', 'Steer right'], ['push', 'Push'], ['brake', 'Brake'], ['hop', 'Hop and slide'], ['item', 'Use item'], ['back', 'Look back']];
   const RESERVED = new Set(['Escape', 'Tab', 'Enter', 'Backspace']);
 
@@ -31,7 +32,7 @@
   function dom(h) {
     if (T.el && T.el.isConnected) return;
     T.el = document.createElement('div'); T.el.className = 'hud-tip'; T.el.hidden = true;
-    T.el.innerHTML = '<span></span><button type="button" tabindex="-1">Skip tips</button>';
+    T.el.innerHTML = '<span></span><button type="button">Skip tips</button>';
     h.root.appendChild(T.el);
     T.txt = T.el.firstChild;
     T.el.lastChild.addEventListener('click', () => G.TR_TEACH.tipSkip());
@@ -39,9 +40,10 @@
   }
   function show(id, c) {
     const text = say(id, c.dev, c.auto, c.binds, c.lefty);
-    if (T.shown !== text) {
+    const skipLabel = c.dev === 'keyboard' && !hasCode(c.binds, 'KeyT') ? 'Skip tips (T)' : 'Skip tips';
+    if (T.shown !== text || T.el.lastChild.textContent !== skipLabel) {
       T.shown = text; T.txt.textContent = text;
-      T.el.lastChild.textContent = c.dev === 'keyboard' ? 'Skip tips (T)' : 'Skip tips';
+      T.el.lastChild.textContent = skipLabel;
       if (T.said !== id) { T.said = id; T.h.el.sr.textContent = text; }
     }
     T.el.hidden = false;
@@ -71,6 +73,7 @@
       if (T.age > s.max || s.end(c)) finish(T.cur); else show(T.cur, c);
     },
     tipStop() { end(); },
+    tipVisible() { return !!(T.on && T.cur && T.el && !T.el.hidden); },
     tipSkip() { if (!T.on) return false; end(); if (T.onSeen) T.onSeen(); return true; },
     tipFinish() { if (!T.on) return; end(); if (T.onSeen) T.onSeen(); },
     tipState() { return { on: T.on, tip: T.cur, text: T.cur && T.el && !T.el.hidden ? T.txt.textContent : '', done: Object.keys(T.done) }; },
@@ -81,7 +84,7 @@
         const keys = [...new Set((b[a] || []).map(keyName))].join(' or ');
         return `<div class="set-row two"><span>${label}</span><button type="button" class="chip ${d.capture === a ? 'sel' : ''}" data-act="rebind" data-a="${a}">${d.capture === a ? 'Press a key...' : keys}</button></div>`;
       }).join('');
-      return `<div class="panel settings controls" role="dialog" aria-label="Controls">
+      return `<div class="panel settings controls" role="dialog" aria-modal="true" aria-label="Controls">
       <canvas data-pixel="CONTROLS" data-scale="5"></canvas>
       <p class="sub" role="status">${d.msg || 'Choose a control, then press the key you want. Esc cancels.'}</p>${rows}
       <p class="fineprint">Pause stays on Esc and P. Gamepad and touch controls are fixed.</p>
@@ -92,14 +95,17 @@
     capture(e, a, show) {
       if (e.repeat) return true;
       const A = G.TR_TEACH.api;
-      if (e.code === 'Escape') { show({}); return true; }
+      if (e.code === 'Escape') { show({ focus: a }); return true; }
       const b = JSON.parse(JSON.stringify(A.get()));
       if (RESERVED.has(e.code) || (b.pause || []).includes(e.code)) { show({ capture: a, msg: 'That key is kept for menus and Pause. Try another.' }); return true; }
       const old = b[a];
-      for (const o of ACTIONS.map((x) => x[0])) if (o !== a && b[o].includes(e.code)) b[o] = old.slice(); // a key already in use swaps places
+      let swapped = null;
+      for (const [o, lbl] of ACTIONS) if (o !== a && b[o].includes(e.code)) { b[o] = old.slice(); swapped = lbl; } // a key already in use swaps places
       b[a] = [e.code];
       A.set(b); A.save(b);
-      show({ msg: `${ACTIONS.find((x) => x[0] === a)[1]} is now ${keyName(e.code)}.` });
+      const label = ACTIONS.find((x) => x[0] === a)[1];
+      const note = swapped ? ` ${swapped} is now ${[...new Set(old.map(keyName))].join(' or ')}.` : '';
+      show({ focus: a, msg: `${label} is now ${keyName(e.code)}.${note}` });
       return true;
     },
   };

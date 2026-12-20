@@ -12,8 +12,27 @@ import { MEDAL_NAMES, medalTimes } from '../sim/medals.js';
 import { addDays } from '../daily.js';
 import { availableTeam, bestFor, bestEntries } from '../save.js';
 import { TRACK_BY_ID } from '../data/tracks.js';
-import { I as INPUT } from './input.js';
+import { I as INPUT, getBindings, keyName, READING_SCREENS } from './input.js';
 import { sfx } from './audio.js';
+
+const BG_IDS = ['gl', 'hud', 'touch', 't-pause'];
+function setBgInert(on) {
+  for (const id of BG_IDS) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.inert = !!on;
+    if (on) el.setAttribute('inert', '');
+    else el.removeAttribute('inert');
+  }
+}
+const READ_LABELS = {
+  credits: 'Credits',
+  records: 'Records',
+  help: 'How to play',
+  results: 'Standings and details',
+  standings: 'Standings and details',
+  rowResult: 'Standings and details',
+};
 
 // S4-22: what a pressed button sounds like: a chirp up, down for Back, and the dull tick of a locked card
 function menuSound(b) {
@@ -30,7 +49,7 @@ export class Screens {
     this.root = root;
     const reveal = () => {
       const b = document.activeElement;
-      if (root.contains(b) && b.matches('button')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (root.contains(b) && b.matches('button, a[href]')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
     root.addEventListener('focusin', reveal);
     window.addEventListener('resize', reveal);
@@ -41,8 +60,42 @@ export class Screens {
     window.addEventListener('keydown', (e) => { if (e.code === 'Space') { this.spaceDown = true; if (this.spaceBlocked()) e.preventDefault(); } }, true);
     window.addEventListener('blur', () => { this.spaceDown = false; this.spaceCarry = false; });
     window.addEventListener('keyup', (e) => { if (e.code === 'Space') { if (this.spaceBlocked()) e.preventDefault(); this.spaceDown = false; this.spaceCarry = false; } }, true);
+    // Keep Tab and Shift+Tab inside the active modal silently (zero audio cue).
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'Tab' || !this.cur) return;
+      if (this.app.glLost || this.app.hostHold) return;
+      const list = this.tabbables();
+      if (!list.length) { e.preventDefault(); return; }
+      const cur = document.activeElement, idx = list.indexOf(cur);
+      if (idx < 0) {
+        e.preventDefault();
+        const target = e.shiftKey ? list[list.length - 1] : list[0];
+        target.focus({ preventScroll: true });
+        if (target.matches('button, a[href]')) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        return;
+      }
+      if (!e.shiftKey && idx === list.length - 1) {
+        e.preventDefault();
+        list[0].focus({ preventScroll: true });
+        if (list[0].matches('button, a[href]')) list[0].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } else if (e.shiftKey && idx === 0) {
+        e.preventDefault();
+        const last = list[list.length - 1];
+        last.focus({ preventScroll: true });
+        if (last.matches('button, a[href]')) last.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
   }
   spaceBlocked() { return !!this.cur && (this.spaceCarry || performance.now() - this.shownAt < SPACE_GRACE); }
+  tabbables() {
+    const sel = 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+    return [...this.root.querySelectorAll(sel)].filter((el) => {
+      if (el.closest('[hidden],[inert]')) return false;
+      if (el.getClientRects().length === 0) return false;
+      const cs = getComputedStyle(el);
+      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    });
+  }
   setMotion(reduced) {
     this.app.reducedMotion = reduced;
     if (reduced) this.entrance?.cancel();
@@ -58,10 +111,12 @@ export class Screens {
     const source = s.reducedMotion == null ? 'Following system. ' : '';
     const text = source + (reduced && s.vibration ? 'Motion is Reduced, so Vibration is off too.' : 'Motion is ' + (reduced ? 'Reduced.' : 'Full.'));
     if (note.textContent !== text) note.textContent = text;
+    const ae = document.activeElement;
+    if (ae && this.root.contains(ae) && ae.matches('button')) ae.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   show(name, data = {}) {
     const p = this.root.firstElementChild;
-    if (p && this.cur === name && ['settings','teams','cups','courses','controls'].includes(name)) {
+    if (p && this.cur === name && ['settings','teams','cups','courses','controls','help'].includes(name)) {
       const draft = document.createElement('template');
       draft.innerHTML = TEMPLATES[name](this.app, data);
       if (name === 'controls') {
@@ -70,6 +125,22 @@ export class Screens {
           const live = p.querySelector('[data-a="' + key.dataset.a + '"]');
           live.className = key.className; live.textContent = key.textContent;
         }
+        const who = data.capture || data.focus;
+        const target = who ? p.querySelector('[data-a="' + who + '"]') : (p.contains(document.activeElement) ? document.activeElement : null);
+        if (target && typeof target.focus === 'function') {
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+        return;
+      }
+      if (name === 'help') {
+        const curCols = p.querySelector('.help-cols'), nextCols = draft.content.querySelector('.help-cols');
+        if (curCols && nextCols) {
+          curCols.replaceWith(nextCols);
+          nextCols.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
+        }
+        const target = (data.focus && p.querySelector(data.focus)) || p.querySelector('[data-act="helpAll"]');
+        if (target) { target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
         return;
       }
       const buttons = draft.content.querySelectorAll('[aria-pressed]');
@@ -97,6 +168,11 @@ export class Screens {
         old.setAttribute('aria-expanded', next.getAttribute('aria-expanded'));
         p.querySelector('.race-opts').hidden = draft.content.querySelector('.race-opts').hidden;
       }
+      const focusTarget = (data.focus && p.querySelector(data.focus)) || (p.contains(document.activeElement) ? document.activeElement : null);
+      if (focusTarget && typeof focusTarget.focus === 'function') {
+        focusTarget.focus({ preventScroll: true });
+        if (focusTarget.matches('button')) focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
       return;
     }
     // a screen redrawing itself (a chip pressed in Settings) is not a new screen
@@ -106,18 +182,21 @@ export class Screens {
     const html = TEMPLATES[name] ? TEMPLATES[name](this.app, data) : '';
     this.root.innerHTML = html + (name === 'teams' || name === 'title' ? '<div class="crew-stage" aria-hidden="true"></div>' : '');
     this.root.className = 'screens ' + (html ? 'on scr-' + name : '');
+    setBgInert(!!html);
     if (name === 'settings') this.setMotion(this.app.reducedMotion);
     this.root.scrollTop = 0;
+    this.root.querySelectorAll('[role="dialog"],[role="alertdialog"]').forEach((d) => d.setAttribute('aria-modal', 'true'));
     const panel = this.root.querySelector('.panel:not(.teams)');
     if (panel) {
       const sheet = document.createElement('div');
       sheet.className = 'sheet';
       const middle = panel.querySelectorAll(':scope > :not(canvas,.menu.row,.finish)');
       (panel.querySelector('.finish') || panel.firstElementChild).after(sheet);
-      if (panel.matches('.results')) {
+      if (READ_LABELS[name]) {
         sheet.tabIndex = 0;
+        sheet.dataset.readRegion = name;
         sheet.setAttribute('role', 'region');
-        sheet.setAttribute('aria-label', 'Standings and details');
+        sheet.setAttribute('aria-label', READ_LABELS[name]);
       }
       sheet.append(...middle);
     }
@@ -128,6 +207,7 @@ export class Screens {
     const first = (data.focus && this.root.querySelector(data.focus)) || this.root.querySelector('[autofocus]') || this.root.querySelector('button');
     this.root.querySelector('.tcard.sel')?.scrollIntoView({ block: 'nearest' });
     first?.focus({ preventScroll: true });
+    if (data.focus && first) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     // Move only the heading. Hit targets and the measured results panel stay put.
     this.entrance?.cancel();
     if (previous && previous !== name && !this.app.reducedMotion) {
@@ -139,28 +219,61 @@ export class Screens {
   hide() {
     this.entrance?.cancel(); this.entrance = null;
     this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen;
+    setBgInert(false);
   }
-  // arrow-key / d-pad focus movement across visible buttons
+  // arrow-key / d-pad focus movement scoped by active screen
   nav(m) {
     if (!this.cur) return false;
-    // Keep left/right for the actions. Vertical input reads a long field,
-    // including on a pad without Page Up or Page Down.
-    const sheet = this.root.querySelector('.results > .sheet');
-    if (sheet && (m.up || m.down) && !sheet.contains(document.activeElement)) {
-      const y = sheet.scrollTop;
-      sheet.scrollTop += (m.up ? -1 : 1) * Math.max(24, sheet.clientHeight * .75);
-      if (sheet.scrollTop !== y) return true;
+    if (m.cancel) { const back = this.root.querySelector('[data-back]'); if (back) back.click(); return true; }
+    // Keep vertical input scrolling long reading sheets (credits, records, help, results/standings)
+    // without swallowing arrows into a 1-button Back loop.
+    const readingScreen = READING_SCREENS.has(this.cur);
+    const readSheet = this.root.querySelector(readingScreen ? '.panel > .sheet' : '.results > .sheet');
+    if (readSheet && (m.up || m.down) && (readingScreen || !readSheet.contains(document.activeElement))) {
+      const y = readSheet.scrollTop;
+      readSheet.scrollTop += (m.up ? -1 : 1) * Math.max(48, Math.round(readSheet.clientHeight * 0.75));
+      if (readSheet.scrollTop !== y || readingScreen) return true;
     }
     // a button that is not on screen (the Touch layout row without touch controls) cannot take the focus
     const btns = [...this.root.querySelectorAll('button:not([disabled])')].filter((b) => b.getClientRects().length > 0);
     if (!btns.length) return false;
-    let i = btns.indexOf(document.activeElement);
+    const cur = document.activeElement;
+    let i = btns.indexOf(cur);
+    if (m.ok) { if (i >= 0) { btns[i].click(); return true; } return false; }
+    // Reflow-aware vertical row movement for the team grid (4 cols desktop / 3 cols mobile).
+    if (this.cur === 'teams' && (m.up || m.down)) {
+      const cards = [...this.root.querySelectorAll('.team-grid .tcard:not([disabled])')].filter((b) => b.getClientRects().length > 0);
+      const foot = [...this.root.querySelectorAll('.panel.teams > .menu.row button:not([disabled])')].filter((b) => b.getClientRects().length > 0);
+      let target = null;
+      if (cards.includes(cur)) {
+        const rows = [];
+        for (const c of cards) {
+          const top = c.getBoundingClientRect().top;
+          const row = rows.find((r) => Math.abs(r.top - top) < 10);
+          if (row) row.items.push(c); else rows.push({ top, items: [c] });
+        }
+        const ri = rows.findIndex((r) => r.items.includes(cur));
+        const ci = ri >= 0 ? rows[ri].items.indexOf(cur) : 0;
+        if (m.down) target = ri + 1 < rows.length ? rows[ri + 1].items[Math.min(ci, rows[ri + 1].items.length - 1)] : foot[0] || rows[0].items[0];
+        else target = ri > 0 ? rows[ri - 1].items[Math.min(ci, rows[ri - 1].items.length - 1)] : foot[0] || rows[rows.length - 1].items[0];
+      } else if (foot.includes(cur)) {
+        target = m.up ? (this.root.querySelector('.team-grid .tcard.sel') || cards[cards.length - 1]) : cards[0];
+      } else {
+        target = cards[0] || foot[0];
+      }
+      if (target && target !== cur) {
+        target.focus();
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        sfx('tick');
+        return true;
+      }
+      return false;
+    }
     if (m.down || m.right) i = (i + 1) % btns.length;
     else if (m.up || m.left) i = (i - 1 + btns.length) % btns.length;
-    else if (m.ok && i >= 0) { btns[i].click(); return true; }
-    else if (m.cancel) { const back = this.root.querySelector('[data-back]'); if (back) back.click(); return true; }
     else return false;
     const target = btns[Math.max(0, i)];
+    if (target === cur) return false;
     target.focus();
     target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     // S4-22: focus moved by arrow key or d-pad
@@ -200,12 +313,20 @@ function trialLines(t) {
         <p>Fastest lap ${fmtTime(t.lap)}${t.lapBest ? ' <b class="clean">NEW</b>' : ''} · staff ghost ${fmtTime(m.gold)}, best lap ${fmtTime(t.parLap)}</p></div>`;
 }
 
-// How to Play (S2-11): the controls of the device the player is using come first, the others fold away
+// How to Play (S2-11): the controls of the device the player is using come first, the others fold away.
+// Keyboard lines are generated from the live bindings so remaps always agree with Help.
+const kbdList = (codes) => [...new Set((codes || []).map(keyName).filter(Boolean))].map((k) => `<kbd>${k}</kbd>`).join('/');
+const kbdFirst = (codes) => `<kbd>${keyName((codes || [])[0] || '')}</kbd>`;
+function keyboardHelpLines(b) {
+  const binds = b || getBindings();
+  return [
+    `${kbdList(binds.push)} push · ${kbdList(binds.brake)} brake · ${kbdFirst(binds.left)}${kbdFirst(binds.right)} steer`,
+    `${kbdList(binds.hop)} hop. Hold it while steering into a turn to <b>power slide</b>; let go for a steam boost (Warm, then Hot).`,
+    `${kbdList(binds.item)} use item (hold ${kbdFirst(binds.brake)} to aim back) · ${kbdFirst(binds.back)} look back · ${kbdFirst(binds.pause)} pause`,
+  ];
+}
 const CONTROLS = {
-  keyboard: { name: 'Keyboard', lines: [
-    '<kbd>↑</kbd>/<kbd>W</kbd> push · <kbd>↓</kbd>/<kbd>S</kbd> brake · <kbd>←</kbd><kbd>→</kbd> steer',
-    '<kbd>Shift</kbd>/<kbd>Space</kbd> hop. Hold it while steering into a turn to <b>power slide</b>; let go for a steam boost (Warm, then Hot).',
-    '<kbd>X</kbd>/<kbd>J</kbd> use item (hold <kbd>↓</kbd> to aim back) · <kbd>C</kbd> look back · <kbd>Esc</kbd> pause'] },
+  keyboard: { name: 'Keyboard', lines: () => keyboardHelpLines(getBindings()) },
   touch: { name: 'Touch', lines: [
     'Drag anywhere on the {side} half of the screen to steer.',
     'Hold <b>Push</b> to run (Auto-push in Settings does it for you). Hold <b>Brake</b> to slow down.',
@@ -218,7 +339,8 @@ const CONTROLS = {
 };
 function driveHelp(open, lefty) {
   const first = CONTROLS[INPUT.last] ? INPUT.last : 'keyboard';
-  const list = (k) => `<ul>${CONTROLS[k].lines.map((l) => `<li>${l.replace('{side}', lefty ? 'right' : 'left')}</li>`).join('')}</ul>`;
+  const linesOf = (k) => (typeof CONTROLS[k].lines === 'function' ? CONTROLS[k].lines() : CONTROLS[k].lines);
+  const list = (k) => `<ul>${linesOf(k).map((l) => `<li>${l.replace('{side}', lefty ? 'right' : 'left')}</li>`).join('')}</ul>`;
   const others = Object.keys(CONTROLS).filter((k) => k !== first), label = others.map((k) => CONTROLS[k].name).join(' and ') + ' controls';
   return `<section><h3>Drive: ${CONTROLS[first].name}</h3>${list(first)}
           <button type="button" class="chip help-more" data-act="helpAll" aria-expanded="${!!open}">${open ? 'Hide' : 'Show'} ${label}</button>
@@ -476,7 +598,7 @@ ${rivalsHelp()}
       <canvas data-pixel="CHOOSE YOUR TEAM" data-scale="4"></canvas>
       <div class="team-grid">${TEAMS.map((t) => `<button type="button" class="tcard ${t.id === cur.id ? 'sel' : ''}" data-act="${unlocked(t) ? 'team' : 'locked'}" data-id="${t.id}" ${unlocked(t) ? '' : `data-why="${t.sig ? t.name + ': ' + t.sig + ' ' : ''}Win a Grand Prix cup to unlock ${t === next ? 'this team: it is next' : 'the next team'}." aria-disabled="true"`} aria-pressed="${t.id === cur.id}">
         <span class="tsw" style="background:${t.colors.tub};border-color:${t.colors.flag}"></span><b>${t.name.replace(/-/g, '‑')}</b><small>${DIVISIONS[t.div].name}${unlocked(t) ? '' : '<i class="lk">locked</i>'}</small></button>`).join('')}</div>
-      <div class="team-info" role="region" aria-label="Selected team details" tabindex="0">
+      <div class="team-info" role="region" aria-label="Selected team details" tabindex="0" data-read-region="teams">
         <h3>${cur.name}</h3>
         <p><b>Captain:</b> ${cur.captain} · <b>Inspired by:</b> ${cur.archetype} (fictional team)</p>
         <p><b>${d.name} division</b>: ${d.tub}. ${d.blurb}</p>

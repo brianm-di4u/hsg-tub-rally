@@ -6,6 +6,16 @@ export const DEFAULT_KEYS = {
   left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], push: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'],
   hop: ['ShiftLeft', 'ShiftRight', 'Space'], item: ['KeyX', 'KeyJ'], back: ['KeyC', 'KeyK'], pause: ['Escape', 'KeyP'],
 };
+export const KEY_NAMES = {
+  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+  ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl',
+  AltLeft: 'Alt', AltRight: 'Alt', Space: 'Space', Enter: 'Enter', Backspace: 'Backspace', Tab: 'Tab', Escape: 'Esc',
+};
+export const keyName = (c) => KEY_NAMES[c] || String(c || '').replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
+export const TIP_SKIP_CODE = 'KeyT';
+export const READING_SCREENS = new Set(['credits', 'records', 'help']);
+const READ_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+const isReadingEl = (el) => !!el && (el.dataset?.readRegion != null || el.getAttribute?.('role') === 'region');
 export const I = {
   steer: 0, push: 0, pushP: false, brake: false, hop: false, hopP: false, back: false, item: false, itemP: false, pauseP: false,
   menu: { up: false, down: false, left: false, right: false, ok: false, cancel: false },
@@ -18,6 +28,12 @@ const codeToAction = () => { const m = {}; for (const [a, codes] of Object.entri
 let map = codeToAction();
 export function setBindings(b) { binds = { ...JSON.parse(JSON.stringify(DEFAULT_KEYS)), ...(b || {}) }; map = codeToAction(); }
 export function getBindings() { return binds; }
+export function isCodeBound(code, b = binds) {
+  return Object.values(b || binds).some((codes) => Array.isArray(codes) && codes.includes(code));
+}
+export function canSkipTipCode(code, b = binds) {
+  return code === TIP_SKIP_CODE && !isCodeBound(code, b);
+}
 export function setEnabled(on) { enabled = on; if (!on) { keys.clear(); clearDriveEdges(); recompute(); } }
 const has = (a) => binds[a].some((c) => keys.has(c));
 
@@ -40,21 +56,38 @@ export function initInput(onKey) {
     I.last = 'keyboard';
     if (onKey && onKey(e) === true) { e.preventDefault(); return; }
     const m = I.menu;
+    const screen = globalThis.document?.body?.dataset?.screen || '';
+    // Ignore held cancel before latching so holding Esc/Backspace never pops more than one panel.
+    if (e.code === 'Escape' || e.code === 'Backspace') {
+      if (e.repeat) { if (screen) e.preventDefault(); return; }
+      if (screen) { m.cancel = true; e.preventDefault(); return; }
+      m.cancel = true;
+    }
+    if (screen) {
+      // P-N03 / W5-S5-02: with a menu open, never run race bindings; keep Space and Tab native.
+      if (e.code === 'Space' || e.code === 'Tab') return;
+      const ae = globalThis.document?.activeElement;
+      const reading = READING_SCREENS.has(screen) || isReadingEl(ae);
+      if (reading && READ_KEYS.has(e.code)) return;
+      if (!reading && (e.code === 'ArrowUp' || e.code === 'KeyW')) { m.up = true; e.preventDefault(); return; }
+      if (!reading && (e.code === 'ArrowDown' || e.code === 'KeyS')) { m.down = true; e.preventDefault(); return; }
+      if (!isReadingEl(ae) && (e.code === 'ArrowLeft' || e.code === 'KeyA')) { m.left = true; e.preventDefault(); return; }
+      if (!isReadingEl(ae) && (e.code === 'ArrowRight' || e.code === 'KeyD')) { m.right = true; e.preventDefault(); return; }
+      if (screen === 'pause' && map[e.code] === 'pause' && enabled) { e.preventDefault(); if (!e.repeat) I.pauseP = true; }
+      return;
+    }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') m.up = true;
     if (e.code === 'ArrowDown' || e.code === 'KeyS') m.down = true;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') m.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') m.right = true;
-    if (e.code === 'Escape' || e.code === 'Backspace') m.cancel = true;
-    // P-N03: with a menu open, Space is the browser's key for the focused button, not Hop
-    if (e.code === 'Space' && document.body.dataset.screen) return;
     const a = map[e.code];
     if (!a || !enabled) return;
     e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
-    if (a === 'push' && !document.body.dataset.screen) I.pushP = true;
-    if (a === 'item' && !document.body.dataset.screen) I.itemP = true;
-    if (a === 'hop' && !document.body.dataset.screen) I.hopP = true;
+    if (a === 'push') I.pushP = true;
+    if (a === 'item') I.itemP = true;
+    if (a === 'hop') I.hopP = true;
     if (a === 'pause') I.pauseP = true;
     recompute();
   });

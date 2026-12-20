@@ -29,7 +29,7 @@ import { trackData, TRACK_BY_ID, TRACKS, builtIds } from './data/tracks.js';
 import { CUP_BY_ID } from './data/cups.js';
 import { TEAMS, TEAM_BY_ID, CLASSES } from './data/teams.js';
 import { haptic, setHaptics, stopHaptics } from './ui/haptics.js';
-import { initInput, initTouch, releaseTouch, releaseAllInputs, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, I as INPUT } from './ui/input.js';
+import { initInput, initTouch, releaseTouch, releaseAllInputs, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, canSkipTipCode, READING_SCREENS, I as INPUT } from './ui/input.js';
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
@@ -211,16 +211,27 @@ function onKey(e) {
   if (e.code === 'Escape' && !e.repeat && arm) { disarmResetSave(true); return true; }
   if (App.capture && c === 'controls' && tch()) return tch().capture(e, App.capture, controlsScreen);
   if (c && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    const ae = document.activeElement;
+    const onReadRegion = !!(ae && (ae.dataset?.readRegion != null || ae.getAttribute?.('role') === 'region'));
     const page = /^Page(Up|Down)$/.test(e.code);
-    if (page || (['credits', 'records', 'help'].includes(c) && /^Arrow(Up|Down)$/.test(e.code))) {
+    const endKey = e.code === 'Home' || e.code === 'End';
+    const readArrow = READING_SCREENS.has(c) && /^Arrow(Up|Down)$/.test(e.code);
+    if (page || endKey || readArrow) {
+      // Let native browser scrolling move a focused reading region without preventing default.
+      if (onReadRegion) return false;
       const box = qs('.sheet,.team-info'), pane = box?.clientHeight ? box : qs('.panel');
       if (pane && pane.scrollHeight > pane.clientHeight) {
-        pane.scrollBy(0, (e.code.endsWith('Up') ? -1 : 1) * (page ? .85 * pane.clientHeight : 56));
+        if (endKey) pane.scrollTop = e.code === 'Home' ? 0 : pane.scrollHeight;
+        else pane.scrollBy(0, (e.code.endsWith('Up') ? -1 : 1) * (page ? Math.max(48, Math.round(0.85 * pane.clientHeight)) : 56));
         return true;
       }
+      if (readArrow) return false;
     }
   }
-  if (App.scene === 'race' && e.code === 'KeyT' && !e.repeat && tch()) tch().tipSkip();
+  if (App.scene === 'race' && !c && !App.paused && !e.repeat && canSkipTipCode(e.code) && tch()?.tipVisible?.()) {
+    tch().tipSkip();
+    return true;
+  }
   if (skipReady() && !e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) { skipToResults(); return true; }
   if (pauseKeyLive() && (e.code === 'Escape' || e.code === 'KeyP')) { if (!e.repeat) togglePause(); return true; }
   return false;
@@ -832,7 +843,7 @@ function selectMenu(act, data = {}) {
       curS() === 'cups' ? show('cups', { built: bc().map((c) => c.id) }) : show('courses', { list: bc(), trial: F.mode === 'timetrial' });
       return A.saving;
     case 'help': sa.helpAll = false; show('help'); break;
-    case 'helpAll': sa.helpAll = !sa.helpAll; show('help'); foc(qs('[data-act="helpAll"]')); break;
+    case 'helpAll': sa.helpAll = !sa.helpAll; show('help', { focus: '[data-act="helpAll"]' }); break;
     case 'credits': show('credits'); break;
     case 'controls': {
       const retry = () => txGo(() => ensureTeach(), () => tch()?.api && controlsScreen(), 'Controls', 'Key settings unavailable. Retry or select Done.', retry);
@@ -840,7 +851,12 @@ function selectMenu(act, data = {}) {
     }
     case 'rebind': A.capture = data.a; controlsScreen({ capture: data.a }); break;
     case 'rebindReset': setPreferences({ keys: null }); controlsScreen({ msg: 'Keys are back to their defaults.' }); return A.saving;
-    case 'settings': A.capture = null; A.prevScreen = curS(); show('settings'); break;
+    case 'settings': {
+      const from = curS();
+      A.capture = null; A.prevScreen = from;
+      show('settings', { focus: from === 'controls' ? '[data-act="controls"]' : null });
+      break;
+    }
     case 'back':
       if (A.scene === 'race' && A.paused) show('pause', { fact: A.pauseFact });
       else if (['classes', 'rowIntro'].includes(curS()) || (curS() === 'courses' && F.mode === 'timetrial')) showTeams(F.team, true);
@@ -875,7 +891,8 @@ function selectMenu(act, data = {}) {
       let v = data.v;
       if (v === 'true') v = true; else if (v === 'false') v = false; else if (data.k === 'hudScale' || data.k === 'volume' || data.k === 'musicVol') v = +v;
       setPreferences({ [data.k]: v });
-      if (data.k !== 'reducedMotion') show('settings');
+      if (data.k !== 'reducedMotion') show('settings', { focus: `[data-k="${data.k}"][data-v="${data.v}"]` });
+      else { const b = qs(`[data-k="reducedMotion"][data-v="${String(App.reducedMotion)}"]`); foc(b); b?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
       return A.saving;
     }
     default: break;
@@ -1069,11 +1086,10 @@ function kartEvents(k, first) {
 
 // S2-04: the way to a GREAT START, in the words of the device in use (Push pressed in the last half second before SCRUB!
 // and held through the line: a tap let go before it earns nothing, C4-10)
-const PUSH_KEY = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
 function startHint() {
   if (INPUT.autoPush) return 'Auto-push takes over at SCRUB!';
   const code = (getBindings().push || ['ArrowUp'])[0] || 'ArrowUp';
-  const how = INPUT.last === 'touch' ? 'Press and hold Push' : INPUT.last === 'gamepad' ? 'Press and hold A or RT' : 'Press and hold ' + (PUSH_KEY[code] || String(code).replace(/^(Key|Digit)/, ''));
+  const how = INPUT.last === 'touch' ? 'Press and hold Push' : INPUT.last === 'gamepad' ? 'Press and hold A or RT' : 'Press and hold ' + keyName(code);
   return `${how} just before SCRUB! for a GREAT START`;
 }
 
@@ -1207,7 +1223,7 @@ function frameStep(t) {
     if (INPUT.padPress) { INPUT.padPress = false; wakeAudio(); }
     const m = consumeMenu();
     if (consumePause() && pauseKeyLive()) togglePause();
-    if (curS()) A.screens.nav(m);
+    else if (curS()) A.screens.nav(m);
     else if (m.ok && skipReady()) skipToResults();
   }
   setMuffle((!!A.paused && A.scene === 'race') || !!A.hostHold);
