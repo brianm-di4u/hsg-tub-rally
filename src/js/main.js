@@ -137,6 +137,7 @@ async function boot() {
   });
   $('#gl').addEventListener('webglcontextrestored', () => {
     A.glLost = false; A.last = 0; A.acc = 0; A.lastDraw = -1;
+    if (A.hud?.last) A.hud.last.map = '';
     applyMotion();
     A.renderer.onContextRestored();
     setAudioHold('gl', false);
@@ -1317,11 +1318,13 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
     // the route hint (nearby switchbacks can have very different heights).
     let contact = view.contact;
     if (!contact || contact.track !== tr || contact.x !== pose.x || contact.z !== pose.z || contact.s !== k.s) {
-      const h = tr.surface(pose.x, pose.z, k.s).h;
-      const hx = tr.surface(pose.x + 1.2, pose.z, k.s).h - tr.surface(pose.x - 1.2, pose.z, k.s).h;
-      const hz = tr.surface(pose.x, pose.z + 1.2, k.s).h - tr.surface(pose.x, pose.z - 1.2, k.s).h;
+      const h = tr.heightOnly(pose.x, pose.z, k.s), hs = tr._sd[0];
+      const hx = tr.heightOnly(pose.x + 1.2, pose.z, hs, 8) - tr.heightOnly(pose.x - 1.2, pose.z, hs, 8);
+      const hz = tr.heightOnly(pose.x, pose.z + 1.2, hs, 8) - tr.heightOnly(pose.x, pose.z - 1.2, hs, 8);
       const gl = Math.hypot(hx, 2.4, hz);
-      contact = view.contact = { track: tr, x: pose.x, z: pose.z, s: k.s, h, gn: [-hx / gl, 2.4 / gl, -hz / gl] };
+      if (!contact) contact = view.contact = { track: tr, x: 0, z: 0, s: 0, h: 0, gn: [0, 1, 0] };
+      contact.track = tr; contact.x = pose.x; contact.z = pose.z; contact.s = k.s; contact.h = h;
+      contact.gn[0] = -hx / gl; contact.gn[1] = 2.4 / gl; contact.gn[2] = -hz / gl;
     }
     pose.groundY = contact.h; pose.gn = contact.gn;
     view.update(k, pose, dt, A.motionTime, A.reducedMotion, tr);
@@ -1345,7 +1348,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   if (A.camPose) {
     A.cam.update(A.camPose.k, A.camPose.pose, held ? 0 : camDt || 1 / 60, {
       crowded: crowded(r), fxDt: dt, lookBack, time: A.motionTime, reducedMotion: A.reducedMotion, baseFov: A.renderer.baseFov, portrait: A.renderer.size.h > A.renderer.size.w,
-      groundAt: (x, z) => tr.surface(x, z, A.camPose.k.s).h,
+      groundAt: (x, z) => tr.heightOnly(x, z, A.camPose.k.s),
     });
   }
   // Parade of Tubs: during READY the camera sweeps from in front of the grid back to the chase view

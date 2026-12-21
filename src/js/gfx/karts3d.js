@@ -561,6 +561,14 @@ export class KartView {
     const jacks = task && task.id === 'jacks', pushups = task && task.id === 'pushups';
     const actPulse = task && task.n > 0 ? Math.max(0, 1 - (task.actT ?? 1) / 0.26) : 0;
     const e = M.elements;
+    let nearRail = false;
+    if (track) {
+      if (k.d == null) nearRail = true;
+      else {
+        const i0 = track.wrap(Math.floor(track.wrapS(k.s) / track.step));
+        nearRail = Math.abs(k.d) + (circling ? 2.1 : 1.75) > Math.min(track.a.limL[i0], track.a.limR[i0]) - 0.35;
+      }
+    }
     for (let i = 0; i < ATT.length; i++) {
       const parts = ATT[i];
       let [ax, hip, az, face] = P.att[i];
@@ -572,7 +580,7 @@ export class KartView {
         ax = Math.sin(a) * 1.5; az = Math.cos(a) * 1.7;
         face = a + Math.PI / 2; leanF = 0.2;
       }
-      if (track) {
+      if (nearRail) {
         const wx = e[0] * ax + e[8] * az + e[12], wz = e[2] * ax + e[10] * az + e[14];
         const sf = track.surface(wx, wz, k.s);
         if (sf.limType !== 2 && sf.ad > sf.lim - 0.35) {

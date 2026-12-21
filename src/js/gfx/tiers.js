@@ -2,6 +2,7 @@
 // MIT): phones start Low, desktops Medium. The governor only judges frames shorter than 0.2 s (test hooks and tab
 // switches make long frames). It steps down during a race and may climb one step back between races (C4-03).
 export const TIERS = {
+  // Low keeps native 1x canvas presentation (dprCap: 1) while rendering the 3D scene at 0.85 DPR (sceneScale: 0.85, matching tools/perf-budgets.json)
   low: { aa: false, boards: 0.5, fogFar: 230, particles: 0.4, dprCap: 1, sceneScale: 0.85, shadow: 0 },
   medium: { aa: true, boards: 1, fogFar: 330, particles: 1, dprCap: 1.5, sceneScale: 1, shadow: 1024, shadowR: 40, shadowCrowd: false },
   high: { aa: true, boards: 1, fogFar: 400, particles: 1, dprCap: 2, sceneScale: 1, shadow: 2048, shadowR: 55, shadowCrowd: true, ao: true },

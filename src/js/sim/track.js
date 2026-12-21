@@ -147,7 +147,7 @@ export class Track {
     return h0 + (h1 - h0) * c.f;
   }
   // nearest (s, d) for world (x, z). `hint` is a previous s; searches a window around it (global search if absent).
-  locate(x, z, hint) {
+  _locateSD(x, z, hint, win = 40) {
     const a = this.a, n = this.n, step = this.step;
     let best = -1, bestD2 = Infinity;
     if (hint == null || !isFinite(hint)) {
@@ -156,10 +156,10 @@ export class Track {
         if (d2 < bestD2) { bestD2 = d2; best = i; }
       }
     } else {
-      const c = Math.round(this.wrapS(hint) / step), W = 40;
+      const c = Math.round(this.wrapS(hint) / step);
       // Same ordered window, including seam crossings and first-wins ties on hairpins.
-      let i = this.wrap(c - W);
-      const count = this.closed ? 2 * W + 1 : this.wrap(c + W) - i + 1;
+      let i = this.wrap(c - win);
+      const count = this.closed ? 2 * win + 1 : this.wrap(c + win) - i + 1;
       for (let k = 0; k < count; k++) {
         const dx = x - a.x[i], dz = z - a.z[i], d2 = dx * dx + dz * dz;
         if (d2 < bestD2) { bestD2 = d2; best = i; }
@@ -168,7 +168,8 @@ export class Track {
     }
     // refine on the two adjacent segments
     let bs = best * step, bd = 0, bdist = Infinity;
-    for (const i0 of [this.wrap(best - 1), best]) {
+    for (let m = 0; m < 2; m++) {
+      const i0 = m ? best : this.wrap(best - 1);
       const i1 = this.wrap(i0 + 1);
       if (!this.closed && i1 === i0) continue;
       const ax = a.x[i0], az = a.z[i0], ex = a.x[i1] - ax, ez = a.z[i1] - az;
@@ -183,7 +184,22 @@ export class Track {
         bd = dx * rx + dz * rz;
       }
     }
-    return { s: this.wrapS(bs), d: bd };
+    const o = this._sd || (this._sd = [0, 0]);
+    o[0] = this.wrapS(bs); o[1] = bd;
+    return o;
+  }
+  locate(x, z, hint) { const sd = this._locateSD(x, z, hint); return { s: sd[0], d: sd[1] }; }
+  // Zero-allocation height-only query matching surface(x, z, hint).h for render contact & camera misses
+  heightOnly(x, z, hint, win = 40) {
+    const sd = this._locateSD(x, z, hint, win), s = sd[0], d = sd[1];
+    const u = s / this.step, i = Math.floor(u), f = u - i, ii = this.wrap(i), j = this.wrap(i + 1), a = this.a;
+    const c = this._hc || (this._hc = { y: 0, bank: 0, wl: 0, wr: 0, i: 0, f: 0 });
+    c.y = a.y[ii] + (a.y[j] - a.y[ii]) * f;
+    c.bank = a.bank[ii] + (a.bank[j] - a.bank[ii]) * f;
+    c.wl = a.wl[ii] + (a.wl[j] - a.wl[ii]) * f;
+    c.wr = a.wr[ii] + (a.wr[j] - a.wr[ii]) * f;
+    c.i = ii; c.f = f;
+    return this.heightAt(c, d);
   }
   // full surface query for the sim
   surface(x, z, hint) {
