@@ -70,27 +70,62 @@ export class Hud {
   setTrack(track) {
     this.track = track;
     this.last.map = '';
-    // minimap: project the centreline into the canvas, north up
+    // minimap: project the centreline (or both legal edges in the arena) into the canvas, north up
     const a = track.a, n = track.n;
+    const isArena = !!(track.json?.arena || track.json?.env?.noStartLine);
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (let i = 0; i < n; i++) { x0 = Math.min(x0, a.x[i]); x1 = Math.max(x1, a.x[i]); z0 = Math.min(z0, a.z[i]); z1 = Math.max(z1, a.z[i]); }
+    if (isArena) {
+      for (let i = 0; i < n; i++) {
+        const s = i * track.step, c = track.at(s);
+        for (const d of [-c.limL, c.limR]) {
+          const p = track.point(s, d);
+          if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
+          if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z;
+        }
+      }
+    } else {
+      for (let i = 0; i < n; i++) { x0 = Math.min(x0, a.x[i]); x1 = Math.max(x1, a.x[i]); z0 = Math.min(z0, a.z[i]); z1 = Math.max(z1, a.z[i]); }
+    }
     const W = 150, pad = 12, k = Math.min((W - pad * 2) / (x1 - x0 || 1), (W - pad * 2) / (z1 - z0 || 1));
     const ox = (W - (x1 - x0) * k) / 2, oz = (W - (z1 - z0) * k) / 2;
     this.mapT = (x, z) => [this.mirror ? W - (ox + (x - x0) * k) : ox + (x - x0) * k, oz + (z - z0) * k];
+    this.mapMeta = { arena: isArena, W, pad, k, ox, oz, x0, x1, z0, z1 };
     const c = document.createElement('canvas'); c.width = W; c.height = W;
     const g = c.getContext('2d');
     g.lineJoin = 'round'; g.lineCap = 'round';
-    const path = () => { g.beginPath(); for (let i = 0; i <= n; i++) { const [px, pz] = this.mapT(a.x[i % n], a.z[i % n]); i ? g.lineTo(px, pz) : g.moveTo(px, pz); } };
-    path(); g.strokeStyle = 'rgba(20,24,40,0.85)'; g.lineWidth = 9; g.stroke();
-    path(); g.strokeStyle = '#F4F1EA'; g.lineWidth = 4; g.stroke();
-    if (track.json?.env?.noStartLine) {
-      // Water Fight arena: central jug basin and marked inner fountain approaches, no race start square
+    if (isArena) {
+      // Water Fight arena: open playable annulus bounded by -limL and +limR, central jug basin, marked approaches, no start square
+      const outer = [], inner = [];
+      for (let i = 0; i < n; i++) {
+        const s = i * track.step, fr = track.at(s);
+        const po = track.point(s, fr.limR), pi = track.point(s, -fr.limL);
+        outer.push(this.mapT(po.x, po.z));
+        inner.push(this.mapT(pi.x, pi.z));
+      }
+      const trace = (pts, rev = false) => {
+        for (let i = 0; i <= pts.length; i++) {
+          const [px, pz] = pts[rev ? (pts.length - (i % pts.length)) % pts.length : i % pts.length];
+          i ? g.lineTo(px, pz) : g.moveTo(px, pz);
+        }
+        g.closePath();
+      };
+      g.beginPath(); trace(outer, false); trace(inner, true);
+      g.fillStyle = '#E8E4DA'; g.fill('evenodd');
+      g.beginPath(); trace(outer, false); g.strokeStyle = '#102339'; g.lineWidth = 3; g.stroke();
+      g.beginPath(); trace(inner, false); g.strokeStyle = '#102339'; g.lineWidth = 2.5; g.stroke();
+      // subtle centreline guide so inner and outer lanes stay easy to separate at a glance
+      g.save();
+      g.beginPath();
+      for (let i = 0; i <= n; i++) { const [px, pz] = this.mapT(a.x[i % n], a.z[i % n]); i ? g.lineTo(px, pz) : g.moveTo(px, pz); }
+      g.setLineDash([3, 3]); g.strokeStyle = 'rgba(42,26,16,0.35)'; g.lineWidth = 1.5; g.stroke();
+      g.restore();
       const jug = (track.json.props || []).find((p) => p.type === 'jug');
       const [cx, cz] = jug ? this.mapT(jug.x, jug.z) : [W / 2, W / 2];
+      const jr = Math.max(7, 4.4 * (jug?.sc || 1.3) * k);
       g.fillStyle = '#B9AE9A'; g.strokeStyle = '#102339'; g.lineWidth = 2;
-      g.beginPath(); g.arc(cx, cz, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.beginPath(); g.arc(cx, cz, jr, 0, Math.PI * 2); g.fill(); g.stroke();
       g.fillStyle = '#3FA8C0';
-      g.beginPath(); g.arc(cx, cz, 7, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(cx, cz, jr * 0.68, 0, Math.PI * 2); g.fill();
       for (const zn of (track.zones || []).filter((z) => z.type === 'refill' && !z.full && z.d0 != null && z.d1 != null)) {
         const dMid = (zn.d0 + zn.d1) / 2;
         for (const [s0, s1] of track.zoneSpans(zn)) {
@@ -103,16 +138,19 @@ export class Hud {
               i ? g.lineTo(px, pz) : g.moveTo(px, pz);
             }
           };
-          arc(); g.strokeStyle = '#102339'; g.lineWidth = 8; g.stroke();
-          arc(); g.strokeStyle = '#4FE3FF'; g.lineWidth = 4; g.stroke();
+          arc(); g.strokeStyle = '#102339'; g.lineWidth = 7; g.stroke();
+          arc(); g.strokeStyle = '#4FE3FF'; g.lineWidth = 3.5; g.stroke();
         }
       }
     } else {
+      const path = () => { g.beginPath(); for (let i = 0; i <= n; i++) { const [px, pz] = this.mapT(a.x[i % n], a.z[i % n]); i ? g.lineTo(px, pz) : g.moveTo(px, pz); } };
+      path(); g.strokeStyle = 'rgba(20,24,40,0.85)'; g.lineWidth = 9; g.stroke();
+      path(); g.strokeStyle = '#F4F1EA'; g.lineWidth = 4; g.stroke();
       const [sx, sz] = this.mapT(a.x[0], a.z[0]);
       g.fillStyle = '#C8322A'; g.fillRect(sx - 4, sz - 4, 8, 8);
     }
     this.mapCache = c;
-    this.mapExtent = `${x0.toFixed(1)},${x1.toFixed(1)},${z0.toFixed(1)},${z1.toFixed(1)}`;
+    this.mapExtent = `${isArena ? 'A' : 'C'}:${x0.toFixed(1)},${x1.toFixed(1)},${z0.toFixed(1)},${z1.toFixed(1)}`;
   }
   // Time Trial: the gold-medal time (the staff ghost's) under the clock, or nothing in other modes
   // (the top-right tile shows it in place of the position, which is always 1st when racing alone)
@@ -468,7 +506,8 @@ export class Hud {
     const pts = [];
     for (let i = 0; i < race.karts.length; i++) {
       const k = race.karts[i];
-      if (k === me || k.out) continue;
+      if (k === me) continue;
+      if (k.out) { key += `${k.id}:out;`; continue; }
       const [x, z] = this.mapT(k.x, k.z);
       pts.push(x, z, k.team);
       key += `${k.team}:${Math.round(x * 4)},${Math.round(z * 4)};`;
@@ -478,7 +517,7 @@ export class Hud {
       [mx, mz] = this.mapT(me.x, me.z);
       ma = Math.atan2(Math.cos(me.yaw), this.mirror ? -Math.sin(me.yaw) : Math.sin(me.yaw)) + Math.PI / 2;
       key += `me:${Math.round(mx * 4)},${Math.round(mz * 4)},${Math.round(ma * 200)}`;
-    } else key += 'out';
+    } else key += 'me:out';
     if (key === this.last.map) return;
     this.last.map = key;
     const g = c.getContext('2d');
@@ -490,7 +529,7 @@ export class Hud {
     }
     if (me.out) return;
     g.save(); g.translate(mx, mz); g.rotate(ma);
-    g.fillStyle = '#FFF6C8'; g.strokeStyle = '#2A1A10'; g.lineWidth = 2;
+    g.fillStyle = '#FFF6C8'; g.strokeStyle = '#2A1A10'; g.lineWidth = 2; g.lineJoin = 'round'; g.lineCap = 'round';
     g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 6); g.lineTo(-6, 6); g.closePath(); g.fill(); g.stroke();
     g.restore();
   }
