@@ -1071,6 +1071,7 @@ function playerFeedback(me, events = me.events) {
     else if (e.type === 'fall') fl('Over the edge! The refs will tow you back', 'bad', 2);
     else if (e.type === 'bribe') fl('Bribe accepted: HEAD START!', 'boost', 1.4);
     else if (e.type === 'blocked') fl('Blocked by your loofah!', 'lap', 1);
+    else if (e.type === 'parry') fl(e.count > 1 ? `Swatted ${e.count} shots!` : 'Swatted away!', 'lap', 1);
     else if (e.type === 'scored') fl('Splash! Got one!', 'lap', 0.9);
     else if (e.type === 'sprayed') fl('Getting soaked!', 'bad', 0.8);
   }

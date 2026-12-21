@@ -149,7 +149,7 @@ export function stepItems(race, track, inputs, dt) {
     if (use) useItem(race, track, k, back);
   });
   // live objects
-  for (const o of S.live) stepObject(race, track, o, dt);
+  for (const o of S.live) if (!o.dead) stepObject(race, track, o, dt);
   S.live = S.live.filter((o) => !o.dead);
   // the player is told once about each thing coming at them (and never twice within INCOMING_GAP seconds)
   for (const k of karts) {
@@ -229,8 +229,15 @@ export function useItem(race, track, k, back = false) {
         o.vl += side * 6;
         fumble(o, race.rng.items, 2);
       }
-      for (const o of S.live) if ((o.type === 'soap' || o.type === 'duck') && (o.x - k.x) ** 2 + (o.z - k.z) ** 2 < 20) o.dead = true;
+      let parried = 0;
+      for (const o of S.live) {
+        if (!o.dead && (o.type === 'soap' || o.type === 'duck') && (o.x - k.x) ** 2 + (o.z - k.z) ** 2 < 20 && Math.abs(o.y - k.y) < 2.5) {
+          o.dead = true;
+          parried++;
+        }
+      }
       ev.snap = true;
+      if (parried > 0) ev.parried = parried;
       break;
     }
     case 'jet': case 'jet3':
@@ -242,6 +249,7 @@ export function useItem(race, track, k, back = false) {
     default: break;
   }
   k.events.push(ev);
+  if (ev.parried) k.events.push({ type: 'parry', count: ev.parried });
   if (item === 'loofah') { if (!ev.keep) k.held = null; return; }
   k.heldN = Math.max(0, (k.heldN || 1) - 1);
   if (k.heldN <= 0) k.held = null;
@@ -258,6 +266,7 @@ function hitKart(race, o, k, gal) {
 }
 
 function stepObject(race, track, o, dt) {
+  if (o.dead) return;
   o.t += dt; o.ttl -= dt;
   if (o.ttl <= 0) { o.dead = true; return; }
   const karts = race.karts;
