@@ -129,8 +129,8 @@ export function stepItems(race, track, inputs, dt) {
     for (const k of karts) {
       if (retired(k)) continue;
       const ds = track.ds(j.s, k.s);
-      if (ds < -j.len / 2 || ds > j.len / 2 || k.d < j.d0 || k.d > j.d1) { if (k._judge === j) k._judge = null; continue; }
-      if (k._judge === j) continue;
+      if (ds < -j.len / 2 || ds > j.len / 2) { if (k._judge === j) k._judge = null; continue; }
+      if (k.d < j.d0 || k.d > j.d1 || k._judge === j) continue;
       k._judge = j;
       if (k.tickets >= BRIBE_COST && k.state === 'run') {
         k.tickets -= BRIBE_COST; k.bribes = (k.bribes || 0) + 1;

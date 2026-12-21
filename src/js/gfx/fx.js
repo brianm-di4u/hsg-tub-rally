@@ -114,19 +114,24 @@ export class Fx {
     const S = race.items;
     this.pickupMesh = S.bubbles.length ? mk(S.bubbles, this.mats.bubble, 1.6, 1.6) : null;
     this.ticketMesh = S.tickets.length ? mk(S.tickets, this.mats.ticket, 1.1, 0.7) : null;
-    // judge stands and their blue feather flags
+    // judge stands and their blue feather flags (seated behind the continuous street rail on curbed avenues)
     const g = new Geo();
     for (const j of S.judges) {
       const c = track.at(j.s), side = j.side, w = side > 0 ? c.wr : c.wl;
+      const onRail = track.isStreetRail(side > 0 ? track.a.tr[c.i] : track.a.tl[c.i], side > 0 ? track.a.vr[c.i] : track.a.vl[c.i]);
+      const boothOff = onRail ? (side > 0 ? c.limR : c.limL) + 1.75 : w + 3.2;
+      const flagOff = onRail ? (side > 0 ? c.limR : c.limL) + 0.2 : w + 0.4;
       const yaw = Math.atan2(c.tx, c.tz);
-      const p = track.point(j.s, side * (w + 3.2));
+      const p = track.point(j.s, side * boothOff);
+      const by = onRail ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, side * boothOff);
       this.booths.push([p.x, p.z]);
       // booth front (and its judges) toward the road
-      buildProp('judge', g, [p.x, track.heightAt(c, side * (w + 3.2)), p.z], yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2), 1);
+      buildProp('judge', g, [p.x, by, p.z], yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2), 1);
       // the flag before the booth would stand between the chase camera and the judges: only the one after it
       for (const ds of [j.len / 2]) {
-        const q = track.point(j.s + ds, side * (w + 0.4)), cc = track.at(j.s + ds);
-        buildProp('flag', g, [q.x, track.heightAt(cc, side * w), q.z], yaw, 1);
+        const cc = track.at(j.s + ds), q = track.point(j.s + ds, side * flagOff);
+        const fy = onRail ? track.heightAt(cc, side * w) + 0.16 : track.heightAt(cc, side * w);
+        buildProp('flag', g, [q.x, fy, q.z], yaw, 1);
       }
     }
     // Rules of the Row: blue feather flags on both sides of every judge stop, a judge booth on the left
@@ -135,8 +140,12 @@ export class Fx {
       for (const side of [-1, 1]) for (const ds of [-st.len / 2, st.len / 2]) {
         // the booth side: no flag between the camera and the judges
         if (side < 0 && ds < 0) continue;
-        const cc = track.at(st.s + ds), w = side > 0 ? cc.wr : cc.wl, q = track.point(st.s + ds, side * (w + 0.4));
-        buildProp('flag', g, [q.x, track.heightAt(cc, side * w), q.z], yaw, 1);
+        const cc = track.at(st.s + ds), w = side > 0 ? cc.wr : cc.wl;
+        const onRail = track.isStreetRail(side > 0 ? track.a.tr[cc.i] : track.a.tl[cc.i], side > 0 ? track.a.vr[cc.i] : track.a.vl[cc.i]);
+        const flagOff = onRail ? (side > 0 ? cc.limR : cc.limL) + 0.2 : w + 0.4;
+        const q = track.point(st.s + ds, side * flagOff);
+        const fy = onRail ? track.heightAt(cc, side * w) + 0.16 : track.heightAt(cc, side * w);
+        buildProp('flag', g, [q.x, fy, q.z], yaw, 1);
       }
       const paint = hex('#F4F1EA');
       for (const ds of [-st.len / 2, st.len / 2]) {
@@ -144,9 +153,12 @@ export class Fx {
         const P = (cc, d) => { const p = track.point(cc === ca ? st.s + ds : st.s + ds + 0.6, d); return [p.x, track.heightAt(cc, d) + 0.04, p.z]; };
         g.quad(P(ca, -ca.wl), P(ca, ca.wr), P(cb, cb.wr), P(cb, -cb.wl), paint);
       }
-      const pj = track.point(st.s, -(c.wl + 3.4));
+      const onRailL = track.isStreetRail(track.a.tl[c.i], track.a.vl[c.i]);
+      const boothOff = onRailL ? c.limL + 1.75 : c.wl + 3.4;
+      const pj = track.point(st.s, -boothOff);
+      const by = onRailL ? track.heightAt(c, -c.wl) + 0.16 : track.heightAt(c, -boothOff);
       this.booths.push([pj.x, pj.z]);
-      buildProp('judge', g, [pj.x, track.heightAt(c, -(c.wl + 3.4)), pj.z], yaw - Math.PI / 2, 1);
+      buildProp('judge', g, [pj.x, by, pj.z], yaw - Math.PI / 2, 1);
     }
     // finish line cones across Central at the Exchange Street crosswalk
     if (race.row) {

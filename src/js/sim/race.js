@@ -1,6 +1,6 @@
 // A race: grid, countdown ("Ready… set… SCRUB!"), laps and checkpoints, standings, finish and results.
 // Pure sim (no DOM, no three.js). One serializable object; `stepRace` advances it one fixed tick.
-import { makeKart, stepKart, collideKarts, retired } from './kart.js';
+import { makeKart, stepKart, applyZones, collideKarts, retired } from './kart.js';
 import { makeDriver, driveAI } from './ai.js';
 import { makeStreams } from '../rng.js';
 import { TEAMS, CLASSES } from '../data/teams.js';
@@ -105,6 +105,8 @@ export function stepRace(race, track, inputs, dt = DT) {
   const leaderProg = Math.max(...race.karts.map((k) => progressOf(track, k)));
   const human = race.player >= 0 && !race.karts[race.player].out ? race.karts[race.player] : null;
   const raceFrac = Math.min(1, Math.max(0, leaderProg / (race.laps * L)));
+  const prevS = race.karts.map((k) => k.s);
+  const stepped = new Uint8Array(race.karts.length);
   race.karts.forEach((k, i) => {
     if (retired(k)) { k.events.length = 0; return; }
     let inp = inputs[i];
@@ -123,13 +125,17 @@ export function stepRace(race, track, inputs, dt = DT) {
       inp = driveAI(k, drv, track, { capMul, race }, dt);
     }
     inp = inp || { steer: 0, push: 0, brake: false, hop: false };
-    const prevS = k.s;
-    stepKart(k, inp, track, dt, { capMul: drv ? capMul : 1 });
+    stepKart(k, inp, track, dt, { capMul: drv ? capMul : 1, deferZones: true });
     k.prevInput = k.lastInput || null;
     k.lastInput = inp;
-    if (!race.stepExtra) updateLaps(race, track, k, prevS);
+    stepped[i] = 1;
   });
-  collideKarts(race.karts, dt);
+  collideKarts(race.karts, dt, track);
+  race.karts.forEach((k, i) => {
+    if (!stepped[i] || retired(k) || k.state === 'rescue') return;
+    applyZones(k, track, dt);
+    if (!race.stepExtra) updateLaps(race, track, k, prevS[i]);
+  });
   if (race.battle) race.rankArena(race); // roll and target by live water before applying item effects
   if (!race.noItems) stepItems(race, track, inputs, dt);
   if (race.stepExtra) {

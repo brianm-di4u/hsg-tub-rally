@@ -489,7 +489,7 @@ export class KartView {
     this.mat.uniforms.uParts.value[i].compose(t.v, t.q, t.s);
   }
   // k: kart sim state (interpolated pose passed separately), dt: frame time
-  update(k, pose, dt, time, reduced = false) {
+  update(k, pose, dt, time, reduced = false, track = null) {
     const { x, y, z, yaw } = pose;
     const v = k.vf;
     // acceleration from the change in speed, smoothed (the sim steps at its own rate, so frame to frame it jumps)
@@ -571,6 +571,15 @@ export class KartView {
         const a = this.circleA + (i * Math.PI) / 2;
         ax = Math.sin(a) * 1.5; az = Math.cos(a) * 1.7;
         face = a + Math.PI / 2; leanF = 0.2;
+      }
+      if (track) {
+        const wx = e[0] * ax + e[8] * az + e[12], wz = e[2] * ax + e[10] * az + e[14];
+        const sf = track.surface(wx, wz, k.s);
+        if (sf.limType !== 2 && sf.ad > sf.lim - 0.35) {
+          const q = track.point(sf.s, (Math.sign(sf.d) || 1) * (sf.lim - 0.35));
+          const dx = q.x - e[12], dz = q.z - e[14];
+          ax = e[0] * dx + e[2] * dz; az = e[8] * dx + e[10] * dz;
+        }
       }
       const rp = ring ? tt * 9 : ph;
       let swing = Math.sin(rp * 2 + i * 1.7) * (Math.abs(v) > 0.5 || circling ? 0.75 : 0.05);

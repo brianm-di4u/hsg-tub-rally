@@ -169,8 +169,23 @@ export function buildTrackWorld(THREE, track, env = {}) {
             [[dA0 / 8, s0 / 8], [dB0 / 8, s0 / 8], [dB1 / 8, s1 / 8], [dA1 / 8, s1 / 8]], [cA, cA, cB, cB]);
         }
       }
-      // limits: barrier walls (where no building sits right behind) or guard rails
-      if (limType === LIMIT.WALL && !env.noWalls) {
+      // limits: continuous curbed-street parade rail, barrier walls (non-curbed/arena), or mountain guard rails
+      if (track.isStreetRail(limType, verge) && !env.noWalls) {
+        geo = geoFor('rail', () => mat({ gloss: 0.7 }), ch);
+        const y0 = track.heightAt(c0, side * w0) + 0.16, y1 = track.heightAt(c1, side * w1) + 0.16;
+        const wht = hex(PAL.white), blu = hex(PAL.blue);
+        const in0 = side * lim0, in1 = side * lim1, out0 = side * (lim0 + 0.1), out1 = side * (lim1 + 0.1);
+        for (const [ry, rh] of [[0.5, 0.1], [0.9, 0.11]]) {
+          // road-facing inner face + top cap + back face so the rail reads from both sides
+          ord(PF(c1, in1, y1 + ry), PF(c0, in0, y0 + ry), PF(c0, in0, y0 + ry + rh), PF(c1, in1, y1 + ry + rh), wht);
+          ord(PF(c0, in0, y0 + ry + rh), PF(c0, out0, y0 + ry + rh), PF(c1, out1, y1 + ry + rh), PF(c1, in1, y1 + ry + rh), wht);
+          ord(PF(c0, out0, y0 + ry), PF(c1, out1, y1 + ry), PF(c1, out1, y1 + ry + rh), PF(c0, out0, y0 + ry + rh), wht);
+        }
+        if (i % 2 === 0) {
+          const pc = PF(c0, side * (lim0 + 0.06), y0);
+          geo.obox([pc[0], y0 + 0.5, pc[2]], [0.06, 0.52, 0.06], blu, Math.atan2(c0.tx, c0.tz));
+        }
+      } else if (limType === LIMIT.WALL && !env.noWalls) {
         geo = geoFor('wall', () => mat({ pattern: 'bricks', uvScale: 3, tile: 1.12, gloss: 0.45 }), ch);
         const h = env.wallH ?? (env.wallTex === 'rock' ? 3.2 : 0.9);
         const yb0 = track.heightAt(c0, side * lim0) - 0.3, yb1 = track.heightAt(c1, side * lim1) - 0.3;
@@ -217,11 +232,20 @@ export function buildTrackWorld(THREE, track, env = {}) {
   for (const p of track.json.props || []) {
     const kind = PROP_KIND[p.type] || 'mesh';
     const sp = track.locate(p.x, p.z, p.s);
-    const y = p.type === 'jug' && env.noStartLine ? ringYMid + 0.16 : track.heightAt(track.at(sp.s), sp.d);
+    const sf = track.surface(p.x, p.z, sp.s);
+    let px = p.x, pz = p.z, py = p.type === 'jug' && env.noStartLine ? ringYMid + 0.16 : sf.h;
+    if (p.type === 'lamp' && track.isStreetRail(sf.limType, sf.verge)) {
+      const minD = sf.lim + 0.35;
+      if (sf.ad < minD) {
+        const q = track.point(sf.s, (Math.sign(sf.d) || 1) * minD);
+        px = q.x; pz = q.z;
+      }
+      py = track.heightAt(sf.c, (Math.sign(sf.d) || 1) * sf.w) + 0.16;
+    }
     if (kind === 'board') {
       // Low tier thins the billboards
-      if ((env.boards ?? 1) < 1 && hash(Math.round(p.x * 7 + p.z * 3), 9) > env.boards) continue;
-      (boards[p.type] ||= []).push({ x: p.x, y, z: p.z, sc: p.sc || 1, yaw: p.yaw });
+      if ((env.boards ?? 1) < 1 && hash(Math.round(px * 7 + pz * 3), 9) > env.boards) continue;
+      (boards[p.type] ||= []).push({ x: px, y: py, z: pz, sc: p.sc || 1, yaw: p.yaw });
     } else {
       const ch = Math.floor(sp.s / step / CHUNK);
       const glow = night && p.type === 'lamp' ? geoFor('glow', () => worldMat({ emissive: true, shadows: false }), ch)
@@ -230,8 +254,8 @@ export function buildTrackWorld(THREE, track, env = {}) {
           glaze: geoFor('glaze', () => mat({ gloss: 0.96, nearFade: true }), ch),
         } : null;
       const propGloss = env.noStartLine ? 0.38 : 0.65;
-      buildProp(p.type, geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch), [p.x, y, p.z], p.yaw, p.sc || 1, glow);
-      if (night && p.type === 'lamp') pools.push([p.x, y, p.z]);
+      buildProp(p.type, geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch), [px, py, pz], p.yaw, p.sc || 1, glow);
+      if (night && p.type === 'lamp') pools.push([px, py, pz]);
     }
   }
   // creek fords (the sim's refill zones): a shallow sheet of clear blue tiles across the road and FORD_MARGIN past each

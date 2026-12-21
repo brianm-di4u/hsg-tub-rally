@@ -10,6 +10,17 @@ export const VERGE = { NONE: 0, CURB: 1, GRASS: 2, GRAVEL: 3, WATER: 4 };
 export const SURF = { ASPHALT: 0, BRICK: 1, CONCRETE: 2, DIRT: 3, FORD: 4, BRIDGE: 5 };
 // Creek ford wet sheet extends this far past each road edge (shared by sim, AI and trackmesh.js)
 export const FORD_MARGIN = 1.5;
+// Shared curbed-street parade rail cross-section (road edge -> continuous visible rail -> lamps/booths/fans behind)
+export const STREET_RAIL_OFF = 1.85;
+export const STREET_LAMP_MIN = 2.2;
+export const STREET_CROWD_MIN = 2.55;
+// Tub two-circle contact footprint (radius R at axial offsets ±OFF along yaw)
+export const TUB_R = 0.95;
+export const TUB_OFF = 0.7;
+export function tubReach(yaw, c) {
+  const lat = Math.sin(yaw) * -c.tz + Math.cos(yaw) * c.tx;
+  return TUB_R + TUB_OFF * Math.abs(lat);
+}
 
 function normalizeZone(z, length, closed) {
   const zn = { ...z };
@@ -187,6 +198,15 @@ export class Track {
     let type = 'road';
     if (ad > w) type = verge === VERGE.CURB && ad < w + 4.5 ? 'curb' : verge === VERGE.WATER ? 'water' : verge === VERGE.GRAVEL ? 'gravel' : 'grass';
     return { s, d, c, h, ad, w, lim, limType, verge, surf, type };
+  }
+  // Curbed non-arena streets bounded by LIMIT.WALL use a single continuous parade rail at lim (no duplicate grey wall)
+  isStreetRail(limType, verge) {
+    return !this.json?.arena && !this.json?.env?.noStartLine && verge === VERGE.CURB && limType === LIMIT.WALL;
+  }
+  // Maximum legal tub centre offset for a surface sample and heading: accounts for the two-circle footprint on street rails
+  legalCenterLim(surf, yaw) {
+    if (this.isStreetRail(surf.limType, surf.verge)) return Math.max(surf.w, surf.lim - tubReach(yaw, surf.c));
+    return surf.lim;
   }
   // progress fraction of a sample index → checkpoint index
   cpIndex(s) {

@@ -1323,7 +1323,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
       contact = view.contact = { track: tr, x: pose.x, z: pose.z, s: k.s, h, gn: [-hx / gl, 2.4 / gl, -hz / gl] };
     }
     pose.groundY = contact.h; pose.gn = contact.gn;
-    view.update(k, pose, dt, A.motionTime, A.reducedMotion);
+    view.update(k, pose, dt, A.motionTime, A.reducedMotion, tr);
     // a rival tub in the sightline from the chase camera to the player's tub steps aside (fades out over a short band,
     // since a half-faded tub that close reads as a ghost) so the player's own tub stays in view; never in close-ups
     if (i !== follow && follow >= 0) {

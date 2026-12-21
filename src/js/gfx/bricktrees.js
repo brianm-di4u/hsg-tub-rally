@@ -157,24 +157,36 @@ export function buildBrickFlora(THREE, boards, track, opts = {}) {
     mesh.name = 'flora:' + kind; mesh.userData.caster = true;
     out.push({ mesh, count: list.length, tris: geo.attributes.position.count / 3 * list.length });
   }
-  // crowds: spectators along each board's width, facing the road, behind a barrier
+  // crowds: spectators along each board's width, facing the road, behind the continuous street rail (or local barrier off-street)
   const crowd = boards.crowd || [];
   if (crowd.length) {
     const per = opts.fansPerBoard || 6, fans = [], barrier = new Geo(), white = hex(PAL.white), blue = hex(PAL.blue);
     crowd.forEach((p, b) => {
-      const L = track.locate(p.x, p.z), road = track.point(L.s, 0);
-      let dx = road.x - p.x, dz = road.z - p.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      const sf = track.surface(p.x, p.z), onRail = track.isStreetRail(sf.limType, sf.verge);
+      let bx = p.x, by = p.y, bz = p.z;
+      if (onRail) {
+        const minD = sf.lim + 0.7;
+        if (sf.ad < minD) {
+          const q = track.point(sf.s, (Math.sign(sf.d) || 1) * minD);
+          bx = q.x; bz = q.z;
+        }
+        by = track.heightAt(sf.c, (Math.sign(sf.d) || 1) * sf.w) + 0.16;
+      }
+      const road = track.point(sf.s, 0);
+      let dx = road.x - bx, dz = road.z - bz; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
       const tx = dz, tz = -dx, W = 7.5 * (p.sc || 1), yaw = Math.atan2(dx, dz);
       for (let k = 0; k < per; k++) {
         const u = (k + 0.5) / per - 0.5, back = (k % 2) * 0.55 + hash(b * 31 + k, 2) * 0.2;
-        fans.push({ x: p.x + tx * u * W - dx * back, y: p.y, z: p.z + tz * u * W - dz * back, yaw: yaw + (hash(b * 31 + k, 4) - 0.5) * 0.5, i: b * 31 + k });
+        fans.push({ x: bx + tx * u * W - dx * back, y: by, z: bz + tz * u * W - dz * back, yaw: yaw + (hash(b * 31 + k, 4) - 0.5) * 0.5, i: b * 31 + k });
       }
-      // barrier: two white rails on blue posts across the front of the board
-      const fx = p.x + dx * 0.8, fz = p.z + dz * 0.8;
-      // (obox's local x runs along the board when turned by the board's yaw, so the rails join the posts)
-      barrier.obox([fx, p.y + 0.95, fz], [W / 2, 0.06, 0.05], white, yaw);
-      barrier.obox([fx, p.y + 0.55, fz], [W / 2, 0.05, 0.05], white, yaw);
-      for (let k = 0; k <= 3; k++) { const u = k / 3 - 0.5; barrier.obox([fx + tx * u * W, p.y + 0.5, fz + tz * u * W], [0.06, 0.5, 0.06], blue, yaw); }
+      // On curbed street-rail segments the continuous parade rail is already built by trackmesh.js at lim;
+      // only emit per-board barriers on non-street-rail crowds (arena, soft-verge service roads).
+      if (!onRail) {
+        const fx = bx + dx * 0.8, fz = bz + dz * 0.8;
+        barrier.obox([fx, by + 0.95, fz], [W / 2, 0.06, 0.05], white, yaw);
+        barrier.obox([fx, by + 0.55, fz], [W / 2, 0.05, 0.05], white, yaw);
+        for (let k = 0; k <= 3; k++) { const u = k / 3 - 0.5; barrier.obox([fx + tx * u * W, by + 0.5, fz + tz * u * W], [0.06, 0.5, 0.06], blue, yaw); }
+      }
     });
     const geo = fanGeo(THREE), n = fans.length;
     const skin = new Float32Array(n * 3), phase = new Float32Array(n);
@@ -191,9 +203,11 @@ export function buildBrickFlora(THREE, boards, track, opts = {}) {
     geo.setAttribute('iPhase', new THREE.InstancedBufferAttribute(phase, 1));
     mesh.name = 'crowd'; mesh.userData.caster = true;
     out.push({ mesh, count: n, tris: geo.attributes.position.count / 3 * n });
-    const bm = new THREE.Mesh(barrier.build(THREE), worldMat({ gloss: 0.7 }));
-    bm.name = 'crowd-barriers'; bm.userData.caster = true; bm.matrixAutoUpdate = false;
-    out.push({ mesh: bm, count: 1, tris: barrier.count / 3 });
+    if (barrier.count) {
+      const bm = new THREE.Mesh(barrier.build(THREE), worldMat({ gloss: 0.7 }));
+      bm.name = 'crowd-barriers'; bm.userData.caster = true; bm.matrixAutoUpdate = false;
+      out.push({ mesh: bm, count: 1, tris: barrier.count / 3 });
+    }
   }
   return out;
 }

@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { catmullClosed, resampleClosed, gaussSmooth, frames, racingLine, speedProfile, enc, keyed } from './lib.mjs';
+import { Track, STREET_RAIL_OFF, STREET_LAMP_MIN, STREET_CROWD_MIN } from '../../src/js/sim/track.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LIMIT = { wall: 0, rail: 1, drop: 2, soft: 3 };
@@ -142,6 +143,14 @@ export async function bakeSpec(spec) {
     // no single-sample flicker
     for (const arr of [tl, tr]) { for (let i = 0; i < n; i++) { const a = arr[(i - 1 + n) % n], b = arr[(i + 1) % n]; if (a === b && arr[i] !== a) arr[i] = a; } }
   }
+  // Shared curbed-street parade rail envelope (non-arena): align physical lim directly to the continuous visible rail
+  const allowStreetRail = !spec.arena && !spec.env?.noStartLine;
+  if (allowStreetRail) {
+    for (let i = 0; i < n; i++) {
+      if (vl[i] === VERGE.curb && tl[i] === LIMIT.wall) limL[i] = wl[i] + STREET_RAIL_OFF;
+      if (vr[i] === VERGE.curb && tr[i] === LIMIT.wall) limR[i] = wr[i] + STREET_RAIL_OFF;
+    }
+  }
   // smooth the terrain along the course (the DEM is noisy beside a compressed road)
   for (let side = 0; side < 2; side++) for (let m = 1; m < XS_OFF.length; m++) {
     const col = Float64Array.from({ length: n }, (_, i) => xs[(i * 2 + side) * XS_OFF.length + m]);
@@ -199,7 +208,11 @@ export async function bakeSpec(spec) {
     for (let s = s0; s <= s1 + 1e-6; s += p.every) for (const side of p.sides || [p.side || 1]) {
       const i = Math.floor((((s % L) + L) % L) / st) % n;
       const edge = side > 0 ? wr[i] : wl[i];
-      const d = side * (edge + (p.d ?? 2));
+      const onRail = allowStreetRail && (side > 0 ? vr[i] === VERGE.curb && tr[i] === LIMIT.wall : vl[i] === VERGE.curb && tl[i] === LIMIT.wall);
+      let off = p.d ?? 2;
+      if (onRail && p.type === 'lamp') off = Math.max(off, STREET_LAMP_MIN);
+      if (onRail && p.type === 'crowd') off = Math.max(off, STREET_CROWD_MIN);
+      const d = side * (edge + off);
       const q = ptAtS(s, d);
       props.push({ type: p.type, x: +q.x.toFixed(2), z: +q.z.toFixed(2), yaw: +(q.yaw + (p.yaw || 0)).toFixed(3), side, s: +s.toFixed(1), d: +d.toFixed(2), sc: p.scale ? +(p.scale[0] + hash(props.length) * (p.scale[1] - p.scale[0])).toFixed(2) : 1 });
     }
@@ -314,16 +327,64 @@ export async function bakeSpec(spec) {
   return json;
 }
 
+// Update curbed-street limits and lamp/crowd setbacks on an already-baked track JSON using the exact shared section.
+export function repackStreetRails(json) {
+  const tr = new Track(json);
+  const a = tr.a, n = tr.n;
+  let changed = false;
+  const limL = Float32Array.from(a.limL), limR = Float32Array.from(a.limR);
+  for (let i = 0; i < n; i++) {
+    if (tr.isStreetRail(a.tl[i], a.vl[i])) {
+      const target = a.wl[i] + STREET_RAIL_OFF;
+      if (Math.abs(limL[i] - target) > 1e-4) { limL[i] = target; changed = true; }
+    }
+    if (tr.isStreetRail(a.tr[i], a.vr[i])) {
+      const target = a.wr[i] + STREET_RAIL_OFF;
+      if (Math.abs(limR[i] - target) > 1e-4) { limR[i] = target; changed = true; }
+    }
+  }
+  const props = (json.props || []).map((p) => {
+    if (p.type !== 'lamp' && p.type !== 'crowd') return p;
+    const sf = tr.surface(p.x, p.z, p.s);
+    if (!tr.isStreetRail(sf.limType, sf.verge)) return p;
+    const minOff = p.type === 'lamp' ? STREET_LAMP_MIN : STREET_CROWD_MIN;
+    const need = sf.w + minOff;
+    if (sf.ad >= need - 0.02) return p;
+    const side = Math.sign(sf.d) || p.side || 1;
+    const dNew = side * (need + 0.01);
+    const q = tr.point(sf.s, dNew);
+    changed = true;
+    return { ...p, x: +q.x.toFixed(2), z: +q.z.toFixed(2), d: +dNew.toFixed(2) };
+  });
+  if (!changed) return { json, changed: false };
+  return {
+    changed: true,
+    json: { ...json, arr: { ...json.arr, limL: enc(limL), limR: enc(limR) }, props },
+  };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const args = process.argv.slice(2);
+  const repack = args.includes('--repack-rails');
   const specDir = path.join(ROOT, 'tracks');
-  const ids = args.includes('--all') ? fs.readdirSync(specDir).filter((f) => f.endsWith('.spec.json')).map((f) => f.replace('.spec.json', '')) : args;
-  if (!ids.length) { console.error('usage: node tools/track/bake.mjs <id>… | --all'); process.exit(2); }
-  fs.mkdirSync(path.join(ROOT, 'data', 'tracks'), { recursive: true });
+  const dataDir = path.join(ROOT, 'data', 'tracks');
+  const rawIds = args.filter((a) => !a.startsWith('--'));
+  const ids = args.includes('--all')
+    ? fs.readdirSync(repack ? dataDir : specDir).filter((f) => f.endsWith(repack ? '.json' : '.spec.json')).map((f) => f.replace(repack ? '.json' : '.spec.json', ''))
+    : rawIds;
+  if (!ids.length) { console.error('usage: node tools/track/bake.mjs [--repack-rails] <id>… | --all'); process.exit(2); }
+  fs.mkdirSync(dataDir, { recursive: true });
   for (const id of ids) {
+    const out = path.join(dataDir, id + '.json');
+    if (repack) {
+      const prev = JSON.parse(fs.readFileSync(out, 'utf8'));
+      const { json, changed } = repackStreetRails(prev);
+      if (changed) fs.writeFileSync(out, JSON.stringify(json));
+      console.log(id, changed ? 'repacked street rails' : 'unchanged');
+      continue;
+    }
     const spec = JSON.parse(fs.readFileSync(path.join(specDir, id + '.spec.json'), 'utf8'));
     const json = await bakeSpec(spec);
-    const out = path.join(ROOT, 'data', 'tracks', id + '.json');
     fs.writeFileSync(out, JSON.stringify(json));
     console.log(id, `${json.stats.length} m`, `min radius ${json.stats.minRadius} m`, `climb ${json.stats.climb} m`, `buildings ${json.stats.buildings}`, `props ${json.stats.props}`, `${(fs.statSync(out).size / 1024).toFixed(1)} KB`);
   }

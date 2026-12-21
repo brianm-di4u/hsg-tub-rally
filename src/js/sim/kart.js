@@ -3,7 +3,7 @@
 // Pushing follows the real rules' spirit: four attendants push, the captain steers (rules 4–5).
 import { GAL_KG, kartStats } from '../data/teams.js';
 import { makeWater, stepWater, jolt, addWater } from './water.js';
-import { LIMIT } from './track.js';
+import { LIMIT, TUB_R, TUB_OFF } from './track.js';
 
 // arcade gravity for airtime (m/s²)
 export const G = 22;
@@ -173,7 +173,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
 
   // --- limits: walls, rails, soft boundaries, drops
   const s2 = track.surface(k.x, k.z, k.s);
-  const lim = s2.lim;
+  const lim = track.legalCenterLim(s2, k.yaw);
   if (s2.ad > lim) {
     const side = Math.sign(s2.d) || 1;
     if (s2.limType === LIMIT.DROP && k.bubbleT <= 0) {
@@ -189,7 +189,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
         const soft = s2.limType === LIMIT.SOFT;
         // the first tick of a touch
         const fresh = k.wallHold <= 0;
-        if (!soft && vn > 5.5) {
+        if (!soft && fresh && vn > 5.5) {
           k.stats_.walls++; k.wallT = 0.4;
           k.events.push({ type: 'wall', v: vn });
           jolt(w, 0, side * vn, 0.08 * vn);
@@ -245,7 +245,15 @@ export function stepKart(k, inp, track, dt, env = {}) {
   aF = clamp(aF, -40, 40); aR = clamp(aR, -40, 40);
   stepWater(w, aF, aR, st, dt);
 
-  // refill zones and crowds
+  if (!env.deferZones) applyZones(k, track, dt);
+  if (k.state === 'run' && !k.finished) k.runPhase += dt * (2.2 + Math.abs(k.vf) * 0.45);
+  if (k.state === 'circle') k.runPhase += dt * 9;
+  if (k.state === 'run' && s3.ad < track.legalCenterLim(s3, k.yaw) - 1.5 && s3.type !== 'water') k.safeS = k.s;
+}
+
+// Refill zones, plaza approaches, crowds, and creek fords (called after final settled poses in stepRace)
+export function applyZones(k, track, dt) {
+  const w = k.water;
   const zones = !retired(k) ? track.zonesAt(k.s, k.d) : [];
   const arenaRefill = k.arena ? zones.find((z) => z.type === 'refill') : null;
   if (k.jug) {
@@ -283,9 +291,6 @@ export function stepKart(k, inp, track, dt, env = {}) {
     else if (zn.type === 'crowd') addWater(w, (zn.rate || 0.6) * dt, 'crowd');
     else if (zn.type === 'ford') addWater(w, (zn.rate || 9) * dt, 'ford');
   }
-  if (k.state === 'run' && !k.finished) k.runPhase += dt * (2.2 + Math.abs(k.vf) * 0.45);
-  if (k.state === 'circle') k.runPhase += dt * 9;
-  if (k.state === 'run' && s3.ad < s3.lim - 1.5 && s3.type !== 'water') k.safeS = k.s;
 }
 
 // Hit by an item or a hard shove: an attendant drops their item → stop and circle the tub (real rule 7).
@@ -324,10 +329,33 @@ function respawn(k, track) {
   k.yaw = Math.atan2(c.tx, c.tz); k.vf = 4; k.vl = 0; k.yawRate = 0; k.s = s;
 }
 
+function clampKartToEdge(k, track) {
+  const sf = track.surface(k.x, k.z, k.s);
+  if (sf.limType === LIMIT.DROP) return { clamped: false, dx: 0, dz: 0 };
+  const lim = track.legalCenterLim(sf, k.yaw);
+  if (sf.ad <= lim) return { clamped: false, dx: 0, dz: 0 };
+  const side = Math.sign(sf.d) || 1;
+  const p = track.point(sf.s, side * lim);
+  const dx = p.x - k.x, dz = p.z - k.z;
+  k.x = p.x; k.z = p.z;
+  const c = sf.c, tnx = -c.tz * side, tnz = c.tx * side;
+  const v = worldVel(k), vn = v.x * tnx + v.z * tnz;
+  if (vn > 0) {
+    const vt = v.x * c.tx + v.z * c.tz;
+    const soft = sf.limType === LIMIT.SOFT;
+    const vn2 = soft ? 0 : -vn * 0.3;
+    setWorldVel(k, c.tx * vt + tnx * vn2, c.tz * vt + tnz * vn2);
+  }
+  return { clamped: true, dx, dz };
+}
+
 // Kart-to-kart contact: each tub is a pair of circles along its axis. Mass-weighted impulses.
-export function collideKarts(karts, dt) {
-  const R = 0.95, OFF = 0.7, n = karts.length;
+// When `track` is supplied, pair separation is bounded against the same legal edge, residual separation
+// transfers inward to the other tub, and displaced poses are refreshed before lane/zone/lap checks.
+export function collideKarts(karts, dt, track = null) {
+  const R = TUB_R, OFF = TUB_OFF, n = karts.length;
   const circ = (k, sgn) => ({ x: k.x + Math.sin(k.yaw) * OFF * sgn, z: k.z + Math.cos(k.yaw) * OFF * sgn });
+  const displaced = track ? new Set() : null;
   for (let i = 0; i < n; i++) {
     const a = karts[i];
     if (retired(a) || a.state === 'rescue') continue;
@@ -345,6 +373,13 @@ export function collideKarts(karts, dt) {
         const ma = a.stats.tubKg + a.water.gal * GAL_KG, mb = b.stats.tubKg + b.water.gal * GAL_KG;
         const pen = 2 * R - dist, wa = mb / (ma + mb), wb = ma / (ma + mb);
         a.x -= dx * pen * wa; a.z -= dz * pen * wa; b.x += dx * pen * wb; b.z += dz * pen * wb;
+        if (track) {
+          displaced.add(a); displaced.add(b);
+          const ca = clampKartToEdge(a, track);
+          if (ca.clamped) { b.x += ca.dx; b.z += ca.dz; }
+          const cb = clampKartToEdge(b, track);
+          if (cb.clamped) { a.x += cb.dx; a.z += cb.dz; clampKartToEdge(a, track); }
+        }
         const va = worldVel(a), vb = worldVel(b);
         const rel = (vb.x - va.x) * dx + (vb.z - va.z) * dz;
         if (rel < 0) {
@@ -357,6 +392,14 @@ export function collideKarts(karts, dt) {
           }
         }
       }
+    }
+  }
+  if (track && displaced.size) {
+    for (const k of displaced) {
+      clampKartToEdge(k, track);
+      const sf = track.surface(k.x, k.z, k.s);
+      k.s = sf.s; k.d = sf.d; k.surfType = sf.type;
+      if (!k.air) k.y = sf.h;
     }
   }
 }
