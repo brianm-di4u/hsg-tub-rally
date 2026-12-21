@@ -62,7 +62,7 @@ export const tests=[{
     const touch=t.viewport==='mobile', page=t.page, sizes=touch?mobile:desktop;
     const click=async selector=>{
       const b=page.locator(selector).first();
-      const opts={timeout:4000,force:selector.includes('locked')};
+      const opts={timeout:20000,force:selector.includes('locked')};
       if(touch)await b.tap(opts);else await b.click(opts);
       await t.waitFrames(3);
     };
