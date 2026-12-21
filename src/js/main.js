@@ -619,7 +619,18 @@ function togglePause(force) {
   App.paused = force ?? !App.paused;
   if (App.paused) { releaseTouch(); stopHaptics(); App.acc = 0; if (App.hud.el.call.classList.contains('resuming')) App.hud.clearCall(); }
   else clearDriveEdges();
-  if (App.paused) { App.resumeT = 0; App.screens.app.battle = App.race.battle && App.race.karts[App.race.player]; App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact(); show('pause', { fact: App.pauseFact }); } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.last = 0; App.screens.hide(); }
+  if (App.paused) {
+    App.resumeT = 0;
+    const bMe = App.race.battle && App.race.karts[App.race.player];
+    App.screens.app.battle = bMe;
+    App.screens.app.battleInfo = App.race.battle ? {
+      left: App.race.karts.filter((k) => !k.out).length,
+      gal: bMe ? bMe.water.gal : 0,
+      secs: Math.max(0, Math.ceil(App.race.battle.secs - Math.max(0, App.race.time))),
+    } : null;
+    App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact();
+    show('pause', { fact: App.pauseFact });
+  } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.last = 0; App.screens.hide(); }
 }
 
 // courses that are built (data present) in registry order, with card info

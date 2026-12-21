@@ -221,26 +221,64 @@ export function buildTrackWorld(THREE, track, env = {}) {
       if (glow) pools.push([p.x, y, p.z]);
     }
   }
-  // creek fords (the sim's refill zones): a shallow sheet of clear blue tiles across the road and 1.5 m past each
-  // edge, with studded grey stepping stones along both banks
+  // creek fords (the sim's refill zones): a shallow sheet of clear blue tiles across the road and FORD_MARGIN past each
+  // edge, with studded grey stepping stones along both banks (shared lateral bounds via track.zoneLateral)
   for (const zn of (track.zones || []).filter((z) => z.type === 'ford')) {
-    const ch = Math.min(nChunks - 1, Math.floor(zn.s0 / step / CHUNK));
-    const water = geoFor('ford', () => worldMat({ pattern: 'tiles', uvScale: 1, tile: 0.56, gloss: 0.95, transparent: true, alpha: 0.95, depthWrite: false, water: true }), ch);
-    const rocks = geoFor('rocks', () => mat({ pattern: 'studs', gloss: 0.4 }), ch), blue = hex('#1E86C8'), grey = hex(PAL.darkGrey);
-    for (let s0 = zn.s0; s0 < zn.s1 - 0.01; s0 += 1) {
-      const s1 = Math.min(zn.s1, s0 + 1), c0 = track.at(s0), c1 = track.at(s1), n = 6;
-      const L0 = -(c0.wl + 1.5), R0 = c0.wr + 1.5, L1 = -(c1.wl + 1.5), R1 = c1.wr + 1.5;
-      for (let k = 0; k < n; k++) {
-        const a0 = L0 + ((R0 - L0) * k) / n, b0 = L0 + ((R0 - L0) * (k + 1)) / n, a1 = L1 + ((R1 - L1) * k) / n, b1 = L1 + ((R1 - L1) * (k + 1)) / n;
-        water.quad(P(c0, a0, 0.08), P(c0, b0, 0.08), P(c1, b1, 0.08), P(c1, a1, 0.08), blue, [[a0, s0], [b0, s0], [b1, s1], [a1, s1]]);
+    for (const [span0, span1] of track.zoneSpans(zn)) {
+      const ch = Math.min(nChunks - 1, Math.floor(span0 / step / CHUNK));
+      const water = geoFor('ford', () => worldMat({ pattern: 'tiles', uvScale: 1, tile: 0.56, gloss: 0.95, transparent: true, alpha: 0.95, depthWrite: false, water: true }), ch);
+      const rocks = geoFor('rocks', () => mat({ pattern: 'studs', gloss: 0.4 }), ch), blue = hex('#1E86C8'), grey = hex(PAL.darkGrey);
+      for (let s0 = span0; s0 < span1 - 0.01; s0 += 1) {
+        const s1 = Math.min(span1, s0 + 1), c0 = track.at(s0), c1 = track.at(s1), n = 6;
+        const [L0, R0] = track.zoneLateral(zn, s0), [L1, R1] = track.zoneLateral(zn, s1);
+        for (let k = 0; k < n; k++) {
+          const a0 = L0 + ((R0 - L0) * k) / n, b0 = L0 + ((R0 - L0) * (k + 1)) / n, a1 = L1 + ((R1 - L1) * k) / n, b1 = L1 + ((R1 - L1) * (k + 1)) / n;
+          water.quad(P(c0, a0, 0.08), P(c0, b0, 0.08), P(c1, b1, 0.08), P(c1, a1, 0.08), blue, [[a0, s0], [b0, s0], [b1, s1], [a1, s1]]);
+        }
+        const edge = geoFor('paint', () => mat({ gloss: 0.6 }), ch), wht = hex(PAL.white);
+        for (const [d0, d1, e0, e1] of [[-c0.wl, -c0.wl + 0.3, -c1.wl, -c1.wl + 0.3], [c0.wr - 0.3, c0.wr, c1.wr - 0.3, c1.wr]]) edge.quad(P(c0, d0, 0.11), P(c0, d1, 0.11), P(c1, e1, 0.11), P(c1, e0, 0.11), wht);
       }
-      const edge = geoFor('paint', () => mat({ gloss: 0.6 }), ch), wht = hex(PAL.white);
-      for (const [d0, d1, e0, e1] of [[-c0.wl, -c0.wl + 0.3, -c1.wl, -c1.wl + 0.3], [c0.wr - 0.3, c0.wr, c1.wr - 0.3, c1.wr]]) edge.quad(P(c0, d0, 0.11), P(c0, d1, 0.11), P(c1, e1, 0.11), P(c1, e0, 0.11), wht);
+      for (let s0 = span0 - 2; s0 <= span1 + 2; s0 += 2.2) for (const side of [-1, 1]) {
+        const c = track.at(s0), d = side * ((side > 0 ? c.wr : c.wl) + 2.2 + hash(Math.round(s0 * 10), side + 3) * 1.2);
+        const h = 0.25 + hash(Math.round(s0 * 10), side + 7) * 0.35, w = 0.35 + hash(Math.round(s0 * 10), side + 9) * 0.35, q = P(c, d, 0);
+        rocks.obox([q[0], q[1] + h - 0.1, q[2]], [w, h, w * 0.8], grey, hash(Math.round(s0 * 10), side + 11) * Math.PI);
+      }
     }
-    for (let s0 = zn.s0 - 2; s0 <= zn.s1 + 2; s0 += 2.2) for (const side of [-1, 1]) {
-      const c = track.at(s0), d = side * ((side > 0 ? c.wr : c.wl) + 2.2 + hash(Math.round(s0 * 10), side + 3) * 1.2);
-      const h = 0.25 + hash(Math.round(s0 * 10), side + 7) * 0.35, w = 0.35 + hash(Math.round(s0 * 10), side + 9) * 0.35, q = P(c, d, 0);
-      rocks.obox([q[0], q[1] + h - 0.1, q[2]], [w, h, w * 0.8], grey, hash(Math.round(s0 * 10), side + 11) * Math.PI);
+  }
+  // arena fountain approaches (Hill Wheatley Plaza): wet blue tiled paving, pale scalloped entry/exit sills and
+  // inner-curb stone spouts aligned exactly to the baked refill zones so both directions read clearly vs dry paving
+  if (env.noStartLine) {
+    const aqua = hex('#2494D4'), foam = hex('#E9FBFF'), rim = hex('#71DDF0');
+    for (const zn of (track.zones || []).filter((z) => z.type === 'refill' && !z.full && z.d0 != null && z.d1 != null)) {
+      for (const [span0, span1] of track.zoneSpans(zn)) {
+        const ch = Math.min(nChunks - 1, Math.floor(span0 / step / CHUNK));
+        const water = geoFor('ford', () => worldMat({ pattern: 'tiles', uvScale: 1, tile: 0.56, gloss: 0.95, transparent: true, alpha: 0.9, depthWrite: false, water: true }), ch);
+        const paint = geoFor('paint', () => mat({ gloss: 0.65 }), ch);
+        const propG = geoFor('props', () => mat({ gloss: 0.65, nearFade: true }), ch);
+        const [dL, dR] = track.zoneLateral(zn, span0);
+        for (let s0 = span0; s0 < span1 - 0.01; s0 += 1.25) {
+          const s1 = Math.min(span1, s0 + 1.25), c0 = track.at(s0), c1 = track.at(s1);
+          const l0 = Math.max(dL, -c0.wl), l1 = Math.max(dL, -c1.wl);
+          water.quad(P(c0, l0, 0.045), P(c0, dR, 0.045), P(c1, dR, 0.045), P(c1, l1, 0.045), aqua, [[l0, s0], [dR, s0], [dR, s1], [l1, s1]]);
+          // scalloped outer lip tiles marking the exact d1 boundary
+          const lipCol = Math.floor((s0 - span0) / 1.25) % 2 === 0 ? foam : rim;
+          paint.quad(P(c0, dR - 0.32, 0.06), P(c0, dR, 0.06), P(c1, dR, 0.06), P(c1, dR - 0.32, 0.06), lipCol);
+        }
+        // bright scalloped entry/exit sill bands at both ends (readable from CW and CCW directions)
+        for (const endS of [span0, Math.max(span0, span1 - 0.7)]) {
+          const c0 = track.at(endS), c1 = track.at(endS + 0.7), l0 = Math.max(dL, -c0.wl), l1 = Math.max(dL, -c1.wl), segs = 4;
+          for (let k = 0; k < segs; k++) {
+            const a0 = l0 + ((dR - l0) * k) / segs, b0 = l0 + ((dR - l0) * (k + 1)) / segs;
+            const a1 = l1 + ((dR - l1) * k) / segs, b1 = l1 + ((dR - l1) * (k + 1)) / segs;
+            paint.quad(P(c0, a0, 0.065), P(c0, b0, 0.065), P(c1, b1, 0.065), P(c1, a1, 0.065), k % 2 === 0 ? foam : rim);
+          }
+        }
+        // three brick fountain spouts along the inner wall of each marked approach
+        for (const spS of [span0 + 2.2, (span0 + span1) / 2, span1 - 2.2]) {
+          const c = track.at(spS), dSp = -(c.wl + 0.55), q = P(c, dSp, 0);
+          buildProp('spout', propG, q, Math.atan2(c.tx, c.tz), 1);
+        }
+      }
     }
   }
   // upload

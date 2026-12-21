@@ -44,12 +44,22 @@ export function driveAI(k, drv, track, ctx, dt) {
   const line = track.a.line ? track.a.line[cT.i] : 0;
   const tight = Math.abs(turnAhead(track, k.s + 4, 30));
   let lane = drv.lane * (1 - clamp(tight / 0.9, 0, 0.8)) + Math.sin(drv.t * 0.7 + drv.lanePhase) * 0.6 * drv.noise;
-  // seek refill water when low and a refill lies ahead
+  // seek refill water when low and an eligible refill or ford is active or ahead
   if (k.water.gal < k.water.cap * (0.6 - 0.2 * drv.cls.aggro)) {
+    let best = null, bestDist = Infinity;
     for (const zn of track.zones) {
       if (zn.type !== 'refill' && zn.type !== 'ford') continue;
-      const ahead = track.ds(k.s, zn.s0);
-      if (ahead > 0 && ahead < 90 && zn.d0 != null) { lane = (zn.d0 + zn.d1) / 2 - line; break; }
+      if (k.arena && k.jug && k.jug.used && k.jug.zn === zn) continue;
+      const inNow = track.zoneContainsS(zn, k.s) || track.zoneContainsS(zn, sT);
+      const ahead = inNow ? 0 : track.ds(k.s, zn.s0);
+      if (ahead >= 0 && ahead < (k.arena ? 55 : 90) && ahead < bestDist) {
+        best = zn;
+        bestDist = ahead;
+      }
+    }
+    if (best) {
+      const lat = track.zoneLateral(best, track.zoneContainsS(best, sT) ? sT : best.s0);
+      if (lat) lane = (lat[0] + lat[1]) / 2 - line;
     }
   }
   const half = Math.min(cT.wl, cT.wr) - 1.4;

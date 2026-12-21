@@ -174,7 +174,7 @@ export function stepItems(race, track, inputs, dt) {
         const dx = o.x - k.x, dz = o.z - k.z, along = dx * fx + dz * fz, side = Math.abs(dx * -fz + dz * fx);
         if (along > 0.5 && along < 13 && side < 1.2 + along * 0.45 && o.bubbleT <= 0) {
           const g = removeWater(o.water, 4.5 * dt);
-          addWater(k.water, g * 0.35);
+          addWater(k.water, g * 0.35, 'item');
           if (!o._sprayed) { o._sprayed = true; o.events.push({ type: 'sprayed' }); }
         } else o._sprayed = false;
       }
@@ -246,7 +246,7 @@ export function useItem(race, track, k, back = false) {
       break;
     case 'blaster': k.sprayT = 1.6; break;
     case 'bubble': k.bubbleT = 3.2; break;
-    case 'hose': k.hoseT = 3.6; k.boostSeq = (k.boostSeq || 0) + 1; addWater(k.water, 12); break;
+    case 'hose': k.hoseT = 3.6; k.boostSeq = (k.boostSeq || 0) + 1; addWater(k.water, 12, 'item'); break;
     default: break;
   }
   k.events.push(ev);

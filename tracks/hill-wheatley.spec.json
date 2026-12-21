@@ -82,15 +82,28 @@
   {
    "type": "refill",
    "at": [
-    0,
-    1
+    0.08,
+    0.24
    ],
    "d": [
     -13,
     -9
    ],
-   "rate": 3.5,
-   "label": "Thermal jug fountain"
+   "rate": 2.5,
+   "label": "Thermal jug fountain (east approach)"
+  },
+  {
+   "type": "refill",
+   "at": [
+    0.46,
+    0.62
+   ],
+   "d": [
+    -13,
+    -9
+   ],
+   "rate": 2.5,
+   "label": "Thermal jug fountain (north approach)"
   },
   {
    "type": "crowd",
@@ -150,13 +163,23 @@
   },
   {
    "type": "bucket",
-   "every": 12,
-   "from": 0,
-   "to": 1,
-   "sides": [
-    -1
-   ],
-   "d": 0.8
+   "at": 0.08,
+   "d": -13.2
+  },
+  {
+   "type": "bucket",
+   "at": 0.24,
+   "d": -13.2
+  },
+  {
+   "type": "bucket",
+   "at": 0.46,
+   "d": -13.2
+  },
+  {
+   "type": "bucket",
+   "at": 0.62,
+   "d": -13.2
   },
   {
    "type": "jug",

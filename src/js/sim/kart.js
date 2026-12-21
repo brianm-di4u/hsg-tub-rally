@@ -246,19 +246,42 @@ export function stepKart(k, inp, track, dt, env = {}) {
   stepWater(w, aF, aR, st, dt);
 
   // refill zones and crowds
-  if (k.jug && k.d > k.jug.edge + 2) k.jug = null;
-  if (!retired(k)) for (const zn of track.zonesAt(k.s, k.d)) {
+  const zones = !retired(k) ? track.zonesAt(k.s, k.d) : [];
+  const arenaRefill = k.arena ? zones.find((z) => z.type === 'refill') : null;
+  if (k.jug) {
+    if (!k.jug.used) {
+      if (arenaRefill !== k.jug.zn) k.jug = null;
+    } else {
+      const clear = track.zoneClearance(k.jug.zn, k.s, k.d);
+      if (Math.hypot(clear.ds / 6, clear.dd / 3.8) >= 1) k.jug = null;
+    }
+  }
+  for (const zn of zones) {
     if (zn.type === 'refill' && k.arena) {
-      // A pass requires four metres of net travel in the lane. Rearm clear of its lip.
-      const pass = k.jug ||= { s:k.s, edge:zn.d1 };
-      if (!pass.used && Math.abs(track.ds(pass.s, k.s)) >= 4) {
-        pass.used = true;
-        const gain = addWater(w, zn.rate);
-        if (gain > 0) k.events.push({ type:'jug', gain });
+      // A valid pass requires >= 4 m of continuous moving traversal (>= 2 m/s) in a marked approach,
+      // paying once per visit and rearming only after genuinely leaving the spent zone.
+      if (k.jug && k.jug.used) continue;
+      if (!k.jug) {
+        k.jug = { zn, s: k.s, lastS: k.s, travel: 0, used: false };
+      } else {
+        const stepDist = Math.abs(track.ds(k.jug.lastS, k.s));
+        const speed = Math.max(Math.hypot(k.vf, k.vl), stepDist / Math.max(dt, 1e-6));
+        k.jug.lastS = k.s;
+        if (speed < 2.0) {
+          k.jug.s = k.s;
+          k.jug.travel = 0;
+        } else {
+          k.jug.travel += stepDist;
+          if (k.jug.travel >= 4 && Math.abs(track.ds(k.jug.s, k.s)) >= 4) {
+            k.jug.used = true;
+            const gain = addWater(w, zn.rate, 'refill');
+            if (gain > 0) k.events.push({ type: 'jug', gain });
+          }
+        }
       }
-    } else if (zn.type === 'refill') addWater(w, (zn.rate || 6) * dt);
-    else if (zn.type === 'crowd') addWater(w, (zn.rate || 0.6) * dt);
-    else if (zn.type === 'ford') { addWater(w, (zn.rate || 9) * dt); }
+    } else if (zn.type === 'refill') addWater(w, (zn.rate || 6) * dt, 'refill');
+    else if (zn.type === 'crowd') addWater(w, (zn.rate || 0.6) * dt, 'crowd');
+    else if (zn.type === 'ford') addWater(w, (zn.rate || 9) * dt, 'ford');
   }
   if (k.state === 'run' && !k.finished) k.runPhase += dt * (2.2 + Math.abs(k.vf) * 0.45);
   if (k.state === 'circle') k.runPhase += dt * 9;

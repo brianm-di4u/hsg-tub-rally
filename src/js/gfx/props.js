@@ -106,6 +106,18 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
       g.obox(T(-1.75, 2.78, 0), [S(0.12), S(2.22), S(0.12)], water, yaw);
       break;
     }
+    // brick fountain spout flanking a marked plaza refill approach (pours outward toward the lane, no judge flags)
+    case 'spout': {
+      const S = (v) => v * sc, stone = hex('#B9AE9A'), ware = hex('#D9C49A'), band = hex('#2E6FB0'), water = hex('#4FA9D8'), foam = hex('#E9FBFF');
+      g.obox(T(0, 0.45, 0), [S(0.45), S(0.45), S(0.55)], stone, yaw);
+      g.obox(T(0, 1.05, 0), [S(0.38), S(0.15), S(0.48)], band, yaw);
+      g.obox(T(0, 1.42, 0), [S(0.32), S(0.22), S(0.4)], ware, yaw);
+      // spout lip reaching toward the lane (local -x points in +d when yaw is track tangent) and falling water arc
+      g.obox(T(-0.48, 1.32, 0), [S(0.3), S(0.08), S(0.12)], ware, yaw);
+      g.obox(T(-0.78, 0.72, 0), [S(0.1), S(0.64), S(0.1)], water, yaw);
+      g.obox(T(-0.82, 0.1, 0), [S(0.26), S(0.06), S(0.3)], foam, yaw);
+      break;
+    }
     // eagle on a limestone pylon (Row main entrance)
     case 'eagle': {
       g.obox(T(0, 1.1, 0), [0.45, 1.1, 0.45], hex('#D9D2C2'), yaw);

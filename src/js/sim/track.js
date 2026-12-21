@@ -8,6 +8,30 @@
 export const LIMIT = { WALL: 0, RAIL: 1, DROP: 2, SOFT: 3 };
 export const VERGE = { NONE: 0, CURB: 1, GRASS: 2, GRAVEL: 3, WATER: 4 };
 export const SURF = { ASPHALT: 0, BRICK: 1, CONCRETE: 2, DIRT: 3, FORD: 4, BRIDGE: 5 };
+// Creek ford wet sheet extends this far past each road edge (shared by sim, AI and trackmesh.js)
+export const FORD_MARGIN = 1.5;
+
+function normalizeZone(z, length, closed) {
+  const zn = { ...z };
+  if (!closed || zn.s0 == null || zn.s1 == null || !(length > 0)) return zn;
+  const span = zn.s1 - zn.s0;
+  // Recognize complete full-lap spans before wrapping finite endpoints
+  if (span >= length - 1e-3) {
+    zn.full = true;
+    zn.s0 = 0;
+    zn.s1 = length;
+    return zn;
+  }
+  const wrap = (s) => ((s % length) + length) % length;
+  // Preserve exact end-of-loop sentinels [s0, L]
+  if (zn.s0 >= 0 && zn.s1 >= zn.s0 && zn.s1 <= length + 1e-3) {
+    if (zn.s1 > length) zn.s1 = length;
+    return zn;
+  }
+  zn.s0 = wrap(zn.s0);
+  zn.s1 = wrap(zn.s1);
+  return zn;
+}
 
 function b64ToBytes(b64) {
   if (typeof atob === 'function') {
@@ -52,7 +76,7 @@ export class Track {
     for (let i = 0; i < n; i++) gr[i] = (a.y[this.wrap(i + 1)] - a.y[this.wrap(i - 1)]) / (2 * this.step);
     this.grade = gr;
     this.cps = json.cps || [];
-    this.zones = (json.zones || []).map((z) => ({ ...z }));
+    this.zones = (json.zones || []).map((z) => normalizeZone(z, this.length, this.closed));
     this.start = json.start || { i: 0 };
   }
   wrap(i) {
@@ -172,11 +196,39 @@ export class Track {
     for (let m = 0; m < cps.length; m++) if (cps[m] * this.step <= s) k = m;
     return k;
   }
+  zoneContainsS(zn, s) {
+    if (zn.full) return true;
+    const sw = this.wrapS(s);
+    if (zn.s0 <= zn.s1) return sw >= zn.s0 && sw <= zn.s1;
+    return sw >= zn.s0 || sw <= zn.s1;
+  }
+  zoneLateral(zn, s) {
+    if (zn.d0 != null && zn.d1 != null) return [zn.d0, zn.d1];
+    if (zn.type === 'ford') {
+      const c = this.at(s);
+      return [-(c.wl + FORD_MARGIN), c.wr + FORD_MARGIN];
+    }
+    return null;
+  }
+  zoneSpans(zn) {
+    if (zn.full) return [[0, this.length]];
+    if (zn.s0 <= zn.s1) return [[zn.s0, zn.s1]];
+    return [[zn.s0, this.length], [0, zn.s1]];
+  }
+  zoneClearance(zn, s, d) {
+    const sw = this.wrapS(s);
+    const ds = this.zoneContainsS(zn, sw) ? 0 : Math.min(Math.abs(this.ds(sw, zn.s0)), Math.abs(this.ds(sw, zn.s1)));
+    const lat = this.zoneLateral(zn, sw);
+    const dd = !lat || (d >= lat[0] && d <= lat[1]) ? 0 : d < lat[0] ? lat[0] - d : d - lat[1];
+    return { ds, dd };
+  }
   zonesAt(s, d) {
+    const sw = this.wrapS(s);
     const out = [];
     for (const zn of this.zones) {
-      const inS = zn.s0 <= zn.s1 ? s >= zn.s0 && s <= zn.s1 : s >= zn.s0 || s <= zn.s1;
-      if (inS && (zn.d0 == null || (d >= zn.d0 && d <= zn.d1))) out.push(zn);
+      if (!this.zoneContainsS(zn, sw)) continue;
+      const lat = this.zoneLateral(zn, sw);
+      if (!lat || (d >= lat[0] && d <= lat[1])) out.push(zn);
     }
     return out;
   }

@@ -83,8 +83,34 @@ export class Hud {
     const path = () => { g.beginPath(); for (let i = 0; i <= n; i++) { const [px, pz] = this.mapT(a.x[i % n], a.z[i % n]); i ? g.lineTo(px, pz) : g.moveTo(px, pz); } };
     path(); g.strokeStyle = 'rgba(20,24,40,0.85)'; g.lineWidth = 9; g.stroke();
     path(); g.strokeStyle = '#F4F1EA'; g.lineWidth = 4; g.stroke();
-    const [sx, sz] = this.mapT(a.x[0], a.z[0]);
-    g.fillStyle = '#C8322A'; g.fillRect(sx - 4, sz - 4, 8, 8);
+    if (track.json?.env?.noStartLine) {
+      // Water Fight arena: central jug basin and marked inner fountain approaches, no race start square
+      const jug = (track.json.props || []).find((p) => p.type === 'jug');
+      const [cx, cz] = jug ? this.mapT(jug.x, jug.z) : [W / 2, W / 2];
+      g.fillStyle = '#B9AE9A'; g.strokeStyle = '#102339'; g.lineWidth = 2;
+      g.beginPath(); g.arc(cx, cz, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#3FA8C0';
+      g.beginPath(); g.arc(cx, cz, 7, 0, Math.PI * 2); g.fill();
+      for (const zn of (track.zones || []).filter((z) => z.type === 'refill' && !z.full && z.d0 != null && z.d1 != null)) {
+        const dMid = (zn.d0 + zn.d1) / 2;
+        for (const [s0, s1] of track.zoneSpans(zn)) {
+          const arc = () => {
+            g.beginPath();
+            const steps = Math.max(4, Math.ceil((s1 - s0) / 2));
+            for (let i = 0; i <= steps; i++) {
+              const p = track.point(s0 + ((s1 - s0) * i) / steps, dMid);
+              const [px, pz] = this.mapT(p.x, p.z);
+              i ? g.lineTo(px, pz) : g.moveTo(px, pz);
+            }
+          };
+          arc(); g.strokeStyle = '#102339'; g.lineWidth = 8; g.stroke();
+          arc(); g.strokeStyle = '#4FE3FF'; g.lineWidth = 4; g.stroke();
+        }
+      }
+    } else {
+      const [sx, sz] = this.mapT(a.x[0], a.z[0]);
+      g.fillStyle = '#C8322A'; g.fillRect(sx - 4, sz - 4, 8, 8);
+    }
     this.mapCache = c;
     this.mapExtent = `${x0.toFixed(1)},${x1.toFixed(1)},${z0.toFixed(1)},${z1.toFixed(1)}`;
   }
@@ -92,9 +118,12 @@ export class Hud {
   // (the top-right tile shows it in place of the position, which is always 1st when racing alone)
   setPar(secs) {
     this.par = secs;
+    this.el.parL.textContent = 'GOLD';
     this.el.parL.hidden = secs == null;
     this.el.parL.parentNode.classList.toggle('par', secs != null);
     this.last.place = undefined;
+    this.last.parShow = undefined;
+    this.last.parText = undefined;
   }
   clearCall() {
     this.callT = 0;
@@ -154,7 +183,8 @@ export class Hud {
     const t = race.battle ? Math.max(0, race.battle.secs - Math.max(0, race.time)) : race.phase === 'countdown' ? 0 : me.finished ? me.finishT : race.time;
     const tt = fmtTime(t);
     if (tt !== L.tt) { L.tt = tt; pixelText(tt, { scale: 3, canvas: el.timeC, fill: ['#FFFFFF', '#BFD7EA'] }); el.time.setAttribute('aria-label', tt); }
-    // place
+    // place (and live water lead/gap in Water Fight)
+    const arena = !!race.battle;
     const placeKey = this.par != null ? 'par' : me.place;
     if (placeKey !== L.place) {
       L.place = placeKey;
@@ -163,8 +193,36 @@ export class Hud {
       // no empty tile before places are known
       el.place.parentNode.classList.toggle('empty', this.par == null && !ORD[me.place]);
     }
+    let gapTxt = '';
+    if (arena) {
+      const alive = race.karts.filter((k) => !k.out);
+      if (me.out) gapTxt = 'OUT';
+      else if (alive.length <= 1) gapTxt = 'LAST TUB';
+      else {
+        let top = -1, second = -1;
+        for (const k of alive) {
+          if (k.water.gal >= top) { second = top; top = k.water.gal; }
+          else if (k.water.gal > second) second = k.water.gal;
+        }
+        if (me.place === 1) {
+          const lead = me.water.gal - Math.max(0, second);
+          gapTxt = lead < 0.05 ? 'TIED 1ST' : '+' + lead.toFixed(1) + ' GAL';
+        } else {
+          const behind = top - me.water.gal;
+          gapTxt = behind < 0.05 ? 'TIED 1ST' : '−' + behind.toFixed(1) + ' GAL';
+        }
+      }
+    }
+    const parShow = this.par != null || arena;
+    const parText = this.par != null ? 'GOLD' : arena ? gapTxt : 'GOLD';
+    if (parShow !== L.parShow || parText !== L.parText) {
+      L.parShow = parShow; L.parText = parText;
+      el.parL.textContent = parText;
+      el.parL.hidden = !parShow;
+      el.parL.parentNode.classList.toggle('par', parShow);
+    }
     // water gauge
-    const arena = !!race.battle, low = !arena && me.water.gal < MIN_FINISH_GAL;
+    const low = !arena && me.water.gal < MIN_FINISH_GAL;
     const gal = Math.round(me.water.gal * 2) / 2;
     const amount = arena && me.out ? 'OUT' : low && me.water.gal >= 9.5 ? '<10 GAL'
       : me.water.gal > 0 && me.water.gal < 1 ? me.water.gal.toFixed(1) + ' GAL' : Math.round(me.water.gal) + ' GAL';

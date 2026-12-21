@@ -499,7 +499,7 @@ const TEMPLATES = {
   pause: (app, { fact } = {}) => `
     <div class="panel pause" role="dialog" aria-label="Paused">
       <canvas data-pixel="PAUSED" data-scale="6"></canvas>
-      <p class="sub">${app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : 'Most water at 150 seconds wins.' : 'Goal: finish first, with 10 gallons or more.'}</p>
+      <p class="sub">${app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : `Survive above 0.2 gal · ${app.battleInfo ? `${app.battleInfo.left} left · ${Math.round(app.battleInfo.gal)} gal · ` : ''}Most water at 150 seconds wins.` : 'Goal: finish first, with 10 gallons or more.'}</p>
       ${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
       <nav class="menu">${btn('resume', app.battle?.out ? 'Keep watching' : 'Resume', 'autofocus data-back')}${btn('restart', 'Restart race')}${btn('help', 'How to play')}${btn('settings', 'Settings')}${btn('quit', 'Quit to title')}</nav>
     </div>`,
@@ -577,7 +577,7 @@ ${itemsHelp()}
 ${rivalsHelp()}
 <section><h3>Water Fight</h3><ul>
 <li>Eight tubs circle the plaza fountain. Item hits spill more water here, and 0.2 gallons or less puts you OUT.</li>
-<li>Pass through the inside fountain lane, then pull clear to refill again. Spectators add a trickle. The last tub with water wins, or the fullest after 150 seconds. Ties favor the earlier grid spot.</li></ul></section>
+<li>Drive through a marked wet fountain approach in either direction for a refill, then leave the zone to rearm. Spectators add a trickle. The last tub with water wins, or the fullest after 150 seconds. Ties favor the earlier grid spot.</li></ul></section>
 <section><h3>The real rules</h3><ul>
 <li>Inspired by Hot Springs' World Championship Running of the Tubs (since 2006): a captain rides and steers, four bath attendants push, each carrying a towel, bath mat, soap or loofah mitt.</li>
 <li>Get hit and an attendant drops their item: everyone stops and runs once around the tub, just like rule 7.</li></ul></section>
