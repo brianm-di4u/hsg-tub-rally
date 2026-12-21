@@ -55,15 +55,17 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
       g.cyl([x, y, z], 0.28, 0.02, 0.75, 5, hex('#F07F22'));
       break;
     }
-    // park bench with two grounded iron supports extending slightly below local grade so sloped verges never leave gaps
+    // park bench with two grounded iron supports extending to local grade so sloped verges never leave gaps
     case 'bench': {
       const S = (v) => v * sc, wood = hex('#5B3A26'), worn = hex('#714C34'), iron = hex('#3B4248');
+      const bots = glow?.legBot || [-0.1, -0.1];
       g.obox(T(0, 0.46, 0), [S(0.9), S(0.045), S(0.24)], wood, yaw, { front: worn });
       g.obox(T(0, 0.76, -0.22), [S(0.9), S(0.17), S(0.038)], wood, yaw);
-      for (const sx of [-0.72, 0.72]) {
-        g.obox(T(sx, 0.18, 0), [S(0.06), S(0.28), S(0.22)], iron, yaw);
+      [-0.72, 0.72].forEach((sx, i) => {
+        const bot = Math.min(-0.1, bots[i] ?? -0.1), top = 0.46;
+        g.obox(T(sx, (top + bot) / 2, 0), [S(0.06), S((top - bot) / 2), S(0.22)], iron, yaw);
         g.obox(T(sx, 0.64, -0.22), [S(0.045), S(0.24), S(0.045)], iron, yaw);
-      }
+      });
       break;
     }
     // judge stand: a small striped booth with a podium

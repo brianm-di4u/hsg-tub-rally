@@ -217,7 +217,8 @@ export function buildTrackWorld(THREE, track, env = {}) {
     const kind = PROP_KIND[p.type] || 'mesh';
     const sp = track.locate(p.x, p.z, p.s);
     const sf = track.surface(p.x, p.z, sp.s);
-    let px = p.x, pz = p.z, py = p.type === 'jug' && env.noStartLine ? ringYMid + 0.16 : sf.h;
+    let px = p.x, pz = p.z, py = p.type === 'jug' && env.noStartLine ? ringYMid + 0.16 : sf.h, legBot = null;
+    if (p.type === 'bench') { const bf = benchFit(track, px, pz, p.yaw, p.sc || 1, sp.s); py = bf.py; legBot = bf.legBot; }
     if (p.type === 'lamp' && track.isStreetRail(sf.limType, sf.verge)) {
       const minD = sf.lim + 0.35;
       if (sf.ad < minD) {
@@ -236,7 +237,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
         : p.type === 'jug' ? {
           water: geoFor('ford', () => worldMat({ pattern: 'tiles', uvScale: 1, tile: 0.56, gloss: 0.95, transparent: true, alpha: 0.9, depthWrite: false, water: true }), ch),
           glaze: geoFor('glaze', () => mat({ gloss: 0.96, nearFade: true }), ch),
-        } : null;
+        } : legBot ? { legBot } : null;
       const propGloss = env.noStartLine ? 0.38 : 0.65;
       buildProp(p.type, geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch), [px, py, pz], p.yaw, p.sc || 1, glow);
       if (night && p.type === 'lamp') pools.push([px, py, pz]);
@@ -351,6 +352,21 @@ function lightPools(THREE, list, track) {
 }
 
 function nearestSample(track, x, z) { return Math.floor(track.locate(x, z).s / track.step); }
+
+export function benchFit(track, x, z, yaw, sc = 1, hintS) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), baseH = track.surface(x, z, hintS).h;
+  const endH = [-0.72, 0.72].map((sx) => {
+    let lo = Infinity, hi = -Infinity;
+    for (const lz of [-0.22, 0.22]) {
+      const h = track.surface(x + (sx * cy + lz * sy) * sc, z + (-sx * sy + lz * cy) * sc, hintS).h;
+      if (h < lo) lo = h;
+      if (h > hi) hi = h;
+    }
+    return [lo, hi];
+  });
+  const py = Math.max(baseH, Math.max(endH[0][1], endH[1][1]) - 0.2 * sc);
+  return { py, legBot: endH.map(([lo]) => Math.min(-0.1, (lo - py) / sc - 0.08)), endH };
+}
 
 // Building: extruded footprint polygon (any number of corners, wound so each edge's right side is outside);
 // the front edge (b.front) takes the facade texture. Roof: flat (ear-clipped) with a parapet colour, or a
