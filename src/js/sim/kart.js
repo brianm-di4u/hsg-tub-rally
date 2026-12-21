@@ -269,7 +269,12 @@ export function stepKart(k, inp, track, dt, env = {}) {
 export function fumble(k, rng, gal = 3) {
   if (k.state === 'rescue' || k.state === 'circle' || retired(k)) return false;
   if (k.bubbleT > 0 || k.hitImmune > 0) return false;
-  if (k.shield > 0) { k.shield--; if (k.shield === 0 && k.held === 'loofah') { k.held = null; k.heldN = 0; } k.events.push({ type: 'blocked' }); return false; }
+  if (k.shield > 0) {
+    k.shield--;
+    if (k.held === 'loofah') { k.heldN = k.shield; if (k.shield === 0) k.held = null; }
+    k.events.push({ type: 'blocked' });
+    return false;
+  }
   const held = Object.keys(k.items).filter((id) => k.items[id]);
   const pick = held.length ? held[rng ? rng.int(held.length) : 0] : null;
   if (pick) { k.items[pick] = false; k.dropped = pick; }

@@ -215,15 +215,16 @@ export class Hud {
       L.effect = effect; el.effects.hidden = !effect; el.effects.textContent = effect;
     }
     if (noOrb !== L.noOrb) { L.noOrb = noOrb; el.item.style.display = noOrb ? 'none' : ''; }
-    const uses = me.held === 'loofah' && me.shield ? me.shield : me.heldN;
-    const itemKey = (me.held || '') + ':' + (uses || 0);
+    const activeShield = me.held === 'loofah' && me.shield > 0 ? me.shield : 0;
+    const uses = activeShield || me.heldN;
+    const itemKey = (me.held || '') + ':' + (uses || 0) + (me.held === 'loofah' ? ':' + activeShield : '');
     const boost = !me.out && me.boostT > 0 && me.boostKind === 'jet';
     if (itemKey !== L.item || boost !== L.boost || L.layers !== me.shield || L.safe !== protectedGrip) {
       L.safe = protectedGrip; L.boost = boost; L.layers = me.shield;
-      el.itemStatus.textContent = [me.held ? ITEMS[me.held]?.name + ' ×' + uses : '',
+      el.itemStatus.textContent = [me.held ? ITEMS[me.held]?.name + (uses > 1 || me.held === 'jet3' || activeShield > 0 ? ' ×' + uses : '') : '',
         protectedGrip ? 'Protected' : '', boost ? 'Jet active' : '', me.shield ? 'Guard ×' + me.shield : ''].filter(Boolean).join('. ');
     }
-    if (itemKey !== L.item) { L.item = itemKey; this.drawItem(me.held, uses); }
+    if (itemKey !== L.item) { L.item = itemKey; this.drawItem(me.held, uses, activeShield); }
     if (me.tickets !== L.tk) { L.tk = me.tickets; el.tk.textContent = me.tickets; el.tkL.textContent = me.tickets === 1 ? 'ticket' : 'tickets'; }
     // minimap with every tub (rivals as dots, you as an arrow)
     this.drawMap(race, me);
@@ -355,7 +356,7 @@ export class Hud {
     g.fillStyle = '#FFFFFF'; g.font = '600 20px Jost, sans-serif'; g.textAlign = 'center';
     g.fillText(label, W / 2, H - 5); g.textAlign = 'left';
   }
-  drawItem(id, n) {
+  drawItem(id, n, shield = 0) {
     const g = this.el.icon.getContext('2d');
     g.clearRect(0, 0, 48, 48);
     this.el.item.classList.toggle('has', !!id);
@@ -363,8 +364,8 @@ export class Hud {
     // S2-02
     this.el.iname.textContent = id && ITEMS[id] ? ITEMS[id].name : '';
     if (!id) return;
-    drawItemIcon(g, id, 24, 24, 18);
-    if (n > 1 || id === 'jet3' || id === 'loofah') { g.fillStyle = '#1A1410'; g.beginPath(); g.roundRect(26, 30, 22, 18, 5); g.fill(); g.fillStyle = '#FFFFFF'; g.font = 'bold 15px system-ui'; g.textAlign = 'center'; g.fillText('×' + n, 37, 44); g.textAlign = 'left'; }
+    drawItemIcon(g, id, 24, 24, 18, id === 'loofah' && shield > 0 ? shield : 0);
+    if (n > 1 || id === 'jet3' || (id === 'loofah' && shield > 0)) { g.fillStyle = '#1A1410'; g.beginPath(); g.roundRect(26, 30, 22, 18, 5); g.fill(); g.fillStyle = '#FFFFFF'; g.font = 'bold 15px system-ui'; g.textAlign = 'center'; g.fillText('×' + n, 37, 44); g.textAlign = 'left'; }
   }
   drawMap(race, me) {
     if (!this.mapCache) return;
@@ -428,14 +429,24 @@ export class Hud {
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
 // Item icons drawn in code (shape + colour, so they read without colour vision)
-export function drawItemIcon(g, id, cx, cy, r) {
+export function drawItemIcon(g, id, cx, cy, r, activeCount = 0) {
   g.save(); g.translate(cx, cy); g.lineWidth = 2; g.strokeStyle = '#2A1A10';
   const fillStroke = () => { g.fill(); g.stroke(); };
   switch (id) {
     case 'duck': g.fillStyle = '#F5D547'; g.beginPath(); g.ellipse(0, 4, r * 0.75, r * 0.5, 0, 0, Math.PI * 2); fillStroke(); g.beginPath(); g.arc(r * 0.3, -r * 0.35, r * 0.38, 0, Math.PI * 2); fillStroke(); g.fillStyle = '#F07F22'; g.beginPath(); g.moveTo(r * 0.62, -r * 0.4); g.lineTo(r, -r * 0.3); g.lineTo(r * 0.62, -r * 0.18); fillStroke(); g.fillStyle = '#111'; g.fillRect(r * 0.32, -r * 0.5, 3, 3); break;
     case 'soap': g.fillStyle = '#F7B6CE'; roundRect(g, -r * 0.8, -r * 0.45, r * 1.6, r * 0.9, 6); fillStroke(); g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(-r * 0.5, -r * 0.25, r * 0.6, 3); break;
     case 'bomb': g.fillStyle = '#9B4DCA'; g.beginPath(); g.arc(0, 2, r * 0.75, 0, Math.PI * 2); fillStroke(); g.fillStyle = '#F5D547'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(Math.cos(i * 1.3) * r * 0.4, 2 + Math.sin(i * 1.3) * r * 0.4, 2.5, 0, Math.PI * 2); g.fill(); } break;
-    case 'loofah': g.fillStyle = '#D9B77A'; for (let i = 0; i < 3; i++) { const a = i * 2.1 - 1.57; g.beginPath(); g.arc(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, r * 0.42, 0, Math.PI * 2); fillStroke(); } break;
+    case 'loofah': {
+      const live = activeCount > 0 ? Math.min(3, activeCount) : 3;
+      for (let i = 0; i < 3; i++) {
+        const a = i * 2.1 - 1.57;
+        g.beginPath(); g.arc(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, r * 0.42, 0, Math.PI * 2);
+        if (i < live) { g.setLineDash([]); g.fillStyle = '#D9B77A'; g.strokeStyle = '#2A1A10'; fillStroke(); }
+        else { g.setLineDash([3, 2]); g.strokeStyle = 'rgba(233,251,255,0.75)'; g.stroke(); }
+      }
+      g.setLineDash([]);
+      break;
+    }
     case 'towel': g.fillStyle = '#F4F1EA'; g.beginPath(); g.moveTo(-r, -r * 0.4); g.quadraticCurveTo(0, -r, r, -r * 0.2); g.lineTo(r * 0.6, r * 0.5); g.quadraticCurveTo(0, 0, -r * 0.8, r * 0.4); g.closePath(); fillStroke(); g.strokeStyle = '#C8322A'; g.beginPath(); g.moveTo(-r * 0.7, -r * 0.2); g.quadraticCurveTo(0, -r * 0.7, r * 0.75, -r * 0.05); g.stroke(); break;
     case 'jet': case 'jet3': g.fillStyle = '#E9FBFF'; for (let i = 0; i < (id === 'jet3' ? 3 : 1); i++) { const ox = (i - (id === 'jet3' ? 1 : 0)) * r * 0.55; g.beginPath(); g.moveTo(ox, -r); g.quadraticCurveTo(ox + r * 0.5, 0, ox, r); g.quadraticCurveTo(ox - r * 0.5, 0, ox, -r); fillStroke(); } break;
     case 'blaster': g.fillStyle = '#3FA8C0'; g.fillRect(-r * 0.9, -r * 0.35, r * 1.4, r * 0.55); g.strokeRect(-r * 0.9, -r * 0.35, r * 1.4, r * 0.55); g.fillStyle = '#F5D547'; g.fillRect(-r * 0.3, r * 0.2, r * 0.4, r * 0.55); g.strokeRect(-r * 0.3, r * 0.2, r * 0.4, r * 0.55); g.fillStyle = '#7FD3F0'; g.beginPath(); g.arc(r * 0.8, -r * 0.1, 4, 0, Math.PI * 2); g.fill(); break;

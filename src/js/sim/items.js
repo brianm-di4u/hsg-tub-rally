@@ -9,7 +9,7 @@ export const ITEMS = {
   duck: { name: 'Rubber Duck', kind: 'shot', tip: 'Homes in on the tub ahead.' },
   soap: { name: 'Bar of Soap', kind: 'shot', tip: 'Slides ahead. Hold Brake to drop it behind.' },
   bomb: { name: 'Bath Bomb', kind: 'trap', tip: 'Lands as a slick ahead. Hold Brake to leave it behind.' },
-  loofah: { name: 'Loofah Shield', kind: 'guard', tip: 'Three blocks. Use again to fling one.' },
+  loofah: { name: 'Loofah Shield', kind: 'guard', tip: 'Three shield blocks (separate from crew gear). Use again to fling one.' },
   towel: { name: 'Towel Snap', kind: 'melee', tip: 'Snaps nearby tubs and swats shots away.' },
   jet: { name: 'Thermal Jet', kind: 'boost', tip: 'One burst of speed.' },
   jet3: { name: 'Triple Thermal Jet', kind: 'boost', uses: 3, tip: 'Three bursts of speed.' },
@@ -218,6 +218,7 @@ export function useItem(race, track, k, back = false) {
       // fling one loofah forward
       if (k.shield > 0) {
         k.shield--;
+        k.heldN = k.shield;
         spawn(S, { type: 'soap', owner: k.id, x: k.x + fx * 2.4, z: k.z + fz * 2.4, y: k.y + 0.4, vx: fx * (k.vf + 10), vz: fz * (k.vf + 10), s: k.s, bounces: 2, ttl: 4, loofah: true });
         if (k.shield > 0) { ev.keep = true; }
       } else { k.shield = 3; ev.keep = true; k.heldN = 3; }
@@ -250,7 +251,7 @@ export function useItem(race, track, k, back = false) {
   }
   k.events.push(ev);
   if (ev.parried) k.events.push({ type: 'parry', count: ev.parried });
-  if (item === 'loofah') { if (!ev.keep) k.held = null; return; }
+  if (item === 'loofah') { if (!ev.keep) { k.held = null; k.heldN = 0; } return; }
   k.heldN = Math.max(0, (k.heldN || 1) - 1);
   if (k.heldN <= 0) k.held = null;
 }
