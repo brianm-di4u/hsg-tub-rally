@@ -96,6 +96,32 @@ export class Geo {
     }
     return this;
   }
+  // open annular wall (e.g. fountain stone rim): outer wall rOut0->rOut1, top lip rIn..rOut1 at h,
+  // and inward-facing inner return wall descending from h to innerBot
+  ring(c, rIn, rOut0, rOut1, h, seg, col, opts = {}) {
+    const top = opts.top || col, inner = opts.inner || mul(col, 0.88), bot = opts.innerBot ?? 0;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+      const p = (a, r, y) => [c[0] + Math.sin(a) * r, c[1] + y, c[2] + Math.cos(a) * r];
+      // outer wall (outward normal)
+      this.quad(p(a0, rOut0, 0), p(a1, rOut0, 0), p(a1, rOut1, h), p(a0, rOut1, h), col);
+      // flat annular top lip (+y normal)
+      this.quad(p(a0, rOut1, h), p(a1, rOut1, h), p(a1, rIn, h), p(a0, rIn, h), top);
+      // inner return wall (inward normal toward axis)
+      this.quad(p(a1, rIn, bot), p(a0, rIn, bot), p(a0, rIn, h), p(a1, rIn, h), inner);
+    }
+    return this;
+  }
+  // flat annular surface at c[1] + yOff from rIn to rOut (+y normal, world-metre UVs)
+  ringDisc(c, rIn, rOut, yOff, seg, col) {
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+      const p = (a, r) => [c[0] + Math.sin(a) * r, c[1] + yOff, c[2] + Math.cos(a) * r];
+      const u = (a, r) => [Math.sin(a) * r, Math.cos(a) * r];
+      this.quad(p(a0, rOut), p(a1, rOut), p(a1, rIn), p(a0, rIn), col, [u(a0, rOut), u(a1, rOut), u(a1, rIn), u(a0, rIn)]);
+    }
+    return this;
+  }
   // low-poly ball (octahedron-ish UV sphere) centre c radius r
   ball(c, r, col, seg = 6, rings = 4, sy = 1) {
     for (let j = 0; j < rings; j++) {

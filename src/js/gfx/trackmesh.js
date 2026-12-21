@@ -130,42 +130,44 @@ export function buildTrackWorld(THREE, track, env = {}) {
       let geo;
       let edge0 = w0, edge1 = w1;
       if (verge === VERGE.CURB) {
-        // curb face then a flat sidewalk band 4.5 m wide
+        // curb face then a flat sidewalk band 4.5 m wide (in the plaza center, stop cleanly at the inner wall so sidewalk stays out of the jug basin)
         const yr0 = track.heightAt(c0, side * w0), yr1 = track.heightAt(c1, side * w1);
         geo = geoFor('curb', () => mat({ gloss: 0.5 }), ch);
         ord(PF(c0, side * w0, yr0), PF(c0, side * w0, yr0 + 0.16), PF(c1, side * w1, yr1 + 0.16), PF(c1, side * w1, yr1), curbCol);
         geo = geoFor('sidewalk', () => mat({ pattern: 'tiles', uvScale: 2.5, tile: 0.56, gloss: 0.25 }), ch);
-        const sw = 4.5;
+        const sw = env.noStartLine && side < 0 ? Math.min(4.5, Math.max(1.2, lim0 - w0 + 0.65)) : 4.5;
         ord(PF(c0, side * w0, yr0 + 0.16), PF(c0, side * (w0 + sw), yr0 + 0.16), PF(c1, side * (w1 + sw), yr1 + 0.16), PF(c1, side * w1, yr1 + 0.16), null,
           [[0, s0 / 2.5], [sw / 2.5, s0 / 2.5], [sw / 2.5, s1 / 2.5], [0, s1 / 2.5]], [sideCol, sideCol, sideCol, sideCol]);
         edge0 = w0 + sw; edge1 = w1 + sw;
       }
-      // terrain from the edge out to 60 m along the cross-section offsets
+      // terrain from the edge out to 60 m along the cross-section offsets (omit inside the plaza's central jug basin)
       const offs = [0, ...track.xsOff];
       const baked = a.reachL ? Math.min(side > 0 ? a.reachR[i] : a.reachL[i], side > 0 ? a.reachR[j] : a.reachL[j]) : 60;
-      const reach = Math.min(baked, safeReach(i, side), safeReach(j, side));
-      geo = geoFor('terrain', () => mat({ pattern: 'studs', gloss: 0.45 }), ch);
-      for (let m = 0; m < offs.length - 1; m++) {
-        const oA = Math.max(offs[m], 0), oB = Math.min(offs[m + 1], Math.max(reach, (verge === VERGE.CURB ? 4.6 : 2)));
-        if (oB <= oA + 0.01) break;
-        if (w0 + oB <= edge0 + 0.01) continue;
-        const dA0 = side * Math.max(w0 + oA, edge0), dB0 = side * (w0 + oB), dA1 = side * Math.max(w1 + oA, edge1), dB1 = side * (w1 + oB);
-        const yA0 = verge === VERGE.CURB && Math.abs(dA0) <= edge0 + 0.01 ? track.heightAt(c0, side * w0) + 0.16 : track.heightAt(c0, dA0);
-        const yA1 = verge === VERGE.CURB && Math.abs(dA1) <= edge1 + 0.01 ? track.heightAt(c1, side * w1) + 0.16 : track.heightAt(c1, dA1);
-        const yB0 = track.heightAt(c0, dB0), yB1 = track.heightAt(c1, dB1);
-        const steep = Math.abs(yB0 - yA0) / Math.max(1, Math.abs(dB0 - dA0));
-        // verge dressing on gentle grass a few metres past the edge: shrubs, flower clusters and rocks
-        if (m === 0 && steep < 0.35 && reach > 6 && i % (dressEvery) === 0) {
-          for (let r = 0; r < 2; r++) {
-            const hh = hash(i * 4 + r * 2 + (side > 0 ? 1 : 0), 31), d = side * (Math.max(w0, edge0) + 1.8 + r * 4 + hh * Math.min(reach - 6, 6)), kind = hh < 0.5 ? 'shrub' : hh < 0.82 ? 'flower' : 'rock';
-            dress[kind].push({ x: c0.x - c0.tz * d, y: track.heightAt(c0, d), z: c0.z + c0.tx * d, sc: kind === 'flower' ? 1.2 : 1.0 + hash(i * 2 + r, 33) * 0.9, yaw: hash(i * 2 + r, 35) * Math.PI * 2 });
+      const reach = env.noStartLine && side < 0 ? 0 : Math.min(baked, safeReach(i, side), safeReach(j, side));
+      if (reach > 0.01) {
+        geo = geoFor('terrain', () => mat({ pattern: 'studs', gloss: 0.45 }), ch);
+        for (let m = 0; m < offs.length - 1; m++) {
+          const oA = Math.max(offs[m], 0), oB = Math.min(offs[m + 1], Math.max(reach, (verge === VERGE.CURB ? 4.6 : 2)));
+          if (oB <= oA + 0.01) break;
+          if (w0 + oB <= edge0 + 0.01) continue;
+          const dA0 = side * Math.max(w0 + oA, edge0), dB0 = side * (w0 + oB), dA1 = side * Math.max(w1 + oA, edge1), dB1 = side * (w1 + oB);
+          const yA0 = verge === VERGE.CURB && Math.abs(dA0) <= edge0 + 0.01 ? track.heightAt(c0, side * w0) + 0.16 : track.heightAt(c0, dA0);
+          const yA1 = verge === VERGE.CURB && Math.abs(dA1) <= edge1 + 0.01 ? track.heightAt(c1, side * w1) + 0.16 : track.heightAt(c1, dA1);
+          const yB0 = track.heightAt(c0, dB0), yB1 = track.heightAt(c1, dB1);
+          const steep = Math.abs(yB0 - yA0) / Math.max(1, Math.abs(dB0 - dA0));
+          // verge dressing on gentle grass a few metres past the edge: shrubs, flower clusters and rocks
+          if (m === 0 && steep < 0.35 && reach > 6 && i % (dressEvery) === 0) {
+            for (let r = 0; r < 2; r++) {
+              const hh = hash(i * 4 + r * 2 + (side > 0 ? 1 : 0), 31), d = side * (Math.max(w0, edge0) + 1.8 + r * 4 + hh * Math.min(reach - 6, 6)), kind = hh < 0.5 ? 'shrub' : hh < 0.82 ? 'flower' : 'rock';
+              dress[kind].push({ x: c0.x - c0.tz * d, y: track.heightAt(c0, d), z: c0.z + c0.tx * d, sc: kind === 'flower' ? 1.2 : 1.0 + hash(i * 2 + r, 33) * 0.9, yaw: hash(i * 2 + r, 35) * Math.PI * 2 });
+            }
           }
+          // whole-plate colour patches (no per-vertex noise: toy plates are one colour)
+          const base = steep > 0.7 ? rockCol : hash(Math.floor(i / 6), m) < 0.22 ? grassDark : grassCol;
+          const cA = base, cB = base;
+          ord(PF(c0, dA0, yA0), PF(c0, dB0, yB0), PF(c1, dB1, yB1), PF(c1, dA1, yA1), null,
+            [[dA0 / 8, s0 / 8], [dB0 / 8, s0 / 8], [dB1 / 8, s1 / 8], [dA1 / 8, s1 / 8]], [cA, cA, cB, cB]);
         }
-        // whole-plate colour patches (no per-vertex noise: toy plates are one colour)
-        const base = steep > 0.7 ? rockCol : hash(Math.floor(i / 6), m) < 0.22 ? grassDark : grassCol;
-        const cA = base, cB = base;
-        ord(PF(c0, dA0, yA0), PF(c0, dB0, yB0), PF(c1, dB1, yB1), PF(c1, dA1, yA1), null,
-          [[dA0 / 8, s0 / 8], [dB0 / 8, s0 / 8], [dB1 / 8, s1 / 8], [dA1 / 8, s1 / 8]], [cA, cA, cB, cB]);
       }
       // limits: barrier walls (where no building sits right behind) or guard rails
       if (limType === LIMIT.WALL && !env.noWalls) {
@@ -206,19 +208,30 @@ export function buildTrackWorld(THREE, track, env = {}) {
   }
   // --- props merged into chunks; billboards collected for instancing
   const boards = {}, night = env.time === 'dusk' || env.time === 'sunset', pools = [];
+  let ringYMid = 0;
+  if (env.noStartLine) {
+    let yLo = Infinity, yHi = -Infinity;
+    for (let i = 0; i < n; i++) { if (a.y[i] < yLo) yLo = a.y[i]; if (a.y[i] > yHi) yHi = a.y[i]; }
+    ringYMid = (yLo + yHi) * 0.5;
+  }
   for (const p of track.json.props || []) {
     const kind = PROP_KIND[p.type] || 'mesh';
     const sp = track.locate(p.x, p.z, p.s);
-    const y = track.heightAt(track.at(sp.s), sp.d) + (Math.abs(sp.d) > track.at(sp.s).wl ? 0 : 0);
+    const y = p.type === 'jug' && env.noStartLine ? ringYMid + 0.16 : track.heightAt(track.at(sp.s), sp.d);
     if (kind === 'board') {
       // Low tier thins the billboards
       if ((env.boards ?? 1) < 1 && hash(Math.round(p.x * 7 + p.z * 3), 9) > env.boards) continue;
       (boards[p.type] ||= []).push({ x: p.x, y, z: p.z, sc: p.sc || 1, yaw: p.yaw });
     } else {
       const ch = Math.floor(sp.s / step / CHUNK);
-      const glow = night && p.type === 'lamp' ? geoFor('glow', () => worldMat({ emissive: true, shadows: false }), ch) : null;
-      buildProp(p.type, geoFor('props', () => mat({ gloss: 0.65, nearFade: true }), ch), [p.x, y, p.z], p.yaw, p.sc || 1, glow);
-      if (glow) pools.push([p.x, y, p.z]);
+      const glow = night && p.type === 'lamp' ? geoFor('glow', () => worldMat({ emissive: true, shadows: false }), ch)
+        : p.type === 'jug' ? {
+          water: geoFor('ford', () => worldMat({ pattern: 'tiles', uvScale: 1, tile: 0.56, gloss: 0.95, transparent: true, alpha: 0.9, depthWrite: false, water: true }), ch),
+          glaze: geoFor('glaze', () => mat({ gloss: 0.96, nearFade: true }), ch),
+        } : null;
+      const propGloss = env.noStartLine ? 0.38 : 0.65;
+      buildProp(p.type, geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch), [p.x, y, p.z], p.yaw, p.sc || 1, glow);
+      if (night && p.type === 'lamp') pools.push([p.x, y, p.z]);
     }
   }
   // creek fords (the sim's refill zones): a shallow sheet of clear blue tiles across the road and FORD_MARGIN past each
@@ -254,7 +267,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
         const ch = Math.min(nChunks - 1, Math.floor(span0 / step / CHUNK));
         const water = geoFor('ford', () => worldMat({ pattern: 'tiles', uvScale: 1, tile: 0.56, gloss: 0.95, transparent: true, alpha: 0.9, depthWrite: false, water: true }), ch);
         const paint = geoFor('paint', () => mat({ gloss: 0.65 }), ch);
-        const propG = geoFor('props', () => mat({ gloss: 0.65, nearFade: true }), ch);
+        const propG = geoFor('props', () => mat({ gloss: 0.38, nearFade: true }), ch);
         const [dL, dR] = track.zoneLateral(zn, span0);
         for (let s0 = span0; s0 < span1 - 0.01; s0 += 1.25) {
           const s1 = Math.min(span1, s0 + 1.25), c0 = track.at(s0), c1 = track.at(s1);
@@ -289,7 +302,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
       if (/^(road:|terrain|sidewalk)/.test(key)) g.smooth();
       const mesh = new THREE.Mesh(g.build(THREE), b.mat);
       mesh.name = `${key}#${ci}`;
-      mesh.userData.caster = /^(bldg|kitwall|facade:|props|wall|rail|rocks)/.test(key);
+      mesh.userData.caster = /^(bldg|kitwall|facade:|props|glaze|wall|rail|rocks)/.test(key);
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
       tris += g.count / 3; draws++;
@@ -335,6 +348,19 @@ function nearestSample(track, x, z) { return Math.floor(track.locate(x, z).s / t
 // the front edge (b.front) takes the facade texture. Roof: flat (ear-clipped) with a parapet colour, or a
 // shallow hip on four-cornered bathhouses. With `kit` (Medium and High), commercial blocks are built instead of
 // painted: brick walls, framed windows and striped shop awnings (buildFacadeKit).
+export const SHOP_RHYTHM = { shopH: 4.2, upperH: 3.6, doorH: 2.1, deckOff: 0.65 };
+export function shopLayout(y0, y1, len) {
+  const shopTop = Math.min(y1 - 0.5, y0 + SHOP_RHYTHM.shopH);
+  const storeys = [];
+  for (let y = shopTop; y + 3.0 <= y1 - 0.6; y += SHOP_RHYTHM.upperH) storeys.push(y);
+  const bands = [];
+  for (let y = shopTop; y < y1 - 1.0; y += SHOP_RHYTHM.upperH) bands.push(y);
+  const nb = len >= 3 ? Math.max(1, Math.floor((len - 1) / 3.2)) : 0;
+  const bw = nb ? len / nb : 0;
+  const doorBay = nb ? Math.floor(nb / 2) : -1;
+  return { shopTop, storeys, bands, nb, bw, doorBay, doorY0: y0, doorY1: y0 + SHOP_RHYTHM.deckOff + SHOP_RHYTHM.doorH };
+}
+
 function buildBlock(geoFor, ch, b, mat, kit) {
   const style = b.style || 'store';
   const facadeTex = facadeFor(b, style);
@@ -347,28 +373,41 @@ function buildBlock(geoFor, ch, b, mat, kit) {
   const painted = facadeTex !== 'storefront' && facadeTex !== 'fordyce-bay' || style === 'bathhouse';
   const wallC = hex(style === 'bathhouse' ? PAL.tan : hsh < 0.5 ? PAL.nougat : PAL.tan);
   const roofC = style === 'bathhouse' ? hex(PAL.reddishBrown) : hex(hsh < 0.5 ? PAL.darkGrey : PAL.lightGrey);
+  const doorC = hex('#3A261A');
   const fi = b.front ?? 0;
+  const isShop = style !== 'bathhouse';
   for (let e = 0; e < n; e++) {
     const A = fp[e], B = fp[(e + 1) % n];
     const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
     const isFront = e === fi && len > 3;
-    const uv = [[0, 0], [len / 5, 0], [len / 5, b.h / 5], [0, b.h / 5]];
     const base = painted ? [1, 1, 1] : mix([1, 1, 1], wallC, 0.35);
     // darker at the foot of the wall: occlusion where the building meets the ground
     const wc = isFront ? base : mul(base, 0.78), foot = mul(wc, 0.62), ym = Math.min(y1, y0 + 1.2), vm = (ym - y0) / 5;
     front.quad([A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], ym, B[1]], [A[0], ym, A[1]], null, [[0, 0], [len / 5, 0], [len / 5, vm], [0, vm]], [foot, foot, wc, wc]);
     if (y1 > ym) front.quad([A[0], ym, A[1]], [B[0], ym, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]], wc, [[0, vm], [len / 5, vm], [len / 5, b.h / 5], [0, b.h / 5]]);
   }
-  // relief in light trim bricks: a projecting cornice at the roof line, a string course at every storey (5 m, the
-  // facade print's repeat) and a quoin at each corner, so the walls throw shadows and break their silhouette
+  // relief in light trim bricks: a projecting cornice at the roof line, a string course at every storey (shared 4.2 m
+  // shop + 3.6 m upper rhythm for shops, 5 m for bathhouses), a corner quoin, and a grounded shop doorway on Low
   const trimC = hex(style === 'bathhouse' ? PAL.white : hsh < 0.5 ? PAL.tan : PAL.lightGrey);
   for (let e = 0; e < n; e++) {
     const A = fp[e], B = fp[(e + 1) % n], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
     if (len < 3) continue;
     const dx = (B[0] - A[0]) / len, dz = (B[1] - A[1]) / len, nx = -dz, nz = dx, yaw = Math.atan2(-dz, dx);
+    const P = (t, y, o) => [A[0] + dx * t + nx * o, y, A[1] + dz * t + nz * o];
     const band = (y, hh, p) => plain.obox([(A[0] + B[0]) / 2 + nx * p / 2, y, (A[1] + B[1]) / 2 + nz * p / 2], [len / 2 + p / 2, hh, p / 2], trimC, yaw);
     band(y1 - 0.22, 0.22, 0.42);
-    for (let y = y0 + 5; y < y1 - 1.5; y += 5) band(y, 0.08, 0.16);
+    const lay = shopLayout(y0, y1, len);
+    if (isShop) {
+      for (const y of lay.bands) band(y, 0.08, 0.16);
+      if (e === fi && lay.doorBay >= 0 && lay.shopTop - y0 >= 3) {
+        const t = (lay.doorBay + 0.5) * lay.bw, dw = Math.min(1.4, lay.bw * 0.46), dh = lay.doorY1 - lay.doorY0;
+        plain.quad(P(t - dw / 2, lay.doorY0, 0.04), P(t + dw / 2, lay.doorY0, 0.04), P(t + dw / 2, lay.doorY1, 0.04), P(t - dw / 2, lay.doorY1, 0.04), doorC);
+        plain.obox(P(t, lay.doorY1 + 0.08, 0.09), [dw / 2 + 0.14, 0.08, 0.09], trimC, yaw);
+        for (const s of [-1, 1]) plain.obox(P(t + s * (dw / 2 + 0.06), lay.doorY0 + dh / 2, 0.06), [0.06, dh / 2, 0.06], trimC, yaw);
+      }
+    } else {
+      for (let y = y0 + 5; y < y1 - 1.5; y += 5) band(y, 0.08, 0.16);
+    }
     plain.obox([A[0] + nx * 0.07 + dx * 0.3, (y0 + y1) / 2, A[1] + nz * 0.07 + dz * 0.3], [0.3, (y1 - y0) / 2, 0.07], trimC, yaw);
   }
   if (style === 'bathhouse' && n === 4) {
@@ -381,10 +420,10 @@ function buildBlock(geoFor, ch, b, mat, kit) {
 }
 
 // A commercial block built from parts instead of a painted front: running-bond brick walls in one of five brick
-// colours, a shop storey (4.2 m) of wide shop windows under striped slope awnings, and upper storeys (3.6 m) of
-// framed windows. Every window is dark glass set back behind a projecting sill, lintel and jambs, so it reads
-// recessed and throws a little shadow; the trim and glass skip the sun-shadow pass (walls, cornice and string
-// courses cast).
+// colours, a shop storey (4.2 m) of wide shop windows plus one grounded recessed front entrance under striped slope
+// awnings, and upper storeys (3.6 m) of framed windows. Every window is dark glass set back behind a projecting sill,
+// lintel and jambs, so it reads recessed and throws a little shadow; the trim and glass skip the sun-shadow pass
+// (walls, cornice and string courses cast).
 const KIT_WALLS = ['#A3523A', '#82422A', '#B86B4B', '#D09168', '#E4CD9E'], KIT_AWN = ['#C91A09', '#237841', '#0055BF', '#FE8A18', '#81007B'];
 function buildFacadeKit(geoFor, ch, b, mat) {
   const wall = geoFor('kitwall', () => mat({ pattern: 'bricks', uvScale: 1, tile: 1.12, patAmt: 0.85, gloss: 0.4 }), ch);
@@ -394,9 +433,8 @@ function buildFacadeKit(geoFor, ch, b, mat) {
   const fp = b.fp, y0 = b.base, y1 = b.base + b.h, n = fp.length, hsh = hash(Math.round(fp[0][0] * 7 + fp[0][1] * 13), 1);
   const wc = hex(KIT_WALLS[Math.floor(hsh * KIT_WALLS.length)]), trimC = hex(hsh < 0.5 ? PAL.tan : PAL.white);
   const awn = hex(KIT_AWN[Math.floor(hash(Math.round(fp[0][0] * 3), 5) * KIT_AWN.length)]), white = hex(PAL.white), under = mul(awn, 0.55);
-  const glassC = hex('#22364A'), shopC = hex('#2E4A5E'), roofC = hex(hsh < 0.5 ? PAL.darkGrey : PAL.lightGrey);
-  const shopTop = Math.min(y1 - 0.5, y0 + 4.2), storeys = [];
-  for (let y = shopTop; y + 3.0 <= y1 - 0.6; y += 3.6) storeys.push(y);
+  const glassC = hex('#22364A'), shopC = hex('#2E4A5E'), doorC = hex('#3A261A'), brassC = hex('#C9A24A'), roofC = hex(hsh < 0.5 ? PAL.darkGrey : PAL.lightGrey);
+  const fi = b.front ?? 0;
   for (let e = 0; e < n; e++) {
     const A = fp[e], B = fp[(e + 1) % n], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
     if (len < 0.01) continue;
@@ -404,23 +442,33 @@ function buildFacadeKit(geoFor, ch, b, mat) {
     const P = (t, y, o) => [A[0] + dx * t + nx * o, y, A[1] + dz * t + nz * o];
     const box = (t, y, o, hx, hy, hz, col, g = trim) => g.obox(P(t, y, o), [hx, hy, hz], col, yaw);
     // wall, darker over its foot; u in metres along the wall for the brick bond
-    const side = e === (b.front ?? 0) ? wc : mul(wc, 0.86), foot = mul(side, 0.62), ym = Math.min(y1, y0 + 1.2);
+    const side = e === fi ? wc : mul(wc, 0.86), foot = mul(side, 0.62), ym = Math.min(y1, y0 + 1.2);
     wall.quad(P(0, y0, 0), P(len, y0, 0), P(len, ym, 0), P(0, ym, 0), null, [[0, 0], [len, 0], [len, 1], [0, 1]], [foot, foot, side, side]);
     if (y1 > ym) wall.quad(P(0, ym, 0), P(len, ym, 0), P(len, y1, 0), P(0, y1, 0), side, [[0, 0], [len, 0], [len, 1], [0, 1]]);
     if (len < 3) continue;
-    const nb = Math.max(1, Math.floor((len - 1) / 3.2)), bw = len / nb;
+    const lay = shopLayout(y0, y1, len), { shopTop, storeys, nb, bw, doorBay, doorY0, doorY1 } = lay;
     for (let k = 0; k < nb; k++) {
       const t = (k + 0.5) * bw;
-      // shop storey: a wide window with a centre mullion under a striped slope awning
+      // shop storey: grounded recessed doorway in the front's centre bay, wide shop windows in the rest
       if (shopTop - y0 >= 3) {
-        const w = bw * 0.68, yb = y0 + 0.55, yt = y0 + 2.75;
-        glass.edgeQuad(P(t - w / 2, yb, 0.03), P(t + w / 2, yb, 0.03), P(t + w / 2, yt, 0.03), P(t - w / 2, yt, 0.03), shopC);
-        box(t, yb - 0.08, 0.1, w / 2 + 0.12, 0.08, 0.1, trimC);
-        for (const s of [-1, 1]) box(t + s * (w / 2 + 0.06), (yb + yt) / 2, 0.06, 0.06, (yt - yb) / 2, 0.06, trimC);
-        box(t, (yb + yt) / 2, 0.05, 0.035, (yt - yb) / 2, 0.035, trimC);
-        const ya = y0 + 3.25, t0 = t - bw * 0.45, strips = 4;
+        if (e === fi && k === doorBay) {
+          const dw = Math.min(1.4, bw * 0.46), dh = doorY1 - doorY0;
+          trim.quad(P(t - dw / 2, doorY0, 0.03), P(t + dw / 2, doorY0, 0.03), P(t + dw / 2, doorY1, 0.03), P(t - dw / 2, doorY1, 0.03), doorC);
+          glass.edgeQuad(P(t - dw * 0.34, doorY0 + dh * 0.48, 0.045), P(t + dw * 0.34, doorY0 + dh * 0.48, 0.045), P(t + dw * 0.34, doorY1 - 0.14, 0.045), P(t - dw * 0.34, doorY1 - 0.14, 0.045), shopC);
+          box(t, doorY1 + 0.08, 0.1, dw / 2 + 0.14, 0.08, 0.1, trimC);
+          for (const s of [-1, 1]) box(t + s * (dw / 2 + 0.06), doorY0 + dh / 2, 0.07, 0.06, dh / 2, 0.07, trimC);
+          box(t + dw * 0.28, doorY0 + dh * 0.42, 0.06, 0.03, 0.09, 0.03, brassC);
+        } else {
+          const w = bw * 0.68, yb = y0 + 0.55, yt = y0 + 2.75;
+          glass.edgeQuad(P(t - w / 2, yb, 0.03), P(t + w / 2, yb, 0.03), P(t + w / 2, yt, 0.03), P(t - w / 2, yt, 0.03), shopC);
+          box(t, yb - 0.08, 0.1, w / 2 + 0.12, 0.08, 0.1, trimC);
+          for (const s of [-1, 1]) box(t + s * (w / 2 + 0.06), (yb + yt) / 2, 0.06, 0.06, (yt - yb) / 2, 0.06, trimC);
+          box(t, (yb + yt) / 2, 0.05, 0.035, (yt - yb) / 2, 0.035, trimC);
+        }
+        const span = 0.8 + 0.12 * hash(Math.round(A[0] * 3 + k * 11), 7);
+        const ya = y0 + 3.25, t0 = t - bw * span / 2, strips = 4;
         for (let i = 0; i < strips; i++) {
-          const a = t0 + (bw * 0.9 * i) / strips, c = t0 + (bw * 0.9 * (i + 1)) / strips, col = i % 2 ? white : awn;
+          const a = t0 + (bw * span * i) / strips, c = t0 + (bw * span * (i + 1)) / strips, col = i % 2 ? white : awn;
           trim.quad(P(a, ya, 0.02), P(a, ya - 0.45, 0.95), P(c, ya - 0.45, 0.95), P(c, ya, 0.02), col);
           trim.quad(P(c, ya, 0.02), P(c, ya - 0.45, 0.95), P(a, ya - 0.45, 0.95), P(a, ya, 0.02), under);
           trim.quad(P(a, ya - 0.68, 0.95), P(c, ya - 0.68, 0.95), P(c, ya - 0.45, 0.95), P(a, ya - 0.45, 0.95), col);
@@ -437,7 +485,7 @@ function buildFacadeKit(geoFor, ch, b, mat) {
     }
     // cornice at the roof line, a string course over each storey, and a corner quoin (these cast)
     box(len / 2, y1 - 0.22, 0.21, len / 2 + 0.21, 0.22, 0.21, trimC, plain);
-    for (const ys of [shopTop, ...storeys.slice(1)]) if (ys < y1 - 1) box(len / 2, ys, 0.08, len / 2 + 0.08, 0.08, 0.08, trimC, plain);
+    for (const ys of lay.bands) box(len / 2, ys, 0.08, len / 2 + 0.08, 0.08, 0.08, trimC, plain);
     box(0.3, (y0 + y1) / 2, 0.07, 0.3, (y1 - y0) / 2, 0.07, trimC, plain);
   }
   for (const [i, j, k] of earClip(fp)) plain.tri([fp[i][0], y1, fp[i][1]], [fp[k][0], y1, fp[k][1]], [fp[j][0], y1, fp[j][1]], roofC);

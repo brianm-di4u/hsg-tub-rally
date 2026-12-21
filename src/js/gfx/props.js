@@ -8,7 +8,12 @@ export const PROP_KIND = { pine: 'board', oak: 'board', magnolia: 'board', crowd
 
 const GREEN = hex('#2F4A3A'), GLOBE = hex('#F4F1E6'), STEEL = hex('#A9B0B6'), BLUE = hex('#2E6FD0');
 
-// glow: optional second builder for parts that light up after dark (lamp globes), drawn unlit
+export const JUG_DIMS = {
+  rimH: 0.66, poolH: 0.52, floorH: 0.44, streamBot: 0.45, streamTop: 4.96,
+  rOut0: 4.4, rOut1: 4.2, rIn: 3.6, pedR0: 1.0, pedR1: 0.85, pailMaxH: 0.44, benchLegBot: -0.1,
+};
+
+// glow: optional second builder for parts that light up after dark (lamp globes), or { water, glaze } for the jug
 // 3×5 brick lettering for signs
 const SIGN_FONT = { J: ['..#', '..#', '..#', '#.#', '###'], U: ['#.#', '#.#', '#.#', '#.#', '###'], D: ['##.', '#.#', '#.#', '#.#', '##.'], G: ['###', '#..', '#.#', '#.#', '###'], E: ['###', '#..', '##.', '#..', '###'] };
 export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
@@ -23,8 +28,13 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
       for (const [dx, dz, dy] of [[0, 0, 4.75], [0.6, 0, 4.4], [-0.6, 0, 4.4], [0, 0.6, 4.4], [0, -0.6, 4.4]]) (glow || g).ball([x + dx * sc, y + dy * sc, z + dz * sc], 0.24 * sc, glow ? [1, 0.93, 0.72] : GLOBE, 6, 4);
       break;
     }
+    // hand-scale galvanized pail with raised bail handle (total height 0.44 m <= 0.45 m limit)
     case 'bucket': {
-      g.cyl([x, y, z], 0.32 * sc, 0.4 * sc, 0.6 * sc, 6, hex('#C9CED2'), { top: hex('#4FA9D8') });
+      const S = (v) => v * sc, pail = hex('#C9CED2'), rim = hex('#9BA3AA'), handle = hex('#6C747C');
+      g.cyl([x, y, z], S(0.15), S(0.2), S(0.34), 6, pail, { top: hex('#4FA9D8') });
+      g.cyl([x, y + S(0.31), z], S(0.21), S(0.21), S(0.03), 6, rim, { noCap: true });
+      for (const sx of [-1, 1]) g.obox(T(sx * 0.19, 0.38, 0), [S(0.015), S(0.055), S(0.015)], handle, yaw);
+      g.obox(T(0, 0.425, 0), [S(0.2), S(0.015), S(0.018)], handle, yaw);
       break;
     }
     // blue feather flag on a pole (obstacle stop marker)
@@ -45,9 +55,15 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
       g.cyl([x, y, z], 0.28, 0.02, 0.75, 5, hex('#F07F22'));
       break;
     }
+    // park bench with two grounded iron supports extending slightly below local grade so sloped verges never leave gaps
     case 'bench': {
-      g.obox(T(0, 0.45, 0), [0.9 * sc, 0.05, 0.25], hex('#5B3A26'), yaw);
-      g.obox(T(0, 0.75, -0.22), [0.9 * sc, 0.2, 0.04], hex('#5B3A26'), yaw);
+      const S = (v) => v * sc, wood = hex('#5B3A26'), worn = hex('#714C34'), iron = hex('#3B4248');
+      g.obox(T(0, 0.46, 0), [S(0.9), S(0.045), S(0.24)], wood, yaw, { front: worn });
+      g.obox(T(0, 0.76, -0.22), [S(0.9), S(0.17), S(0.038)], wood, yaw);
+      for (const sx of [-0.72, 0.72]) {
+        g.obox(T(sx, 0.18, 0), [S(0.06), S(0.28), S(0.22)], iron, yaw);
+        g.obox(T(sx, 0.64, -0.22), [S(0.045), S(0.24), S(0.045)], iron, yaw);
+      }
       break;
     }
     // judge stand: a small striped booth with a podium
@@ -84,26 +100,44 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
       }
       break;
     }
-    // the plaza's thermal-water jug fountain, the arena's centrepiece: a studded stone basin of clear
+    // the plaza's thermal-water jug fountain, the arena's centrepiece: open studded annular stone basin with visible
+    // inner return wall, recessed pool water, stone pedestal, and glazed stoneware jug whose stream lands inside the pool
     case 'jug': {
-      // water around a pedestal, and on it a giant brick stoneware jug (blue band, handle) pouring into the basin
-      const S = (v) => v * sc, stone = hex('#B9AE9A'), ware = hex('#D9C49A'), band = hex('#2E6FB0'), water = hex('#4FA9D8');
-      g.cyl([x, y, z], S(4.4), S(4.2), S(0.6), 20, stone, { top: stone });
-      g.cyl([x, y, z], S(3.9), S(3.9), S(0.5), 20, water, { top: water });
-      g.cyl([x, y, z], S(1.0), S(0.85), S(2.0), 12, hex('#9A968C'));
+      const D = JUG_DIMS, S = (v) => v * sc;
+      const waterG = glow && glow.water ? glow.water : g;
+      const glazeG = glow && glow.glaze ? glow.glaze : g;
+      const stone = hex('#B9AE9A'), stoneInner = hex('#9E9481'), floorCol = hex('#1B5D7A');
+      const ware = hex('#D9C49A'), band = hex('#2E6FB0'), water = hex('#2FA6DC'), foam = hex('#E9FBFF');
+      // Open annular stone rim with inner return wall and studded brick top lip
+      g.ring([x, y, z], S(D.rIn), S(D.rOut0), S(D.rOut1), S(D.rimH), 20, stone, { top: stone, inner: stoneInner, innerBot: S(D.floorH) });
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2, r = (D.rIn + D.rOut1) / 2;
+        g.obox([x + Math.sin(a) * S(r), y + S(D.rimH + 0.03), z + Math.cos(a) * S(r)], [S(0.11), S(0.03), S(0.11)], stone, a);
+      }
+      // Deep basin floor below the translucent water surface (gives clear depth cue on both Low and Medium)
+      g.ringDisc([x, y, z], S(D.pedR1), S(D.rIn + 0.02), S(D.floorH), 20, floorCol);
+      // Exposed recessed water surface sitting cleanly inside the open stone rim (poolH < rimH)
+      waterG.ringDisc([x, y, z], S(D.pedR1), S(D.rIn + 0.02), S(D.poolH), 20, water);
+      // Central stone pedestal
+      g.cyl([x, y, z], S(D.pedR0), S(D.pedR1), S(2.0), 12, hex('#9A968C'));
+      // Glazed stoneware jug with blue ceramic band, seated handle, and seated spout lip
       const jy = y + S(2.0);
-      g.cyl([x, jy, z], S(1.25), S(1.5), S(1.0), 16, ware);
-      g.cyl([x, jy + S(1.0), z], S(1.5), S(1.5), S(0.35), 16, band);
-      g.cyl([x, jy + S(1.35), z], S(1.5), S(0.55), S(1.0), 16, ware);
-      g.cyl([x, jy + S(2.35), z], S(0.45), S(0.45), S(0.6), 12, ware);
-      g.cyl([x, jy + S(2.95), z], S(0.62), S(0.62), S(0.18), 12, band);
-      // handle on one side, a stream from the lip on the other, falling into the basin
-      // (T scales its offsets by sc; box half-sizes are scaled here)
-      g.obox(T(1.75, 3.5, 0), [S(0.18), S(0.12), S(0.22)], ware, yaw);
-      g.obox(T(1.9, 3.0, 0), [S(0.14), S(0.55), S(0.22)], ware, yaw);
-      g.obox(T(1.6, 2.5, 0), [S(0.18), S(0.12), S(0.22)], ware, yaw);
-      g.obox(T(-1.2, 5.0, 0), [S(0.58), S(0.1), S(0.16)], ware, yaw);
-      g.obox(T(-1.75, 2.78, 0), [S(0.12), S(2.22), S(0.12)], water, yaw);
+      glazeG.cyl([x, jy, z], S(1.25), S(1.5), S(1.0), 16, ware);
+      glazeG.cyl([x, jy + S(1.0), z], S(1.5), S(1.5), S(0.35), 16, band);
+      glazeG.cyl([x, jy + S(1.35), z], S(1.5), S(0.55), S(1.0), 16, ware);
+      glazeG.cyl([x, jy + S(2.35), z], S(0.45), S(0.45), S(0.6), 12, ware);
+      glazeG.cyl([x, jy + S(2.95), z], S(0.62), S(0.62), S(0.18), 12, band);
+      // Seated handle overlapping shoulder (r~1.26) and belly (r~1.38)
+      glazeG.obox(T(1.48, 3.6, 0), [S(0.46), S(0.12), S(0.2)], ware, yaw);
+      glazeG.obox(T(1.88, 3.05, 0), [S(0.14), S(0.62), S(0.2)], ware, yaw);
+      glazeG.obox(T(1.52, 2.5, 0), [S(0.42), S(0.12), S(0.2)], ware, yaw);
+      // Seated pouring lip overlapping rim (r=0.62) and raised glazed lip band
+      glazeG.obox(T(-1.1, 4.98, 0), [S(0.72), S(0.11), S(0.17)], ware, yaw);
+      glazeG.obox(T(-1.68, 5.06, 0), [S(0.16), S(0.05), S(0.19)], band, yaw);
+      // Pouring stream connecting continuously from spout lip (4.96) down into the recessed pool (streamBot 0.36 < poolH 0.44)
+      const stMid = (D.streamTop + D.streamBot) / 2, stHalf = (D.streamTop - D.streamBot) / 2;
+      waterG.obox(T(-1.75, stMid, 0), [S(0.13), S(stHalf), S(0.13)], water, yaw);
+      g.obox(T(-1.75, D.poolH + 0.02, 0), [S(0.34), S(0.03), S(0.34)], foam, yaw);
       break;
     }
     // brick fountain spout flanking a marked plaza refill approach (pours outward toward the lane, no judge flags)

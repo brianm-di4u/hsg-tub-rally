@@ -11,17 +11,18 @@ const MARK = [1, 1, 1], SKIN = [1, 0, 1];
 const Q = Math.PI / 4;
 
 // tree models: [trunk boxes], then canopy layers [cx, cy, cz, half-width, half-height, turn]
-const TREES = {
+export const TREES = {
   oak: { trunk: [[0.28, 3.0]], layers: [[0, 3.3, 0, 1.9, 0.45, 0], [0, 4.1, 0, 2.5, 0.5, Q], [0.2, 4.95, -0.1, 2.3, 0.45, 0], [-0.1, 5.7, 0.1, 1.7, 0.4, Q], [0, 6.35, 0, 1.0, 0.35, 0]],
     greens: [PAL.green, PAL.brightGreen, '#3E8E3A', PAL.darkGreen] },
   magnolia: { trunk: [[0.2, 2.2]], layers: [[0, 2.4, 0, 1.4, 0.4, 0], [0, 3.1, 0, 1.8, 0.45, Q], [0, 3.85, 0, 1.5, 0.4, 0], [0, 4.5, 0, 0.9, 0.35, Q]],
     greens: [PAL.darkGreen, '#2E6B3A', '#1F5E37'], flowers: true },
   // a narrow, taller spruce mixed into the pine stands, and a maple of offset canopy clusters among the oaks
-  spruce: { trunk: [[0.13, 12.6]], layers: [1.9, 1.75, 1.6, 1.45, 1.3, 1.1, 0.9, 0.7, 0.5].map((w, i) => [0, 2.0 + i * 1.2, 0, w, 0.36, i % 2 ? Q : 0]).concat([[0, 12.9, 0, 0.25, 0.4, 0]]),
+  // conifer tiers interlock by >= 0.09 m at unit scale (including tips) so silhouettes stay solid without floating gaps
+  spruce: { trunk: [[0.13, 12.6]], layers: [1.9, 1.75, 1.6, 1.45, 1.3, 1.1, 0.9, 0.7, 0.5].map((w, i) => [0, 2.0 + i * 1.2, 0, w, 0.65, i % 2 ? Q : 0]).concat([[0, 12.7, 0, 0.25, 0.6, 0]]),
     greens: ['#1D4F33', PAL.darkGreen, '#285E3A'] },
   maple: { trunk: [[0.26, 3.4]], layers: [[0, 3.6, 0, 1.6, 0.5, 0], [1.1, 4.3, 0.4, 1.2, 0.55, Q], [-1.0, 4.5, -0.5, 1.3, 0.55, 0], [0.2, 5.3, -0.9, 1.1, 0.5, Q], [-0.3, 5.6, 0.8, 1.0, 0.45, 0], [0.1, 6.3, 0, 0.9, 0.4, Q]],
     greens: ['#6EAA3C', PAL.brightGreen, '#8DB33F', '#C77B30'] },
-  pine: { trunk: [[0.15, 11.6]], layers: [2.6, 2.3, 2.0, 1.65, 1.3, 0.95, 0.6].map((w, i) => [0, 2.3 + i * 1.35, 0, w, 0.32, i % 2 ? Q : 0]).concat([[0, 11.9, 0, 0.3, 0.45, 0]]),
+  pine: { trunk: [[0.15, 11.6]], layers: [2.6, 2.3, 2.0, 1.65, 1.3, 0.95, 0.6].map((w, i) => [0, 2.3 + i * 1.35, 0, w, 0.72, i % 2 ? Q : 0]).concat([[0, 11.65, 0, 0.3, 0.7, 0]]),
     greens: [PAL.darkGreen, '#1F5E37', '#2C6A3F', '#3E7D44'] },
 };
 
