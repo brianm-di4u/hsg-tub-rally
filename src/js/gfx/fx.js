@@ -21,6 +21,40 @@ function ticketCanvas() {
   return c;
 }
 
+// Race-specific finish checker station: row.s1 for Rules of the Row & Badge, 0 for circuit lap races, null for arena.
+export function checkerSForRace(race, track) {
+  if (!race || !track || race.battle || track.json?.arena || track.json?.env?.noStartLine) return null;
+  if (race.row) return race.row.s1;
+  return 0;
+}
+
+// Side cones flanking the Rules of the Row / Badge finish checker outside the travel lane so the road stays open.
+export function rowFinishCones(track, s1) {
+  const cones = [];
+  for (const ds of [0, 1.8]) {
+    const s = track.wrapS(s1 + ds), c = track.at(s), yaw = Math.atan2(c.tx, c.tz);
+    for (const side of [-1, 1]) {
+      const w = side > 0 ? c.wr : c.wl;
+      const onRail = track.isStreetRail(side > 0 ? track.a.tr[c.i] : track.a.tl[c.i], side > 0 ? track.a.vr[c.i] : track.a.vl[c.i]);
+      const d = side * (w + (onRail ? 0.45 : 0.35));
+      const q = track.point(s, d);
+      const y = onRail ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, d);
+      cones.push({ s, d, side, x: q.x, y, z: q.z, yaw });
+    }
+  }
+  return cones;
+}
+
+function addChecker(g, track, s) {
+  const c0 = track.at(s), cells = 10, wht = hex('#F4F1EA'), blk = hex('#1E1D1C');
+  const P = (c, d) => [c.x - c.tz * d, track.heightAt(c, d) + 0.04, c.z + c.tx * d];
+  for (let q = 0; q < cells; q++) for (let r = 0; r < 2; r++) {
+    const d0 = -c0.wl + ((c0.wl + c0.wr) * q) / cells, d1 = -c0.wl + ((c0.wl + c0.wr) * (q + 1)) / cells;
+    const cA = track.at(track.wrapS(s + r)), cB = track.at(track.wrapS(s + r + 1.0));
+    g.quad(P(cA, d0), P(cA, d1), P(cB, d1), P(cB, d0), (q + r) % 2 ? wht : blk);
+  }
+}
+
 export class Fx {
   constructor(THREE, scene) {
     this.T = THREE; this.scene = scene;
@@ -92,10 +126,13 @@ export class Fx {
   setRace(race, track) {
     // judge booths placed this race: [x, z] (main.js clears crowds and trees around them)
     this.booths = [];
+    this.checkerS = checkerSForRace(race, track);
+    this.finishCones = [];
     // seeded spray so review captures repeat exactly (a fresh sequence per race)
     this.rand = makeRng(race ? race.seed || 1 : 1).next;
     const T = this.T;
     for (const m of [this.pickupMesh, this.ticketMesh, this.static]) if (m) { this.group.remove(m); m.geometry.dispose(); }
+    this.pickupMesh = this.ticketMesh = this.static = null;
     const mk = (list, mat, w, h) => {
       const q = new T.InstancedBufferGeometry();
       q.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
@@ -116,6 +153,7 @@ export class Fx {
     this.ticketMesh = S.tickets.length ? mk(S.tickets, this.mats.ticket, 1.1, 0.7) : null;
     // judge stands and their blue feather flags (seated behind the continuous street rail on curbed avenues)
     const g = new Geo();
+    if (this.checkerS !== null) addChecker(g, track, this.checkerS);
     for (const j of S.judges) {
       const c = track.at(j.s), side = j.side, w = side > 0 ? c.wr : c.wl;
       const onRail = track.isStreetRail(side > 0 ? track.a.tr[c.i] : track.a.tl[c.i], side > 0 ? track.a.vr[c.i] : track.a.vl[c.i]);
@@ -160,10 +198,12 @@ export class Fx {
       this.booths.push([pj.x, pj.z]);
       buildProp('judge', g, [pj.x, by, pj.z], yaw - Math.PI / 2, 1);
     }
-    // finish line cones across Central at the Exchange Street crosswalk
+    // Rules of the Row & Badge finish: side cones flank the Exchange Street checker so the travel lane stays open
     if (race.row) {
-      const c = track.at(race.row.s1), yaw = Math.atan2(c.tx, c.tz);
-      for (let d = -c.wl + 1; d <= c.wr - 1; d += 2.4) { const q = track.point(race.row.s1, d); buildProp('cone', g, [q.x, track.heightAt(c, d), q.z], yaw, 1); }
+      for (const cn of rowFinishCones(track, race.row.s1)) {
+        this.finishCones.push(cn);
+        buildProp('cone', g, [cn.x, cn.y, cn.z], cn.yaw, 1);
+      }
     }
     if (g.count) { this.static = new T.Mesh(g.build(T), worldMat({ pattern: 'studs', gloss: 0.6 })); this.static.userData.caster = true; this.group.add(this.static); }
     this.bobT = 0;

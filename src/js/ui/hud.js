@@ -482,7 +482,8 @@ export class Hud {
     let key = `${c.width}x${c.height}|${this.track?.id || ''}|${this.mapExtent || ''}|${this.mirror ? 1 : 0}|`;
     if (race.row) {
       const rw = race.row, len = rw.len || 1;
-      key += `row|${rw.s0}|${len}|${rw.stops.map(st => Math.round((this.track.ds(rw.s0, st.s) / len) * 504)).join(',')}|`;
+      const doneMask = rw.stops.reduce((m, _, j) => m | (me.stopDone?.[j] ? (1 << j) : 0), 0);
+      key += `row|${rw.s0}|${rw.s1}|${len}|${doneMask}|${rw.stops.map(st => Math.round((this.track.ds(rw.s0, st.s) / len) * 504)).join(',')}|`;
       for (let i = 0; i < race.karts.length; i++) {
         const k = race.karts[i];
         const px = Math.round(Math.max(0, Math.min(1, k.rowDist / len)) * 504);
@@ -492,15 +493,40 @@ export class Hud {
       this.last.map = key;
       const g = c.getContext('2d');
       g.clearRect(0, 0, c.width, c.height);
-      const x = d => 12 + 126 * (this.mirror ? 1 - d : d);
-      g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.moveTo(12, 75); g.lineTo(138, 75); g.stroke();
-      g.fillStyle = '#71DDF0';
-      for (const st of rw.stops) g.fillRect(x(this.track.ds(rw.s0, st.s) / len) - 2, 54, 4, 42);
-      for (const k of race.karts) {
-        const px = x(Math.max(0, Math.min(1, k.rowDist / len)));
-        g.fillStyle = k === me ? '#FFDC69' : '#fff';
-        g.fillRect(px - 7, k === me ? 72 : 49 - k.id * 14, 14, 14);
+      const x0 = 16, x1 = 134, yMid = 75;
+      const x = d => x0 + (x1 - x0) * (this.mirror ? 1 - d : d);
+      // Open route strip (never closed, never marks s=0 mid-heat)
+      g.lineCap = 'round';
+      g.strokeStyle = '#1A1410'; g.lineWidth = 10; g.beginPath(); g.moveTo(x0, yMid); g.lineTo(x1, yMid); g.stroke();
+      g.strokeStyle = '#F4F1EA'; g.lineWidth = 5; g.beginPath(); g.moveTo(x0, yMid); g.lineTo(x1, yMid); g.stroke();
+      // Start tick at 0% and checkered finish cap only at 100% (row.s1)
+      g.fillStyle = '#FFF6C8'; g.fillRect(x(0) - 1.5, yMid - 8, 3, 16);
+      const fx = x(1) - 4;
+      for (let r = 0; r < 4; r++) for (let q = 0; q < 2; q++) {
+        g.fillStyle = (r + q) % 2 ? '#1E1D1C' : '#F4F1EA';
+        g.fillRect(fx + q * 4, yMid - 8 + r * 4, 4, 4);
       }
+      g.strokeStyle = '#1A1410'; g.lineWidth = 1; g.strokeRect(fx, yMid - 8, 8, 16);
+      // Only active stop positions (3 for Division Heat, 0 for Badge)
+      rw.stops.forEach((st, j) => {
+        const sx = x(Math.max(0, Math.min(1, this.track.ds(rw.s0, st.s) / len)));
+        g.fillStyle = me.stopDone?.[j] ? 'rgba(113,221,240,0.45)' : '#71DDF0';
+        g.strokeStyle = '#1A1410'; g.lineWidth = 1.5;
+        g.fillRect(sx - 3, yMid - 15, 6, 30); g.strokeRect(sx - 3, yMid - 15, 6, 30);
+      });
+      // Rivals above/below strip, player triangle arrow on strip using signed heat progress
+      for (const k of race.karts) {
+        if (k === me) continue;
+        const px = x(Math.max(0, Math.min(1, k.rowDist / len)));
+        const ry = yMid - 20 - (k.id % 2) * 10;
+        g.fillStyle = TEAM_BY_ID[k.team].colors.tub; g.strokeStyle = '#111'; g.lineWidth = 1.5;
+        g.beginPath(); g.arc(px, ry, 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
+      }
+      const mx = x(Math.max(0, Math.min(1, me.rowDist / len))), dir = this.mirror ? -1 : 1;
+      g.save(); g.translate(mx, yMid);
+      g.fillStyle = '#FFF6C8'; g.strokeStyle = '#2A1A10'; g.lineWidth = 2; g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(dir * 8, 0); g.lineTo(-dir * 6, -6); g.lineTo(-dir * 6, 6); g.closePath(); g.fill(); g.stroke();
+      g.restore();
       return;
     }
     const pts = [];

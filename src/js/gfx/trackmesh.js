@@ -109,17 +109,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
       paint.quad(P(c0, -c0.wl + 0.4, 0.02), P(c0, -c0.wl + 0.6, 0.02), P(c1, -c1.wl + 0.6, 0.02), P(c1, -c1.wl + 0.4, 0.02), wht);
       paint.quad(P(c0, c0.wr - 0.6, 0.02), P(c0, c0.wr - 0.4, 0.02), P(c1, c1.wr - 0.4, 0.02), P(c1, c1.wr - 0.6, 0.02), wht);
     }
-    // start line: checker band at s≈0
-    if (i === 0 && !env.noStartLine) {
-      const paint = geoFor('paint', () => mat({ gloss: 0.6 }), ch);
-      const cells = 10;
-      for (let q = 0; q < cells; q++) for (let r = 0; r < 2; r++) {
-        const d0 = -c0.wl + ((c0.wl + c0.wr) * q) / cells, d1 = -c0.wl + ((c0.wl + c0.wr) * (q + 1)) / cells;
-        const col = (q + r) % 2 ? hex(PAL.white) : hex(PAL.black);
-        const cA = track.at(r * 1.0), cB = track.at(r * 1.0 + 1.0);
-        paint.quad(P(cA, d0, 0.03), P(cA, d1, 0.03), P(cB, d1, 0.03), P(cB, d0, 0.03), col);
-      }
-    }
+    // Race-specific start/finish checkers are batched in fx.js setRace so cached terrain stays mode-agnostic.
     // --- verges, terrain, limits per side
     for (const side of [-1, 1]) {
       const w0 = side > 0 ? c0.wr : c0.wl, w1 = side > 0 ? c1.wr : c1.wl;

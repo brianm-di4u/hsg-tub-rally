@@ -461,6 +461,7 @@ export async function startRace(opts = {}, tx) {
     A.views.forEach((v, i) => { if (i !== A.race.player) v.showRing(A.race.karts[i].team, true, dusk); });
   }
   A.prev = A.race.karts.map(poseOf); A.fx.setRace(A.race, track); A.fx.clear(); A.frameEvents.length = 0;
+  A.hud.last.map = '';
   if (A.world) clearAround(A.world, A.fx.booths);
   // Time Trial: record this run; race the saved best as a see-through ghost
   if (A.ghostView) { sc.remove(A.ghostView.mesh); A.ghostView.geo.dispose(); A.ghostView = null; }
