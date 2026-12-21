@@ -1062,7 +1062,7 @@ function playerFeedback(me, events = me.events) {
     else if (e.type === 'wall' && e.v > 7) App.cam.shake = Math.min(1, e.v / 14);
     else if (e.type === 'land' && e.v > 7) App.cam.shake = 0.4;
     else if (e.type === 'hit') {
-      App.cam.shake = 0.7; App.cam.punch = 3;
+      if (!e.blocked) { App.cam.shake = 0.7; App.cam.punch = 3; }
       // S4-04: a rival's captain answers the first hit from their team in a race
       const r = App.race, o = r.karts[e.owner], tm = o && !o.human && TEAM_BY_ID[o.team], said = (r.said = r.said || new Set());
       if (tm && !e.blocked && !said.has(o.team) && !(App.hud.callT > 0)) { said.add(o.team); fl(`${tm.captain}: “${tm.say}”`, 'lap', 1.6); }

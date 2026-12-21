@@ -248,7 +248,7 @@ export function useItem(race, track, k, back = false) {
 }
 
 function hitKart(race, o, k, gal) {
-  if (k.bubbleT > 0 || k.out) return false;
+  if (k.bubbleT > 0 || k.hitImmune > 0 || k.state === 'rescue' || k.state === 'circle' || retired(k)) return false;
   const did = fumble(k, race.rng.items, gal * (race.hitMul || 1));
   o.dead = true;
   k.events.push({ type: 'hit', by: o.type, owner: o.owner, blocked: !did });
@@ -271,7 +271,7 @@ function stepObject(race, track, o, dt) {
     o.x = p.x; o.z = p.z; o.y = p.y + 0.4;
     for (const k of karts) {
       if (k.id === o.owner && o.t < 0.6) continue;
-      if (!retired(k) && near(o, k, 1.8)) { hitKart(race, o, k, 4); return; }
+      if (!retired(k) && near(o, k, 1.8)) { hitKart(race, o, k, 4); if (o.dead) return; }
     }
     return;
   }
@@ -290,7 +290,7 @@ function stepObject(race, track, o, dt) {
     if (sp > 1) { const k2 = Math.max(0, 1 - 0.15 * dt); o.vx *= k2; o.vz *= k2; }
     for (const k of karts) {
       if (k.id === o.owner && o.t < 0.5) continue;
-      if (!retired(k) && near(o, k, 1.6)) { hitKart(race, o, k, 3.5); return; }
+      if (!retired(k) && near(o, k, 1.6)) { hitKart(race, o, k, 3.5); if (o.dead) return; }
     }
     return;
   }
@@ -304,7 +304,10 @@ function stepObject(race, track, o, dt) {
     o.arm = Math.max(0, (o.arm || 0) - dt);
     if (o.arm > 0) return;
     for (const k of karts) {
-      if (!retired(k) && near(o, k, 2.0)) { hitKart(race, o, k, 3.5); k.yawRate += 4; return; }
+      if (!retired(k) && near(o, k, 2.0)) {
+        if (hitKart(race, o, k, 3.5)) k.yawRate += 4;
+        if (o.dead) return;
+      }
     }
   }
 }
