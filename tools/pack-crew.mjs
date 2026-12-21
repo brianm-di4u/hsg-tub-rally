@@ -2,38 +2,114 @@
 // Blender crew exports (art-src/blender/export/crew, from art-src/blender/scripts/brickcrew.py) → assets/crew.js,
 // the pack src/js/gfx/crew3d.js assembles each team's tub and crew from.
 //
-//   node tools/pack-crew.mjs [--lods=1,2,3]
+//   node tools/pack-crew.mjs --geometry-only [--lods=1,2,3] [--src=DIR] [--out=FILE] [--atlas=FILE]
+//   node tools/pack-crew.mjs [--lods=1,2,3] [--src=DIR] [--out=FILE] [--atlas=FILE]
 //
-// The export splits every LOD into one shared GLB (geometry that differs between teams only by colour: vertex
-// colour is grey AO plus a _SLOT index into the team palette) and one small GLB per team (hats, trims, low-LOD
-// torsos, coloured albedo × AO). Each mesh is stored once, quantised: positions Int16 (1/8192 m, node space),
-// normals Int8, UVs Uint16, AO + slot or sRGB colour as bytes, Uint16 indices. All of it is deflated into one
-// base64 string (DecompressionStream inflates it in the browser). Node placements are baked relative to the pivot
-// of the rigid part they ride on (one of KartView's 24 parts) and deduplicated across teams.
-// The print atlas (faces, uniform fronts and backs) is quantised to a 256-colour PNG with Python/PIL.
+// In --geometry-only mode, raw art-src/blender/export/crew/prints.png is not required: the retained
+// assets/crew-prints.js PNG payload, dimensions, SHA-256 fingerprint, empty cell, and prints.json cell
+// layout/team offsets are validated first; assets/crew-prints.js stays byte-identical and only assets/crew.js
+// is rebuilt atomically. Full mode requires prints.png and validates/stages both packs before replacing outputs.
+//
 // File:// safe: classic scripts that set window.TR_CREW and (the atlas) window.TR_CREW_ATLAS.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SRC = path.join(ROOT, 'art-src', 'blender', 'export', 'crew');
-const OUT = path.join(ROOT, 'assets', 'crew.js');
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3) : d; };
+const SRC = path.resolve(arg('src', path.join(ROOT, 'art-src', 'blender', 'export', 'crew')));
+const OUT = path.resolve(arg('out', path.join(ROOT, 'assets', 'crew.js')));
+const ATLAS_OUT = path.resolve(arg('atlas', path.join(ROOT, 'assets', 'crew-prints.js')));
 const LODS = arg('lods', '1,2,3').split(',').map(Number);
+const GEOMETRY_ONLY = process.argv.includes('--geometry-only');
 const POS_Q = 8192;
+const MAX_PACK_BYTES = 400 * 1024;
+const APPROVED_ATLAS_PNG_SHA256 = 'f85f29660abf75ee6bf1fdce914fcd600c1ba9ea3849d6ea58580c8051e74940';
+
+const VALID_PARTS = new Set([
+  'body', 'wheel_0', 'wheel_1', 'wheel_2', 'wheel_3', 'flag', 'duck',
+  'cap_torso', 'cap_head', 'cap_arm_l', 'cap_arm_r', 'water',
+]);
+for (let i = 0; i < 4; i++) VALID_PARTS.add(`att${i}_torso`), VALID_PARTS.add(`att${i}_leg_l`), VALID_PARTS.add(`att${i}_leg_r`);
+
+const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+function hashMatchesText(filePath, expectedHex) {
+  const raw = fs.readFileSync(filePath);
+  if (sha256(raw) === expectedHex) return true;
+  const txt = raw.toString('utf8');
+  return sha256(txt.replace(/\r?\n/g, '\n')) === expectedHex || sha256(txt.replace(/\r?\n/g, '\r\n')) === expectedHex;
+}
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+function parsePngInfo(buf, label) {
+  if (!Buffer.isBuffer(buf) || buf.length < 24 || !buf.subarray(0, 8).equals(PNG_MAGIC) || buf.toString('ascii', 12, 16) !== 'IHDR') {
+    throw new Error(`${label}: invalid PNG header`);
+  }
+  return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20), sha256: sha256(buf), bytes: buf.length };
+}
+
+function validateRetainedAtlas(atlasPath, printsMeta, hashes) {
+  if (!fs.existsSync(atlasPath)) throw new Error(`retained atlas missing: ${atlasPath}`);
+  const js = fs.readFileSync(atlasPath, 'utf8');
+  if (Buffer.byteLength(js, 'utf8') > MAX_PACK_BYTES) throw new Error(`${atlasPath}: exceeds 400 KiB pack budget`);
+  const m = js.match(/window\.TR_CREW_ATLAS\s*=\s*"data:image\/png;base64,([A-Za-z0-9+/=]+)"\s*;/);
+  if (!m) throw new Error(`${atlasPath}: missing window.TR_CREW_ATLAS PNG data URI`);
+  const png = Buffer.from(m[1], 'base64');
+  const info = parsePngInfo(png, atlasPath);
+  const [ew, eh] = printsMeta.size;
+  if (info.w !== ew || info.h !== eh) throw new Error(`${atlasPath}: PNG dimensions ${info.w}x${info.h} != prints.json ${ew}x${eh}`);
+  const expectedDigest = hashes?.['crew-prints.png'] || APPROVED_ATLAS_PNG_SHA256;
+  if (expectedDigest && info.sha256 !== expectedDigest) {
+    throw new Error(`${atlasPath}: PNG sha256 ${info.sha256} != approved ${expectedDigest}`);
+  }
+  return info;
+}
+
+function validatePrintsMeta(srcDir, teamIds) {
+  const printsPath = path.join(srcDir, 'prints.json');
+  if (!fs.existsSync(printsPath)) throw new Error(`missing ${printsPath}`);
+  const hashesPath = path.join(srcDir, 'hashes.json');
+  const hashes = fs.existsSync(hashesPath) ? JSON.parse(fs.readFileSync(hashesPath, 'utf8')) : null;
+  if (hashes?.['prints.json'] && !hashMatchesText(printsPath, hashes['prints.json'])) {
+    throw new Error(`prints.json digest mismatch against hashes.json`);
+  }
+  const pm = JSON.parse(fs.readFileSync(printsPath, 'utf8'));
+  if (!Array.isArray(pm.size) || pm.size.length !== 2 || !pm.size.every((v) => Number.isInteger(v) && v > 0)) {
+    throw new Error(`prints.json: invalid size ${JSON.stringify(pm.size)}`);
+  }
+  const [AW, AH] = pm.size;
+  const checkRect = (r, name) => {
+    if (!Array.isArray(r) || r.length !== 4 || !r.every(Number.isFinite)) throw new Error(`prints.json: invalid rect ${name}`);
+    const [x, y, w, h] = r;
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > AW || y + h > AH) throw new Error(`prints.json: rect ${name} out of ${AW}x${AH} bounds`);
+  };
+  checkRect(pm.empty, 'empty');
+  if (!pm.faces || !pm.faces.neutral) throw new Error('prints.json: missing faces.neutral reference');
+  for (const [k, r] of Object.entries(pm.faces)) checkRect(r, `faces.${k}`);
+  if (!pm.torso || !pm.torso['engine-six']) throw new Error('prints.json: missing torso.engine-six reference');
+  for (const tid of teamIds) {
+    const tr = pm.torso[tid];
+    if (!tr || !tr.front || !tr.back) throw new Error(`prints.json: missing torso entry for ${tid}`);
+    checkRect(tr.front, `torso.${tid}.front`);
+    checkRect(tr.back, `torso.${tid}.back`);
+  }
+  return { pm, hashes };
+}
 
 function readGlb(file) {
+  if (!fs.existsSync(file)) throw new Error(`missing GLB: ${file}`);
   const buf = fs.readFileSync(file);
-  if (buf.readUInt32LE(0) !== 0x46546c67) throw new Error(`${file}: not a GLB`);
+  if (buf.length < 12 || buf.readUInt32LE(0) !== 0x46546c67) throw new Error(`${file}: not a GLB`);
   let off = 12, json = null, bin = null;
   while (off < buf.length) {
     const len = buf.readUInt32LE(off), type = buf.readUInt32LE(off + 4), data = buf.subarray(off + 8, off + 8 + len);
     if (type === 0x4e4f534a) json = JSON.parse(data.toString('utf8')); else if (type === 0x004e4942) bin = data;
     off += 8 + len;
   }
+  if (!json || !bin) throw new Error(`${file}: incomplete GLB chunks`);
   return { json, bin };
 }
 const COMP = { 5121: [1, 'readUInt8', 255], 5123: [2, 'readUInt16LE', 65535], 5125: [4, 'readUInt32LE', 0], 5126: [4, 'readFloatLE', 0] };
@@ -86,20 +162,30 @@ function packMesh(g, mi, kind) {
   if (p.length !== 1) throw new Error(`mesh ${mi}: ${p.length} primitives`);
   const A = p[0].attributes, pos = accessor(g, A.POSITION), nrm = accessor(g, A.NORMAL), uv = accessor(g, A.TEXCOORD_0);
   const col = accessor(g, A.COLOR_0), idx = accessor(g, p[0].indices), nv = pos.length / 3;
+  if (!Number.isInteger(nv) || nv <= 0 || nv > 65535) throw new Error(`mesh ${mi}: invalid vertex count ${nv}`);
+  if (idx.length === 0 || idx.length % 3 !== 0) throw new Error(`mesh ${mi}: invalid index count ${idx.length}`);
   const P = new Int16Array(nv * 3), N = new Int8Array(nv * 3), U = new Uint16Array(nv * 2), C = new Uint8Array(nv * (kind ? 3 : 2));
   for (let i = 0; i < nv * 3; i++) {
+    if (!Number.isFinite(pos[i]) || !Number.isFinite(nrm[i])) throw new Error(`mesh ${mi}: non-finite vertex data`);
     if (Math.abs(pos[i]) * POS_Q > 32767) throw new Error(`mesh ${mi}: position ${pos[i]} out of range`);
-    P[i] = Math.round(pos[i] * POS_Q); N[i] = Math.round(nrm[i] * 127);
+    P[i] = Math.round(pos[i] * POS_Q); N[i] = Math.round(Math.max(-1, Math.min(1, nrm[i])) * 127);
   }
-  for (let i = 0; i < nv * 2; i++) U[i] = Math.round(Math.min(1, Math.max(0, uv[i])) * 65535);
+  for (let i = 0; i < nv * 2; i++) {
+    if (!Number.isFinite(uv[i])) throw new Error(`mesh ${mi}: non-finite UV`);
+    U[i] = Math.round(Math.min(1, Math.max(0, uv[i])) * 65535);
+  }
   if (kind) for (let i = 0; i < nv; i++) for (let c = 0; c < 3; c++) C[i * 3 + c] = Math.round(lin2srgb(col[i * 4 + c]) * 255);
   else {
     const slot = accessor(g, A._SLOT);
     for (let i = 0; i < nv; i++) { C[i * 2] = Math.round(col[i * 4] * 255); C[i * 2 + 1] = Math.round(slot[i]); }
   }
-  // re-wind any triangle whose winding disagrees with its stored normals (the export's water sheet had most of its
-  // triangles facing down, so from above it was culled and every tub looked empty)
-  const I = Uint16Array.from(idx);
+  const I = new Uint16Array(idx.length);
+  for (let i = 0; i < idx.length; i++) {
+    const v = idx[i];
+    if (!Number.isInteger(v) || v < 0 || v >= nv) throw new Error(`mesh ${mi}: index ${v} out of bounds [0, ${nv})`);
+    I[i] = v;
+  }
+  // re-wind any triangle whose winding disagrees with its stored normals
   for (let t = 0; t < I.length; t += 3) {
     const [a, b, c] = [I[t] * 3, I[t + 1] * 3, I[t + 2] * 3];
     const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
@@ -112,10 +198,44 @@ function packMesh(g, mi, kind) {
   return [at, nv, idx.length, kind];
 }
 
+function writeAtomic(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    fs.writeFileSync(tmp, content);
+    fs.renameSync(tmp, filePath);
+  } catch (e) {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (_) {}
+    throw e;
+  }
+}
+
+function quantizeAtlasPng(srcPng, outPng) {
+  const pyCode = 'import sys\nfrom PIL import Image\nim = Image.open(sys.argv[1]).convert("RGBA")\nim.quantize(colors=256, method=Image.Quantize.FASTOCTREE).save(sys.argv[2], "PNG", optimize=True)';
+  for (const bin of process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python']) {
+    try { execFileSync(bin, ['-I', '-c', pyCode, srcPng, outPng]); return; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  }
+  throw new Error('python/python3 with Pillow is required to quantize prints.png (use --geometry-only to keep existing crew-prints.js)');
+}
+
+// --- Pre-flight validation (before any output write) ---
+if (!fs.existsSync(SRC)) throw new Error(`export dir missing: ${SRC}`);
+const teamIds = fs.readdirSync(SRC).filter((f) => /-lod1\.json$/.test(f) && !f.startsWith('shared')).map((f) => f.replace('-lod1.json', '')).sort();
+if (teamIds.length !== 12) throw new Error(`expected 12 teams in ${SRC}, found ${teamIds.length}`);
+const { pm: printsMeta, hashes } = validatePrintsMeta(SRC, teamIds);
+const [AW, AH] = printsMeta.size;
+const refFace = printsMeta.faces.neutral, refTorso = printsMeta.torso['engine-six'];
+
+let atlasInfo = null;
+const rawPrintsPng = path.join(SRC, 'prints.png');
+if (GEOMETRY_ONLY) {
+  atlasInfo = validateRetainedAtlas(ATLAS_OUT, printsMeta, hashes);
+} else if (!fs.existsSync(rawPrintsPng)) {
+  throw new Error(`missing source atlas ${rawPrintsPng}; pass --geometry-only to rebuild geometry against retained assets/crew-prints.js`);
+}
+
 const round = (a, d = 5) => a.map((x) => +x.toFixed(d));
 const out = { v: 1, slots: null, empty: null, teams: {}, pivots: null, lods: {} };
-const printsMeta = JSON.parse(fs.readFileSync(path.join(SRC, 'prints.json'), 'utf8'));
-const teamIds = fs.readdirSync(SRC).filter((f) => /-lod1\.json$/.test(f) && !f.startsWith('shared')).map((f) => f.replace('-lod1.json', '')).sort();
 
 for (const lod of LODS) {
   const sharedMeta = JSON.parse(fs.readFileSync(path.join(SRC, `shared-lod${lod}.json`), 'utf8'));
@@ -126,15 +246,40 @@ for (const lod of LODS) {
   const meshKey = (g, tag, mi, kind) => { const k = `${tag}${mi}`; if (!L.meshes[k]) L.meshes[k] = packMesh(g, mi, kind); return k; };
   for (const team of teamIds) {
     const meta = JSON.parse(fs.readFileSync(path.join(SRC, `${team}-lod${lod}.json`), 'utf8'));
+    // Validate team print & face UV offsets against prints.json (LOD 1 has print+faces, LOD 2 has faces, LOD 3 has vertex colours)
+    if (lod === 1 || meta.printOffset != null) {
+      const tRect = printsMeta.torso[team];
+      const expPrint = [(tRect.front[0] - refTorso.front[0]) / AW, (tRect.front[1] - refTorso.front[1]) / AH];
+      if (!Array.isArray(meta.printOffset) || Math.abs(meta.printOffset[0] - expPrint[0]) > 1e-5 || Math.abs(meta.printOffset[1] - expPrint[1]) > 1e-5) {
+        throw new Error(`${team} lod${lod}: printOffset ${JSON.stringify(meta.printOffset)} != prints.json ${JSON.stringify(expPrint)}`);
+      }
+    }
+    if (lod <= 2 || meta.faces != null) {
+      if (!meta.faces || Object.keys(meta.faces).length < 5) throw new Error(`${team} lod${lod}: missing faces map`);
+      for (const [role, f] of Object.entries(meta.faces)) {
+        const fc = printsMeta.faces[f.expression];
+        if (!fc) throw new Error(`${team} lod${lod}: unknown face expression ${f.expression} for ${role}`);
+        const expF = [(fc[0] - refFace[0]) / AW, (fc[1] - refFace[1]) / AH];
+        if (!Array.isArray(f.uvOffset) || Math.abs(f.uvOffset[0] - expF[0]) > 1e-5 || Math.abs(f.uvOffset[1] - expF[1]) > 1e-5) {
+          throw new Error(`${team} lod${lod}: face ${role} uvOffset mismatch against prints.json`);
+        }
+      }
+    }
     const tg = readGlb(path.join(SRC, meta.files.team)), teamByName = Object.fromEntries(tg.json.nodes.map((n) => [n.name, n]));
     const glbNode = (name, src) => (src === 'team' ? teamByName : sharedByName)[name];
-    // each part's pivot is the node of the same name (always in the shared file)
-    const pivot = (part) => { const n = sharedByName[part] || teamByName[part]; if (!n) throw new Error(`${team} lod${lod}: no pivot node ${part}`); return nodeMat(n); };
+    const pivot = (part) => {
+      if (!VALID_PARTS.has(part)) throw new Error(`${team} lod${lod}: invalid part ${part}`);
+      const n = sharedByName[part] || teamByName[part];
+      if (!n) throw new Error(`${team} lod${lod}: no pivot node ${part}`);
+      return nodeMat(n);
+    };
     const list = [];
-    for (const [name, nd] of Object.entries(meta.nodes)) {
+    for (const name of Object.keys(meta.nodes).sort()) {
+      const nd = meta.nodes[name];
       const n = glbNode(name, nd.src);
       if (!n || n.mesh == null) throw new Error(`${team} lod${lod}: node ${name} (${nd.src}) missing`);
       const local = round(mul(inv(pivot(nd.part)), nodeMat(n)));
+      if (!local.every(Number.isFinite)) throw new Error(`${team} lod${lod}: non-finite transform for ${name}`);
       // Keep the entire item node (including non-item paint slots) distinct from the gripping hand.
       const owner = (name.match(/^(att\d|cap)_/) || [])[1] || '', role = /^att[0-3]_item(?:_|$)/.test(name) ? 'i' : name.endsWith('_torso') ? 't' : name.endsWith('_head') ? 'h' : '';
       const key = JSON.stringify([nd.part, owner, role, local]);
@@ -144,15 +289,23 @@ for (const lod of LODS) {
     }
     L.teams[team] = list;
     if (!out.teams[team]) {
-      out.teams[team] = { palette: meta.palette, items: Object.fromEntries(Object.entries(meta.items).map(([k, v]) => [k, v.colour])),
-        faces: Object.fromEntries(Object.entries(meta.faces).map(([k, v]) => [k, round(v.uvOffset, 6)])), print: round(meta.printOffset, 6),
-        variant: meta.body_variant, water: meta.water.restFill };
+      out.teams[team] = {
+        palette: meta.palette,
+        items: Object.fromEntries(Object.keys(meta.items).sort().map((k) => [k, meta.items[k].colour])),
+        faces: Object.fromEntries(Object.keys(meta.faces).sort().map((k) => [k, round(meta.faces[k].uvOffset, 6)])),
+        print: round(meta.printOffset, 6),
+        variant: meta.body_variant,
+        water: meta.water.restFill,
+      };
     }
     if (!out.pivots) {
       out.pivots = {};
       for (const n of sg.json.nodes) {
         const nd = meta.nodes[n.name];
-        if (nd && nd.part === n.name) out.pivots[n.name] = { p: round(nd.pos, 4), r: round(nd.rot, 5) };
+        if (nd && nd.part === n.name) {
+          if (!nd.pos?.every(Number.isFinite) || !nd.rot?.every(Number.isFinite)) throw new Error(`invalid pivot ${n.name}`);
+          out.pivots[n.name] = { p: round(nd.pos, 4), r: round(nd.rot, 5) };
+        }
       }
     }
   }
@@ -160,21 +313,32 @@ for (const lod of LODS) {
   console.log(`lod${lod}: ${Object.keys(L.meshes).length} meshes, ${L.places.length} placements, ${(size / 1024).toFixed(0)} KB raw so far`);
 }
 
-const geometryOnly = process.argv.includes('--geometry-only');
-// the print atlas: Python/PIL quantises it to 256 colours (keyed alpha survives); UVs are glTF (origin top left)
-const atlasTmp = path.join(ROOT, 'tools', 'out', 'crew-prints-q.png');
-fs.mkdirSync(path.dirname(atlasTmp), { recursive: true });
-if (!geometryOnly) execFileSync('python', ['-I', '-c', 'import sys\nfrom PIL import Image\nim = Image.open(sys.argv[1]).convert("RGBA")\nim.quantize(colors=256, method=Image.Quantize.FASTOCTREE).save(sys.argv[2], "PNG", optimize=True)', path.join(SRC, 'prints.png'), atlasTmp]);
-const empty = printsMeta.empty, AW = 1024;
-out.empty = [empty[2] / AW, empty[3] / AW];
-const atlasUri = geometryOnly ? null : 'data:image/png;base64,' + fs.readFileSync(atlasTmp).toString('base64');
+let atlasSrc = null;
+if (!GEOMETRY_ONLY) {
+  const atlasTmp = path.join(ROOT, 'tools', 'out', `crew-prints-q-${process.pid}.png`);
+  fs.mkdirSync(path.dirname(atlasTmp), { recursive: true });
+  try {
+    quantizeAtlasPng(rawPrintsPng, atlasTmp);
+    const pngBuf = fs.readFileSync(atlasTmp);
+    atlasInfo = parsePngInfo(pngBuf, atlasTmp);
+    if (atlasInfo.w !== AW || atlasInfo.h !== AH) throw new Error(`quantized prints.png ${atlasInfo.w}x${atlasInfo.h} != prints.json ${AW}x${AH}`);
+    const atlasUri = 'data:image/png;base64,' + pngBuf.toString('base64');
+    atlasSrc = `// Generated by tools/pack-crew.mjs from art-src/blender/export/crew/prints.png — do not edit.\nwindow.TR_CREW_ATLAS = ${JSON.stringify(atlasUri)};\n`;
+    if (Buffer.byteLength(atlasSrc, 'utf8') > MAX_PACK_BYTES) throw new Error(`crew-prints.js exceeds 400 KiB pack budget`);
+  } finally {
+    try { if (fs.existsSync(atlasTmp)) fs.unlinkSync(atlasTmp); } catch (_) {}
+  }
+}
+
+const empty = printsMeta.empty;
+out.empty = [empty[2] / AW, empty[3] / AH];
 const raw = Buffer.concat(chunks), z = zlib.deflateRawSync(raw, { level: 9 });
 out.bin = z.toString('base64');
 out.rawBytes = raw.length;
 const src = `// Generated by tools/pack-crew.mjs from art-src/blender/export/crew — do not edit.\nwindow.TR_CREW = ${JSON.stringify(out)};\n`;
-fs.writeFileSync(OUT, src);
-// the print atlas travels in its own pack (each pack stays under the 400 KB pack budget)
-const atlasOut = path.join(ROOT, 'assets', 'crew-prints.js');
-if (!geometryOnly) fs.writeFileSync(atlasOut, `// Generated by tools/pack-crew.mjs from art-src/blender/export/crew/prints.png — do not edit.\nwindow.TR_CREW_ATLAS = ${JSON.stringify(atlasUri)};\n`);
+if (Buffer.byteLength(src, 'utf8') > MAX_PACK_BYTES) throw new Error(`${OUT}: exceeds 400 KiB pack budget (${src.length} bytes)`);
+
+writeAtomic(OUT, src);
+if (!GEOMETRY_ONLY && atlasSrc) writeAtomic(ATLAS_OUT, atlasSrc);
 console.log(`re-wound ${flipped} triangles to match their normals`);
-console.log(`${path.relative(ROOT, OUT)}: ${(src.length / 1024).toFixed(0)} KB (geometry ${(raw.length / 1024).toFixed(0)} KB raw → ${(z.length / 1024).toFixed(0)} KB deflated); assets/crew-prints.js: ${geometryOnly ? 'unchanged' : (atlasUri.length / 1024).toFixed(0) + ' KB'}`);
+console.log(`${path.relative(ROOT, OUT)}: ${(src.length / 1024).toFixed(0)} KB (geometry ${(raw.length / 1024).toFixed(0)} KB raw → ${(z.length / 1024).toFixed(0)} KB deflated); ${path.relative(ROOT, ATLAS_OUT)}: ${GEOMETRY_ONLY ? `unchanged (${atlasInfo.w}x${atlasInfo.h}, sha256 ${atlasInfo.sha256.slice(0, 12)})` : (atlasSrc.length / 1024).toFixed(0) + ' KB'}`);

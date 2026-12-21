@@ -52,7 +52,6 @@ def teams():
     for m in re.finditer(r"\{ id: '([^']+)', name: '([^']*)', div: '(\w+)'.*?colors: \{([^}]*)\}.*?emblem: '(\w+)', "
                          r"hat: '([^']+)'", src, re.S):
         cols = {k: v.upper() for k, v in re.findall(r"(\w+): '(#[0-9A-Fa-f]{6})'", m.group(4))}
-        cols.update(COLOUR_OVERRIDES.get(m.group(1), {}))
         out.append(dict(id=m.group(1), name=m.group(2), div=m.group(3), colors=cols, emblem=m.group(5),
                         hat=m.group(6)))
     return out
@@ -66,10 +65,8 @@ def item_colours():
 
 ITEMS = ['towel', 'mat', 'soap', 'loofah']   # att0..att3 (karts3d.js ITEM_ORDER)
 
-# Crew colours that differ from teams.js. Loop-4 review: Trail Shredders, Gator Gang and Steam Rangers all wore
-# green-family torsos; the mountain bikers' jersey moves to their own helmet orange (about 27 deg against Gator
-# Gang's 115), and brickcrew.PRINT_RECOLOUR turns the print's orange stripes lime so they still show.
-COLOUR_OVERRIDES = {'trail-shredders': {'shirt': '#F07F22'}}
+# Canonical crew colours live directly in src/js/data/teams.js (no silent generator overrides).
+COLOUR_OVERRIDES = {}
 
 # Costume details the team data does not carry (original, chosen per archetype). sRGB hex.
 #   pants, boots: leg colours (the pants and shoe slots); cuffs/legbands/spats/boottop: team trim nodes

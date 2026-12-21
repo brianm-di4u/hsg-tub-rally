@@ -66,8 +66,8 @@ export function buildCrewGeo(THREE, teamId, lod) {
   // the tub and its trim follow the team data (teams.js), so a team recoloured there is recoloured in the race too; a
   // rim exported in the trim colour follows the trim
   const C = (TEAM_BY_ID[teamId] || {}).colors || {}, pal = { ...T.palette };
-  if (C.tub) pal.tub = C.tub;
   if (C.trim) { if (pal.rim && pal.rim === pal.trim) pal.rim = C.trim; pal.trim = C.trim; }
+  for (const k of ['tub', 'shirt', 'hat', 'cap', 'skin', 'flag']) if (C[k]) pal[k] = C[k];
   const slots = pack.slots.map((s) => (s === 'water' ? hexLin('#3F9FD8') : pal[s] ? hexLin(pal[s]) : null)), items = {};
   for (const [k, h] of Object.entries(T.items)) items[k] = hexLin(h);
   const [ex, ey] = pack.empty, grey = hexLin('#9A9A9A');

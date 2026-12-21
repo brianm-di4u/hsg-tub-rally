@@ -242,7 +242,7 @@ def band_tops(a, col=30):
 
 
 # Print colours moved per team (sRGB from -> to), after keying: Trail Shredders' orange stripes turn lime on
-# their now-orange jersey (brickfig.COLOUR_OVERRIDES).
+# their canonical orange jersey in src/js/data/teams.js.
 PRINT_RECOLOUR = {'trail-shredders': [('#EE7A22', '#7DBB3C')]}
 
 

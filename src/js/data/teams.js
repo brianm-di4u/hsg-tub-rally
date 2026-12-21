@@ -53,7 +53,7 @@ export const TEAMS = [
     colors: { tub: '#2B4D9B', trim: '#E8ECF2', shirt: '#2B4D9B', hat: '#1D2C55', cap: '#E8ECF2', skin: '#7A4E36', flag: '#E8ECF2' },
     emblem: 'star', hat: 'peaked', perk: { push: 1.03 }, unlocked: true },
   { id: 'trail-shredders', name: 'Trail Shredders', div: 'modified', archetype: 'Mountain bikers', captain: 'Dusty Switchback', say: 'Send it!',
-    colors: { tub: '#F07F22', trim: '#2C3A2E', shirt: '#7DBB3C', hat: '#F07F22', cap: '#2C3A2E', skin: '#E0AA80', flag: '#7DBB3C' },
+    colors: { tub: '#F07F22', trim: '#2C3A2E', shirt: '#F07F22', hat: '#F07F22', cap: '#2C3A2E', skin: '#E0AA80', flag: '#7DBB3C' },
     emblem: 'wheel', hat: 'bike-helmet', perk: { grip: 1.03 }, unlocked: true },
   { id: 'out-of-towners', name: 'The Out-of-Towners', div: 'modified', archetype: 'Tie-dye visitors from Texas', captain: 'Starla Lonestar', say: "Y'all come back now!",
     colors: { tub: '#2FB3A6', trim: '#9B4DCA', shirt: '#E84E8A', hat: '#47C7B6', cap: '#F5D547', skin: '#B57C55', flag: '#F5D547' },
