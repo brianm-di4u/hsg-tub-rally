@@ -229,7 +229,7 @@ export class Hud {
     this.drawMap(race, me);
     // Recovery belongs to the missing article, not to a timer or a stale impact event.
     const lost = me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped] ? me.dropped : '';
-    const lostMsg = lost ? (me.fumbleWhy === 'taskFail' ? 'Time up! -3 gal · retrieving ' : 'Auto circle · retrieving ') + ITEM_NAMES[lost] : '';
+    const lostMsg = lost ? (me.fumbleWhy === 'taskFail' ? 'Time up! -3 gal · Auto circle · retrieving ' : 'Auto circle · retrieving ') + ITEM_NAMES[lost] : '';
     const resuming = el.call.classList.contains('resuming');
     if (me.out && !resuming && !el.call.classList.contains('watching'))
       this.flash('OUT · Watching · Pause to leave', 'bad watching', Infinity);
