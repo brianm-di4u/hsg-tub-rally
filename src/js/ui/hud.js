@@ -71,79 +71,48 @@ export class Hud {
     this.track = track;
     this.last.map = '';
     // minimap: project the centreline (or both legal edges in the arena) into the canvas, north up
-    const a = track.a, n = track.n;
-    const isArena = !!(track.json?.arena || track.json?.env?.noStartLine);
+    const a = track.a, n = track.n, isArena = !!(track.json?.arena || track.json?.env?.noStartLine);
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    if (isArena) {
-      for (let i = 0; i < n; i++) {
-        const s = i * track.step, c = track.at(s);
-        for (const d of [-c.limL, c.limR]) {
+    for (let i = 0; i < n; i++) {
+      if (isArena) {
+        const s = i * track.step, fr = track.at(s);
+        for (const d of [-fr.limL, fr.limR]) {
           const p = track.point(s, d);
-          if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
-          if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z;
+          x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
         }
-      }
-    } else {
-      for (let i = 0; i < n; i++) { x0 = Math.min(x0, a.x[i]); x1 = Math.max(x1, a.x[i]); z0 = Math.min(z0, a.z[i]); z1 = Math.max(z1, a.z[i]); }
+      } else { x0 = Math.min(x0, a.x[i]); x1 = Math.max(x1, a.x[i]); z0 = Math.min(z0, a.z[i]); z1 = Math.max(z1, a.z[i]); }
     }
     const W = 150, pad = 12, k = Math.min((W - pad * 2) / (x1 - x0 || 1), (W - pad * 2) / (z1 - z0 || 1));
     const ox = (W - (x1 - x0) * k) / 2, oz = (W - (z1 - z0) * k) / 2;
     this.mapT = (x, z) => [this.mirror ? W - (ox + (x - x0) * k) : ox + (x - x0) * k, oz + (z - z0) * k];
     this.mapMeta = { arena: isArena, W, pad, k, ox, oz, x0, x1, z0, z1 };
-    const c = document.createElement('canvas'); c.width = W; c.height = W;
-    const g = c.getContext('2d');
-    g.lineJoin = 'round'; g.lineCap = 'round';
+    const c = document.createElement('canvas'); c.width = c.height = W;
+    const g = c.getContext('2d'); g.lineJoin = g.lineCap = 'round';
+    const path = () => { g.beginPath(); for (let i = 0; i <= n; i++) { const [px, pz] = this.mapT(a.x[i % n], a.z[i % n]); i ? g.lineTo(px, pz) : g.moveTo(px, pz); } };
     if (isArena) {
-      // Water Fight arena: open playable annulus bounded by -limL and +limR, central jug basin, marked approaches, no start square
       const outer = [], inner = [];
       for (let i = 0; i < n; i++) {
-        const s = i * track.step, fr = track.at(s);
-        const po = track.point(s, fr.limR), pi = track.point(s, -fr.limL);
-        outer.push(this.mapT(po.x, po.z));
-        inner.push(this.mapT(pi.x, pi.z));
+        const s = i * track.step, fr = track.at(s), po = track.point(s, fr.limR), pi = track.point(s, -fr.limL);
+        outer.push(this.mapT(po.x, po.z)); inner.push(this.mapT(pi.x, pi.z));
       }
-      const trace = (pts, rev = false) => {
-        for (let i = 0; i <= pts.length; i++) {
-          const [px, pz] = pts[rev ? (pts.length - (i % pts.length)) % pts.length : i % pts.length];
-          i ? g.lineTo(px, pz) : g.moveTo(px, pz);
-        }
-        g.closePath();
-      };
-      g.beginPath(); trace(outer, false); trace(inner, true);
-      g.fillStyle = '#E8E4DA'; g.fill('evenodd');
-      g.beginPath(); trace(outer, false); g.strokeStyle = '#102339'; g.lineWidth = 3; g.stroke();
-      g.beginPath(); trace(inner, false); g.strokeStyle = '#102339'; g.lineWidth = 2.5; g.stroke();
-      // subtle centreline guide so inner and outer lanes stay easy to separate at a glance
-      g.save();
-      g.beginPath();
-      for (let i = 0; i <= n; i++) { const [px, pz] = this.mapT(a.x[i % n], a.z[i % n]); i ? g.lineTo(px, pz) : g.moveTo(px, pz); }
-      g.setLineDash([3, 3]); g.strokeStyle = 'rgba(42,26,16,0.35)'; g.lineWidth = 1.5; g.stroke();
-      g.restore();
-      const jug = (track.json.props || []).find((p) => p.type === 'jug');
-      const [cx, cz] = jug ? this.mapT(jug.x, jug.z) : [W / 2, W / 2];
-      const jr = Math.max(7, 4.4 * (jug?.sc || 1.3) * k);
-      g.fillStyle = '#B9AE9A'; g.strokeStyle = '#102339'; g.lineWidth = 2;
-      g.beginPath(); g.arc(cx, cz, jr, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.fillStyle = '#3FA8C0';
-      g.beginPath(); g.arc(cx, cz, jr * 0.68, 0, Math.PI * 2); g.fill();
+      const trc = (pts, rev) => { for (let i = 0; i <= pts.length; i++) { const [px, pz] = pts[rev ? (pts.length - (i % pts.length)) % pts.length : i % pts.length]; i ? g.lineTo(px, pz) : g.moveTo(px, pz); } g.closePath(); };
+      g.beginPath(); trc(outer); trc(inner, 1); g.fillStyle = '#E8E4DA'; g.fill('evenodd');
+      g.strokeStyle = '#102339'; g.lineWidth = 3; g.beginPath(); trc(outer); g.stroke();
+      g.lineWidth = 2.5; g.beginPath(); trc(inner); g.stroke();
+      g.save(); path(); g.setLineDash([3, 3]); g.strokeStyle = 'rgba(42,26,16,0.35)'; g.lineWidth = 1.5; g.stroke(); g.restore();
+      const jug = (track.json.props || []).find((p) => p.type === 'jug'), [cx, cz] = jug ? this.mapT(jug.x, jug.z) : [W / 2, W / 2], jr = Math.max(7, 4.4 * (jug?.sc || 1.3) * k);
+      g.fillStyle = '#B9AE9A'; g.strokeStyle = '#102339'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cz, jr, 0, 6.29); g.fill(); g.stroke();
+      g.fillStyle = '#3FA8C0'; g.beginPath(); g.arc(cx, cz, jr * 0.68, 0, 6.29); g.fill();
       for (const zn of (track.zones || []).filter((z) => z.type === 'refill' && !z.full && z.d0 != null && z.d1 != null)) {
         const dMid = (zn.d0 + zn.d1) / 2;
         for (const [s0, s1] of track.zoneSpans(zn)) {
-          const arc = () => {
-            g.beginPath();
-            const steps = Math.max(4, Math.ceil((s1 - s0) / 2));
-            for (let i = 0; i <= steps; i++) {
-              const p = track.point(s0 + ((s1 - s0) * i) / steps, dMid);
-              const [px, pz] = this.mapT(p.x, p.z);
-              i ? g.lineTo(px, pz) : g.moveTo(px, pz);
-            }
-          };
+          const st = Math.max(4, Math.ceil((s1 - s0) / 2));
+          const arc = () => { g.beginPath(); for (let i = 0; i <= st; i++) { const p = track.point(s0 + ((s1 - s0) * i) / st, dMid), [px, pz] = this.mapT(p.x, p.z); i ? g.lineTo(px, pz) : g.moveTo(px, pz); } };
           arc(); g.strokeStyle = '#102339'; g.lineWidth = 7; g.stroke();
           arc(); g.strokeStyle = '#4FE3FF'; g.lineWidth = 3.5; g.stroke();
         }
       }
     } else {
-      const path = () => { g.beginPath(); for (let i = 0; i <= n; i++) { const [px, pz] = this.mapT(a.x[i % n], a.z[i % n]); i ? g.lineTo(px, pz) : g.moveTo(px, pz); } };
       path(); g.strokeStyle = 'rgba(20,24,40,0.85)'; g.lineWidth = 9; g.stroke();
       path(); g.strokeStyle = '#F4F1EA'; g.lineWidth = 4; g.stroke();
       const [sx, sz] = this.mapT(a.x[0], a.z[0]);
@@ -481,49 +450,31 @@ export class Hud {
     if (!vis) { this.last.map = 'hidden'; return; }
     let key = `${c.width}x${c.height}|${this.track?.id || ''}|${this.mapExtent || ''}|${this.mirror ? 1 : 0}|`;
     if (race.row) {
-      const rw = race.row, len = rw.len || 1;
-      const doneMask = rw.stops.reduce((m, _, j) => m | (me.stopDone?.[j] ? (1 << j) : 0), 0);
-      key += `row|${rw.s0}|${rw.s1}|${len}|${doneMask}|${rw.stops.map(st => Math.round((this.track.ds(rw.s0, st.s) / len) * 504)).join(',')}|`;
-      for (let i = 0; i < race.karts.length; i++) {
-        const k = race.karts[i];
-        const px = Math.round(Math.max(0, Math.min(1, k.rowDist / len)) * 504);
-        key += `${k.id}:${k === me ? 1 : 0}:${px},`;
-      }
+      const rw = race.row, len = rw.len || 1, dm = rw.stops.reduce((m, _, j) => m | (me.stopDone?.[j] ? 1 << j : 0), 0);
+      key += `row|${rw.s0}|${rw.s1}|${len}|${dm}|${rw.stops.map(st => Math.round((this.track.ds(rw.s0, st.s) / len) * 504)).join(',')}|`;
+      for (const k of race.karts) key += `${k.id}:${k === me ? 1 : 0}:${Math.round(Math.max(0, Math.min(1, k.rowDist / len)) * 504)},`;
       if (key === this.last.map) return;
       this.last.map = key;
-      const g = c.getContext('2d');
-      g.clearRect(0, 0, c.width, c.height);
-      const x0 = 16, x1 = 134, yMid = 75;
-      const x = d => x0 + (x1 - x0) * (this.mirror ? 1 - d : d);
-      // Open route strip (never closed, never marks s=0 mid-heat)
-      g.lineCap = 'round';
-      g.strokeStyle = '#1A1410'; g.lineWidth = 10; g.beginPath(); g.moveTo(x0, yMid); g.lineTo(x1, yMid); g.stroke();
-      g.strokeStyle = '#F4F1EA'; g.lineWidth = 5; g.beginPath(); g.moveTo(x0, yMid); g.lineTo(x1, yMid); g.stroke();
-      // Start tick at 0% and checkered finish cap only at 100% (row.s1)
-      g.fillStyle = '#FFF6C8'; g.fillRect(x(0) - 1.5, yMid - 8, 3, 16);
+      const g = c.getContext('2d'), x0 = 16, x1 = 134, yM = 75, x = d => x0 + (x1 - x0) * (this.mirror ? 1 - d : d);
+      g.clearRect(0, 0, c.width, c.height); g.lineCap = 'round';
+      g.strokeStyle = '#1A1410'; g.lineWidth = 10; g.beginPath(); g.moveTo(x0, yM); g.lineTo(x1, yM); g.stroke();
+      g.strokeStyle = '#F4F1EA'; g.lineWidth = 5; g.beginPath(); g.moveTo(x0, yM); g.lineTo(x1, yM); g.stroke();
+      g.fillStyle = '#FFF6C8'; g.fillRect(x(0) - 1.5, yM - 8, 3, 16);
       const fx = x(1) - 4;
-      for (let r = 0; r < 4; r++) for (let q = 0; q < 2; q++) {
-        g.fillStyle = (r + q) % 2 ? '#1E1D1C' : '#F4F1EA';
-        g.fillRect(fx + q * 4, yMid - 8 + r * 4, 4, 4);
-      }
-      g.strokeStyle = '#1A1410'; g.lineWidth = 1; g.strokeRect(fx, yMid - 8, 8, 16);
-      // Only active stop positions (3 for Division Heat, 0 for Badge)
+      for (let r = 0; r < 4; r++) for (let q = 0; q < 2; q++) { g.fillStyle = (r + q) % 2 ? '#1E1D1C' : '#F4F1EA'; g.fillRect(fx + q * 4, yM - 8 + r * 4, 4, 4); }
+      g.strokeStyle = '#1A1410'; g.lineWidth = 1; g.strokeRect(fx, yM - 8, 8, 16);
       rw.stops.forEach((st, j) => {
         const sx = x(Math.max(0, Math.min(1, this.track.ds(rw.s0, st.s) / len)));
-        g.fillStyle = me.stopDone?.[j] ? 'rgba(113,221,240,0.45)' : '#71DDF0';
-        g.strokeStyle = '#1A1410'; g.lineWidth = 1.5;
-        g.fillRect(sx - 3, yMid - 15, 6, 30); g.strokeRect(sx - 3, yMid - 15, 6, 30);
+        g.fillStyle = me.stopDone?.[j] ? 'rgba(113,221,240,0.45)' : '#71DDF0'; g.strokeStyle = '#1A1410'; g.lineWidth = 1.5;
+        g.fillRect(sx - 3, yM - 15, 6, 30); g.strokeRect(sx - 3, yM - 15, 6, 30);
       });
-      // Rivals above/below strip, player triangle arrow on strip using signed heat progress
       for (const k of race.karts) {
         if (k === me) continue;
-        const px = x(Math.max(0, Math.min(1, k.rowDist / len)));
-        const ry = yMid - 20 - (k.id % 2) * 10;
         g.fillStyle = TEAM_BY_ID[k.team].colors.tub; g.strokeStyle = '#111'; g.lineWidth = 1.5;
-        g.beginPath(); g.arc(px, ry, 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.beginPath(); g.arc(x(Math.max(0, Math.min(1, k.rowDist / len))), yM - 20 - (k.id % 2) * 10, 4.5, 0, 6.29); g.fill(); g.stroke();
       }
-      const mx = x(Math.max(0, Math.min(1, me.rowDist / len))), dir = this.mirror ? -1 : 1;
-      g.save(); g.translate(mx, yMid);
+      const dir = this.mirror ? -1 : 1;
+      g.save(); g.translate(x(Math.max(0, Math.min(1, me.rowDist / len))), yM);
       g.fillStyle = '#FFF6C8'; g.strokeStyle = '#2A1A10'; g.lineWidth = 2; g.lineJoin = 'round';
       g.beginPath(); g.moveTo(dir * 8, 0); g.lineTo(-dir * 6, -6); g.lineTo(-dir * 6, 6); g.closePath(); g.fill(); g.stroke();
       g.restore();

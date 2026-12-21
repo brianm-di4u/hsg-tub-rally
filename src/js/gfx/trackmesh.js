@@ -159,22 +159,16 @@ export function buildTrackWorld(THREE, track, env = {}) {
             [[dA0 / 8, s0 / 8], [dB0 / 8, s0 / 8], [dB1 / 8, s1 / 8], [dA1 / 8, s1 / 8]], [cA, cA, cB, cB]);
         }
       }
-      // limits: continuous curbed-street parade rail, barrier walls (non-curbed/arena), or mountain guard rails
       if (track.isStreetRail(limType, verge) && !env.noWalls) {
         geo = geoFor('rail', () => mat({ gloss: 0.7 }), ch);
-        const y0 = track.heightAt(c0, side * w0) + 0.16, y1 = track.heightAt(c1, side * w1) + 0.16;
-        const wht = hex(PAL.white), blu = hex(PAL.blue);
+        const y0 = track.heightAt(c0, side * w0) + 0.16, y1 = track.heightAt(c1, side * w1) + 0.16, wht = hex(PAL.white);
         const in0 = side * lim0, in1 = side * lim1, out0 = side * (lim0 + 0.1), out1 = side * (lim1 + 0.1);
         for (const [ry, rh] of [[0.5, 0.1], [0.9, 0.11]]) {
-          // road-facing inner face + top cap + back face so the rail reads from both sides
           ord(PF(c1, in1, y1 + ry), PF(c0, in0, y0 + ry), PF(c0, in0, y0 + ry + rh), PF(c1, in1, y1 + ry + rh), wht);
           ord(PF(c0, in0, y0 + ry + rh), PF(c0, out0, y0 + ry + rh), PF(c1, out1, y1 + ry + rh), PF(c1, in1, y1 + ry + rh), wht);
           ord(PF(c0, out0, y0 + ry), PF(c1, out1, y1 + ry), PF(c1, out1, y1 + ry + rh), PF(c0, out0, y0 + ry + rh), wht);
         }
-        if (i % 2 === 0) {
-          const pc = PF(c0, side * (lim0 + 0.06), y0);
-          geo.obox([pc[0], y0 + 0.5, pc[2]], [0.06, 0.52, 0.06], blu, Math.atan2(c0.tx, c0.tz));
-        }
+        if (i % 2 === 0) { const pc = PF(c0, side * (lim0 + 0.06), y0); geo.obox([pc[0], y0 + 0.5, pc[2]], [0.06, 0.52, 0.06], hex(PAL.blue), Math.atan2(c0.tx, c0.tz)); }
       } else if (limType === LIMIT.WALL && !env.noWalls) {
         geo = geoFor('wall', () => mat({ pattern: 'bricks', uvScale: 3, tile: 1.12, gloss: 0.45 }), ch);
         const h = env.wallH ?? (env.wallTex === 'rock' ? 3.2 : 0.9);
@@ -364,44 +358,40 @@ function nearestSample(track, x, z) { return Math.floor(track.locate(x, z).s / t
 // painted: brick walls, framed windows and striped shop awnings (buildFacadeKit).
 export const SHOP_RHYTHM = { shopH: 4.2, upperH: 3.6, doorH: 2.1, deckOff: 0.65 };
 export function shopLayout(y0, y1, len) {
-  const shopTop = Math.min(y1 - 0.5, y0 + SHOP_RHYTHM.shopH);
-  const storeys = [];
-  for (let y = shopTop; y + 3.0 <= y1 - 0.6; y += SHOP_RHYTHM.upperH) storeys.push(y);
-  const bands = [];
-  for (let y = shopTop; y < y1 - 1.0; y += SHOP_RHYTHM.upperH) bands.push(y);
+  const shopTop = Math.min(y1 - 0.5, y0 + 4.2), storeys = [], bands = [];
+  for (let y = shopTop; y + 3 <= y1 - 0.6; y += 3.6) storeys.push(y);
+  for (let y = shopTop; y < y1 - 1; y += 3.6) bands.push(y);
   const nb = len >= 3 ? Math.max(1, Math.floor((len - 1) / 3.2)) : 0;
-  const bw = nb ? len / nb : 0;
-  const doorBay = nb ? Math.floor(nb / 2) : -1;
-  return { shopTop, storeys, bands, nb, bw, doorBay, doorY0: y0, doorY1: y0 + SHOP_RHYTHM.deckOff + SHOP_RHYTHM.doorH };
+  return { shopTop, storeys, bands, nb, bw: nb ? len / nb : 0, doorBay: nb ? Math.floor(nb / 2) : -1, doorY0: y0, doorY1: y0 + 2.75 };
+}
+function addShopDoor(g, P, yaw, t, bw, y0, y1, doorC, trimC, glass, shopC, brassC) {
+  const dw = Math.min(1.4, bw * 0.46), dh = y1 - y0, o = glass ? 0.03 : 0.04, j = glass ? 0.07 : 0.06;
+  g.quad(P(t - dw / 2, y0, o), P(t + dw / 2, y0, o), P(t + dw / 2, y1, o), P(t - dw / 2, y1, o), doorC);
+  g.obox(P(t, y1 + 0.08, 0.09), [dw / 2 + 0.14, 0.08, 0.09], trimC, yaw);
+  for (const s of [-1, 1]) g.obox(P(t + s * (dw / 2 + 0.06), y0 + dh / 2, j), [0.06, dh / 2, j], trimC, yaw);
+  if (glass) {
+    glass.edgeQuad(P(t - dw * 0.34, y0 + dh * 0.48, 0.045), P(t + dw * 0.34, y0 + dh * 0.48, 0.045), P(t + dw * 0.34, y1 - 0.14, 0.045), P(t - dw * 0.34, y1 - 0.14, 0.045), shopC);
+    g.obox(P(t + dw * 0.28, y0 + dh * 0.42, 0.06), [0.03, 0.09, 0.03], brassC, yaw);
+  }
 }
 
 function buildBlock(geoFor, ch, b, mat, kit) {
-  const style = b.style || 'store';
-  const facadeTex = facadeFor(b, style);
+  const style = b.style || 'store', facadeTex = facadeFor(b, style);
   if (kit && style !== 'bathhouse' && facadeTex.startsWith('store')) return buildFacadeKit(geoFor, ch, b, mat);
-  // the facade painting reads as a printed brick wall: bond seams over the print
   const front = geoFor('facade:' + facadeTex, () => mat({ map: tex(facadeTex), pattern: 'bricks', uvScale: 5, tile: 1.12, patAmt: 0.55, gloss: 0.4 }), ch);
   const plain = geoFor('bldg', () => mat({ pattern: 'studs', gloss: 0.45, roof: true }), ch);
-  const fp = b.fp, y0 = b.base, y1 = b.base + b.h, n = fp.length;
-  const hsh = hash(Math.round(fp[0][0] * 7 + fp[0][1] * 13), 1);
+  const fp = b.fp, y0 = b.base, y1 = b.base + b.h, n = fp.length, hsh = hash(Math.round(fp[0][0] * 7 + fp[0][1] * 13), 1);
   const painted = facadeTex !== 'storefront' && facadeTex !== 'fordyce-bay' || style === 'bathhouse';
   const wallC = hex(style === 'bathhouse' ? PAL.tan : hsh < 0.5 ? PAL.nougat : PAL.tan);
   const roofC = style === 'bathhouse' ? hex(PAL.reddishBrown) : hex(hsh < 0.5 ? PAL.darkGrey : PAL.lightGrey);
-  const doorC = hex('#3A261A');
-  const fi = b.front ?? 0;
-  const isShop = style !== 'bathhouse';
+  const doorC = hex('#3A261A'), fi = b.front ?? 0, isShop = style !== 'bathhouse';
   for (let e = 0; e < n; e++) {
-    const A = fp[e], B = fp[(e + 1) % n];
-    const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-    const isFront = e === fi && len > 3;
+    const A = fp[e], B = fp[(e + 1) % n], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
     const base = painted ? [1, 1, 1] : mix([1, 1, 1], wallC, 0.35);
-    // darker at the foot of the wall: occlusion where the building meets the ground
-    const wc = isFront ? base : mul(base, 0.78), foot = mul(wc, 0.62), ym = Math.min(y1, y0 + 1.2), vm = (ym - y0) / 5;
+    const wc = e === fi && len > 3 ? base : mul(base, 0.78), foot = mul(wc, 0.62), ym = Math.min(y1, y0 + 1.2), vm = (ym - y0) / 5;
     front.quad([A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], ym, B[1]], [A[0], ym, A[1]], null, [[0, 0], [len / 5, 0], [len / 5, vm], [0, vm]], [foot, foot, wc, wc]);
     if (y1 > ym) front.quad([A[0], ym, A[1]], [B[0], ym, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]], wc, [[0, vm], [len / 5, vm], [len / 5, b.h / 5], [0, b.h / 5]]);
   }
-  // relief in light trim bricks: a projecting cornice at the roof line, a string course at every storey (shared 4.2 m
-  // shop + 3.6 m upper rhythm for shops, 5 m for bathhouses), a corner quoin, and a grounded shop doorway on Low
   const trimC = hex(style === 'bathhouse' ? PAL.white : hsh < 0.5 ? PAL.tan : PAL.lightGrey);
   for (let e = 0; e < n; e++) {
     const A = fp[e], B = fp[(e + 1) % n], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
@@ -410,18 +400,11 @@ function buildBlock(geoFor, ch, b, mat, kit) {
     const P = (t, y, o) => [A[0] + dx * t + nx * o, y, A[1] + dz * t + nz * o];
     const band = (y, hh, p) => plain.obox([(A[0] + B[0]) / 2 + nx * p / 2, y, (A[1] + B[1]) / 2 + nz * p / 2], [len / 2 + p / 2, hh, p / 2], trimC, yaw);
     band(y1 - 0.22, 0.22, 0.42);
-    const lay = shopLayout(y0, y1, len);
     if (isShop) {
+      const lay = shopLayout(y0, y1, len);
       for (const y of lay.bands) band(y, 0.08, 0.16);
-      if (e === fi && lay.doorBay >= 0 && lay.shopTop - y0 >= 3) {
-        const t = (lay.doorBay + 0.5) * lay.bw, dw = Math.min(1.4, lay.bw * 0.46), dh = lay.doorY1 - lay.doorY0;
-        plain.quad(P(t - dw / 2, lay.doorY0, 0.04), P(t + dw / 2, lay.doorY0, 0.04), P(t + dw / 2, lay.doorY1, 0.04), P(t - dw / 2, lay.doorY1, 0.04), doorC);
-        plain.obox(P(t, lay.doorY1 + 0.08, 0.09), [dw / 2 + 0.14, 0.08, 0.09], trimC, yaw);
-        for (const s of [-1, 1]) plain.obox(P(t + s * (dw / 2 + 0.06), lay.doorY0 + dh / 2, 0.06), [0.06, dh / 2, 0.06], trimC, yaw);
-      }
-    } else {
-      for (let y = y0 + 5; y < y1 - 1.5; y += 5) band(y, 0.08, 0.16);
-    }
+      if (e === fi && lay.doorBay >= 0 && lay.shopTop - y0 >= 3) addShopDoor(plain, P, yaw, (lay.doorBay + 0.5) * lay.bw, lay.bw, lay.doorY0, lay.doorY1, doorC, trimC);
+    } else for (let y = y0 + 5; y < y1 - 1.5; y += 5) band(y, 0.08, 0.16);
     plain.obox([A[0] + nx * 0.07 + dx * 0.3, (y0 + y1) / 2, A[1] + nz * 0.07 + dz * 0.3], [0.3, (y1 - y0) / 2, 0.07], trimC, yaw);
   }
   if (style === 'bathhouse' && n === 4) {
@@ -466,12 +449,7 @@ function buildFacadeKit(geoFor, ch, b, mat) {
       // shop storey: grounded recessed doorway in the front's centre bay, wide shop windows in the rest
       if (shopTop - y0 >= 3) {
         if (e === fi && k === doorBay) {
-          const dw = Math.min(1.4, bw * 0.46), dh = doorY1 - doorY0;
-          trim.quad(P(t - dw / 2, doorY0, 0.03), P(t + dw / 2, doorY0, 0.03), P(t + dw / 2, doorY1, 0.03), P(t - dw / 2, doorY1, 0.03), doorC);
-          glass.edgeQuad(P(t - dw * 0.34, doorY0 + dh * 0.48, 0.045), P(t + dw * 0.34, doorY0 + dh * 0.48, 0.045), P(t + dw * 0.34, doorY1 - 0.14, 0.045), P(t - dw * 0.34, doorY1 - 0.14, 0.045), shopC);
-          box(t, doorY1 + 0.08, 0.1, dw / 2 + 0.14, 0.08, 0.1, trimC);
-          for (const s of [-1, 1]) box(t + s * (dw / 2 + 0.06), doorY0 + dh / 2, 0.07, 0.06, dh / 2, 0.07, trimC);
-          box(t + dw * 0.28, doorY0 + dh * 0.42, 0.06, 0.03, 0.09, 0.03, brassC);
+          addShopDoor(trim, P, yaw, t, bw, doorY0, doorY1, doorC, trimC, glass, shopC, brassC);
         } else {
           const w = bw * 0.68, yb = y0 + 0.55, yt = y0 + 2.75;
           glass.edgeQuad(P(t - w / 2, yb, 0.03), P(t + w / 2, yb, 0.03), P(t + w / 2, yt, 0.03), P(t - w / 2, yt, 0.03), shopC);

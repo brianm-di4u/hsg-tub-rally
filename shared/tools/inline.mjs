@@ -79,17 +79,16 @@ function blankLiterals(code) {
   return out;
 }
 
-// Whole-line // comments removed from module code: they are the largest part of the dead weight in a built page.
-// Scans like blankLiterals, so a // inside a string or template is left alone; trailing comments stay.
+// Whole-line // comments and leading indentation removed from module code: dead weight in a built page.
+// Scans like blankLiterals, so strings and multi-line templates are left alone; trailing comments stay.
 function stripLineComments(code) {
   let out = '', lineStart = true;
   for (let i = 0; i < code.length;) {
     const c = code[i];
     if (c === '\n') { out += c; lineStart = true; i++; continue; }
-    if (lineStart && (c === ' ' || c === '\t')) { out += c; i++; continue; }
+    if (lineStart && (c === ' ' || c === '\t')) { i++; continue; }
     if (lineStart && c === '/' && code[i + 1] === '/') {
       const nl = code.indexOf('\n', i);
-      out = out.replace(/[ \t]*$/, '');
       i = nl < 0 ? code.length : nl + 1;
       continue;
     }

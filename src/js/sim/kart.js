@@ -331,38 +331,27 @@ function respawn(k, track) {
 
 function clampKartToEdge(k, track) {
   const sf = track.surface(k.x, k.z, k.s);
-  if (sf.limType === LIMIT.DROP) return { clamped: false, dx: 0, dz: 0 };
+  if (sf.limType === LIMIT.DROP) return 0;
   const lim = track.legalCenterLim(sf, k.yaw);
-  if (sf.ad <= lim) return { clamped: false, dx: 0, dz: 0 };
-  const side = Math.sign(sf.d) || 1;
-  const p = track.point(sf.s, side * lim);
-  const dx = p.x - k.x, dz = p.z - k.z;
+  if (sf.ad <= lim) return 0;
+  const side = Math.sign(sf.d) || 1, p = track.point(sf.s, side * lim), dx = p.x - k.x, dz = p.z - k.z;
   k.x = p.x; k.z = p.z;
-  const c = sf.c, tnx = -c.tz * side, tnz = c.tx * side;
-  const v = worldVel(k), vn = v.x * tnx + v.z * tnz;
+  const c = sf.c, tnx = -c.tz * side, tnz = c.tx * side, v = worldVel(k), vn = v.x * tnx + v.z * tnz;
   if (vn > 0) {
-    const vt = v.x * c.tx + v.z * c.tz;
-    const soft = sf.limType === LIMIT.SOFT;
-    const vn2 = soft ? 0 : -vn * 0.3;
+    const vt = v.x * c.tx + v.z * c.tz, vn2 = sf.limType === LIMIT.SOFT ? 0 : -vn * 0.3;
     setWorldVel(k, c.tx * vt + tnx * vn2, c.tz * vt + tnz * vn2);
   }
-  return { clamped: true, dx, dz };
+  return [dx, dz];
 }
-
-// Kart-to-kart contact: each tub is a pair of circles along its axis. Mass-weighted impulses.
-// When `track` is supplied, pair separation is bounded against the same legal edge, residual separation
-// transfers inward to the other tub, and displaced poses are refreshed before lane/zone/lap checks.
 export function collideKarts(karts, dt, track = null) {
-  const R = TUB_R, OFF = TUB_OFF, n = karts.length;
+  const R = TUB_R, OFF = TUB_OFF, n = karts.length, disp = track ? new Set() : null;
   const circ = (k, sgn) => ({ x: k.x + Math.sin(k.yaw) * OFF * sgn, z: k.z + Math.cos(k.yaw) * OFF * sgn });
-  const displaced = track ? new Set() : null;
   for (let i = 0; i < n; i++) {
     const a = karts[i];
     if (retired(a) || a.state === 'rescue') continue;
     for (let j = i + 1; j < n; j++) {
       const b = karts[j];
-      if (retired(b) || b.state === 'rescue' || Math.abs(a.y - b.y) > 1.6) continue;
-      if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 16) continue;
+      if (retired(b) || b.state === 'rescue' || Math.abs(a.y - b.y) > 1.6 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 16) continue;
       for (const sa of [-1, 1]) for (const sb of [-1, 1]) {
         if (a.arena && (retired(a) || retired(b))) break;
         const p = circ(a, sa), q = circ(b, sb);
@@ -374,14 +363,11 @@ export function collideKarts(karts, dt, track = null) {
         const pen = 2 * R - dist, wa = mb / (ma + mb), wb = ma / (ma + mb);
         a.x -= dx * pen * wa; a.z -= dz * pen * wa; b.x += dx * pen * wb; b.z += dz * pen * wb;
         if (track) {
-          displaced.add(a); displaced.add(b);
-          const ca = clampKartToEdge(a, track);
-          if (ca.clamped) { b.x += ca.dx; b.z += ca.dz; }
-          const cb = clampKartToEdge(b, track);
-          if (cb.clamped) { a.x += cb.dx; a.z += cb.dz; clampKartToEdge(a, track); }
+          disp.add(a); disp.add(b);
+          const ca = clampKartToEdge(a, track); if (ca) { b.x += ca[0]; b.z += ca[1]; }
+          const cb = clampKartToEdge(b, track); if (cb) { a.x += cb[0]; a.z += cb[1]; clampKartToEdge(a, track); }
         }
-        const va = worldVel(a), vb = worldVel(b);
-        const rel = (vb.x - va.x) * dx + (vb.z - va.z) * dz;
+        const va = worldVel(a), vb = worldVel(b), rel = (vb.x - va.x) * dx + (vb.z - va.z) * dz;
         if (rel < 0) {
           const jimp = -(1 + 0.45) * rel / (1 / ma + 1 / mb);
           setWorldVel(a, va.x - (jimp / ma) * dx, va.z - (jimp / ma) * dz);
@@ -394,13 +380,10 @@ export function collideKarts(karts, dt, track = null) {
       }
     }
   }
-  if (track && displaced.size) {
-    for (const k of displaced) {
-      clampKartToEdge(k, track);
-      const sf = track.surface(k.x, k.z, k.s);
-      k.s = sf.s; k.d = sf.d; k.surfType = sf.type;
-      if (!k.air) k.y = sf.h;
-    }
+  if (disp?.size) for (const k of disp) {
+    clampKartToEdge(k, track);
+    const sf = track.surface(k.x, k.z, k.s);
+    k.s = sf.s; k.d = sf.d; k.surfType = sf.type; if (!k.air) k.y = sf.h;
   }
 }
 function worldVel(k) {

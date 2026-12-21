@@ -21,36 +21,28 @@ function ticketCanvas() {
   return c;
 }
 
-// Race-specific finish checker station: row.s1 for Rules of the Row & Badge, 0 for circuit lap races, null for arena.
 export function checkerSForRace(race, track) {
   if (!race || !track || race.battle || track.json?.arena || track.json?.env?.noStartLine) return null;
-  if (race.row) return race.row.s1;
-  return 0;
+  return race.row ? race.row.s1 : 0;
 }
-
-// Side cones flanking the Rules of the Row / Badge finish checker outside the travel lane so the road stays open.
 export function rowFinishCones(track, s1) {
   const cones = [];
   for (const ds of [0, 1.8]) {
     const s = track.wrapS(s1 + ds), c = track.at(s), yaw = Math.atan2(c.tx, c.tz);
     for (const side of [-1, 1]) {
-      const w = side > 0 ? c.wr : c.wl;
-      const onRail = track.isStreetRail(side > 0 ? track.a.tr[c.i] : track.a.tl[c.i], side > 0 ? track.a.vr[c.i] : track.a.vl[c.i]);
-      const d = side * (w + (onRail ? 0.45 : 0.35));
-      const q = track.point(s, d);
-      const y = onRail ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, d);
+      const w = side > 0 ? c.wr : c.wl, onRail = track.isStreetRail(side > 0 ? track.a.tr[c.i] : track.a.tl[c.i], side > 0 ? track.a.vr[c.i] : track.a.vl[c.i]);
+      const d = side * (w + (onRail ? 0.45 : 0.35)), q = track.point(s, d), y = onRail ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, d);
       cones.push({ s, d, side, x: q.x, y, z: q.z, yaw });
     }
   }
   return cones;
 }
-
 function addChecker(g, track, s) {
-  const c0 = track.at(s), cells = 10, wht = hex('#F4F1EA'), blk = hex('#1E1D1C');
+  const c0 = track.at(s), wht = hex('#F4F1EA'), blk = hex('#1E1D1C');
   const P = (c, d) => [c.x - c.tz * d, track.heightAt(c, d) + 0.04, c.z + c.tx * d];
-  for (let q = 0; q < cells; q++) for (let r = 0; r < 2; r++) {
-    const d0 = -c0.wl + ((c0.wl + c0.wr) * q) / cells, d1 = -c0.wl + ((c0.wl + c0.wr) * (q + 1)) / cells;
-    const cA = track.at(track.wrapS(s + r)), cB = track.at(track.wrapS(s + r + 1.0));
+  for (let q = 0; q < 10; q++) for (let r = 0; r < 2; r++) {
+    const d0 = -c0.wl + ((c0.wl + c0.wr) * q) / 10, d1 = -c0.wl + ((c0.wl + c0.wr) * (q + 1)) / 10;
+    const cA = track.at(track.wrapS(s + r)), cB = track.at(track.wrapS(s + r + 1));
     g.quad(P(cA, d0), P(cA, d1), P(cB, d1), P(cB, d0), (q + r) % 2 ? wht : blk);
   }
 }
@@ -154,36 +146,23 @@ export class Fx {
     // judge stands and their blue feather flags (seated behind the continuous street rail on curbed avenues)
     const g = new Geo();
     if (this.checkerS !== null) addChecker(g, track, this.checkerS);
+    const sidePt = (s, side, rOff, fOff, curbY) => {
+      const c = track.at(s), w = side > 0 ? c.wr : c.wl;
+      const onR = track.isStreetRail(side > 0 ? track.a.tr[c.i] : track.a.tl[c.i], side > 0 ? track.a.vr[c.i] : track.a.vl[c.i]);
+      const off = onR ? (side > 0 ? c.limR : c.limL) + rOff : w + fOff, p = track.point(s, side * off);
+      return [p.x, onR ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, side * (curbY ? w : off)), p.z];
+    };
     for (const j of S.judges) {
-      const c = track.at(j.s), side = j.side, w = side > 0 ? c.wr : c.wl;
-      const onRail = track.isStreetRail(side > 0 ? track.a.tr[c.i] : track.a.tl[c.i], side > 0 ? track.a.vr[c.i] : track.a.vl[c.i]);
-      const boothOff = onRail ? (side > 0 ? c.limR : c.limL) + 1.75 : w + 3.2;
-      const flagOff = onRail ? (side > 0 ? c.limR : c.limL) + 0.2 : w + 0.4;
-      const yaw = Math.atan2(c.tx, c.tz);
-      const p = track.point(j.s, side * boothOff);
-      const by = onRail ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, side * boothOff);
-      this.booths.push([p.x, p.z]);
-      // booth front (and its judges) toward the road
-      buildProp('judge', g, [p.x, by, p.z], yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2), 1);
-      // the flag before the booth would stand between the chase camera and the judges: only the one after it
-      for (const ds of [j.len / 2]) {
-        const cc = track.at(j.s + ds), q = track.point(j.s + ds, side * flagOff);
-        const fy = onRail ? track.heightAt(cc, side * w) + 0.16 : track.heightAt(cc, side * w);
-        buildProp('flag', g, [q.x, fy, q.z], yaw, 1);
-      }
+      const c = track.at(j.s), side = j.side, yaw = Math.atan2(c.tx, c.tz), p = sidePt(j.s, side, 1.75, 3.2);
+      this.booths.push([p[0], p[2]]);
+      buildProp('judge', g, p, yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2), 1);
+      buildProp('flag', g, sidePt(j.s + j.len / 2, side, 0.2, 0.4, 1), yaw, 1);
     }
-    // Rules of the Row: blue feather flags on both sides of every judge stop, a judge booth on the left
     for (const st of (race.row && race.row.stops) || []) {
       const c = track.at(st.s), yaw = Math.atan2(c.tx, c.tz);
       for (const side of [-1, 1]) for (const ds of [-st.len / 2, st.len / 2]) {
-        // the booth side: no flag between the camera and the judges
         if (side < 0 && ds < 0) continue;
-        const cc = track.at(st.s + ds), w = side > 0 ? cc.wr : cc.wl;
-        const onRail = track.isStreetRail(side > 0 ? track.a.tr[cc.i] : track.a.tl[cc.i], side > 0 ? track.a.vr[cc.i] : track.a.vl[cc.i]);
-        const flagOff = onRail ? (side > 0 ? cc.limR : cc.limL) + 0.2 : w + 0.4;
-        const q = track.point(st.s + ds, side * flagOff);
-        const fy = onRail ? track.heightAt(cc, side * w) + 0.16 : track.heightAt(cc, side * w);
-        buildProp('flag', g, [q.x, fy, q.z], yaw, 1);
+        buildProp('flag', g, sidePt(st.s + ds, side, 0.2, 0.4, 1), yaw, 1);
       }
       const paint = hex('#F4F1EA');
       for (const ds of [-st.len / 2, st.len / 2]) {
@@ -191,12 +170,9 @@ export class Fx {
         const P = (cc, d) => { const p = track.point(cc === ca ? st.s + ds : st.s + ds + 0.6, d); return [p.x, track.heightAt(cc, d) + 0.04, p.z]; };
         g.quad(P(ca, -ca.wl), P(ca, ca.wr), P(cb, cb.wr), P(cb, -cb.wl), paint);
       }
-      const onRailL = track.isStreetRail(track.a.tl[c.i], track.a.vl[c.i]);
-      const boothOff = onRailL ? c.limL + 1.75 : c.wl + 3.4;
-      const pj = track.point(st.s, -boothOff);
-      const by = onRailL ? track.heightAt(c, -c.wl) + 0.16 : track.heightAt(c, -boothOff);
-      this.booths.push([pj.x, pj.z]);
-      buildProp('judge', g, [pj.x, by, pj.z], yaw - Math.PI / 2, 1);
+      const pj = sidePt(st.s, -1, 1.75, 3.4);
+      this.booths.push([pj[0], pj[2]]);
+      buildProp('judge', g, pj, yaw - Math.PI / 2, 1);
     }
     // Rules of the Row & Badge finish: side cones flank the Exchange Street checker so the travel lane stays open
     if (race.row) {
