@@ -1356,7 +1356,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   if (!held) A.frameEvents.length = 0;
   if (A.sky) A.sky.position.copy(A.renderer.camera.position).setY(0);
   A.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !A.raceOpts.autoplay ? startHint() : '';
-  A.hud.update(r, tr, r.player >= 0 ? r.karts[r.player] : null, dt);
+  A.hud.update(r, tr, r.player >= 0 ? r.karts[r.player] : null, camDt);
 }
 
 // A see-through Time Trial ghost (the player's own, or the staff par) at the race clock's pose.
