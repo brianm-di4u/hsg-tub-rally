@@ -155,6 +155,7 @@ export class Fx {
     }
     if (g.count) { this.static = new T.Mesh(g.build(T), worldMat({ pattern: 'studs', gloss: 0.6 })); this.static.userData.caster = true; this.group.add(this.static); }
     this.bobT = 0;
+    this.emitAcc = 0;
   }
   burst(x, y, z, n, col, opts = {}) {
     const spd = opts.speed ?? 3, up = opts.up ?? 3, size = opts.size ?? 0.18, life = opts.life ?? 0.7, grav = opts.grav ?? 14;
@@ -183,8 +184,10 @@ export class Fx {
     if (!reduced) this.bobT += dt;
     // continuous emitters only run while time moves (paused or frozen frames stay identical)
     const live = !reduced && dt > 0;
-    // emitters fire once per 60 Hz tick of elapsed time, so a long frame (or a motion-strip step) emits as much
-    const reps = live ? Math.max(1, Math.min(10, Math.round(dt * 60))) : 0;
+    // fractional 60 Hz emission budget: 120 Hz frames share one budget instead of doubling particle counts
+    if (live) this.emitAcc = Math.min(10, (this.emitAcc || 0) + dt * 60);
+    const reps = live ? Math.min(10, Math.floor(this.emitAcc + 1e-6)) : 0;
+    if (live) this.emitAcc = Math.max(0, this.emitAcc - reps);
     // pickups: hidden ones shrink to zero size
     const S = race.items;
     if (this.pickupMesh) {
@@ -328,5 +331,5 @@ export class Fx {
     }
   }
   setScale(h) { this.points.material.uniforms.uScale.value = h * 1.2; }
-  clear() { this.life.fill(0); this.ps.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; }
+  clear() { this.life.fill(0); this.ps.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0; }
 }

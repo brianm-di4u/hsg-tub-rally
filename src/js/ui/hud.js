@@ -206,23 +206,35 @@ export class Hud {
     }
     // Stock and remaining thrust are different quantities. A shield block consumes a layer too.
     const protectedGrip = !me.out && me.hitImmune > 0;
+    const jetOn = !me.out && me.boostT > 0 && me.boostKind === 'jet';
+    const hoseOn = !me.out && me.hoseT > 0;
     const effects = [];
     if (protectedGrip) effects.push('Protected');
-    if (!me.out && me.boostT > 0 && me.boostKind === 'jet') effects.push('Jet ' + (Math.ceil(me.boostT * 10) / 10).toFixed(1) + 's');
+    if (jetOn) effects.push('Jet ' + (Math.ceil(me.boostT * 10) / 10).toFixed(1) + 's');
+    if (hoseOn) effects.push('Hose ' + (Math.ceil(me.hoseT * 10) / 10).toFixed(1) + 's');
     if (!me.out && me.shield > 0) effects.push('Guard ×' + me.shield);
     const effect = effects.join(' · ');
     if (effect !== L.effect) {
       L.effect = effect; el.effects.hidden = !effect; el.effects.textContent = effect;
     }
+    const thrustKind = hoseOn ? 'hose' : jetOn ? 'jet' : '';
+    const thrustFrac = hoseOn ? Math.min(1, me.hoseT / 3.6) : jetOn ? Math.min(1, me.boostT / 1.5) : 0;
+    const thrustPct = Math.round(thrustFrac * 1000) / 1000;
+    const boostSeq = thrustKind ? (me.boostSeq || 0) : 0;
+    if (thrustKind !== L.thrustKind || thrustPct !== L.thrustPct || boostSeq !== L.boostSeq) {
+      L.thrustKind = thrustKind; L.thrustPct = thrustPct; L.boostSeq = boostSeq;
+      el.effects.dataset.thrust = thrustKind;
+      el.effects.dataset.refresh = String(boostSeq);
+      el.effects.style.setProperty('--thrust', String(thrustPct));
+    }
     if (noOrb !== L.noOrb) { L.noOrb = noOrb; el.item.style.display = noOrb ? 'none' : ''; }
     const activeShield = me.held === 'loofah' && me.shield > 0 ? me.shield : 0;
     const uses = activeShield || me.heldN;
     const itemKey = (me.held || '') + ':' + (uses || 0) + (me.held === 'loofah' ? ':' + activeShield : '');
-    const boost = !me.out && me.boostT > 0 && me.boostKind === 'jet';
-    if (itemKey !== L.item || boost !== L.boost || L.layers !== me.shield || L.safe !== protectedGrip) {
-      L.safe = protectedGrip; L.boost = boost; L.layers = me.shield;
+    if (itemKey !== L.item || jetOn !== L.boost || hoseOn !== L.hose || L.layers !== me.shield || L.safe !== protectedGrip) {
+      L.safe = protectedGrip; L.boost = jetOn; L.hose = hoseOn; L.layers = me.shield;
       el.itemStatus.textContent = [me.held ? ITEMS[me.held]?.name + (uses > 1 || me.held === 'jet3' || activeShield > 0 ? ' ×' + uses : '') : '',
-        protectedGrip ? 'Protected' : '', boost ? 'Jet active' : '', me.shield ? 'Guard ×' + me.shield : ''].filter(Boolean).join('. ');
+        protectedGrip ? 'Protected' : '', jetOn ? 'Jet active' : '', hoseOn ? 'Hose active' : '', me.shield ? 'Guard ×' + me.shield : ''].filter(Boolean).join('. ');
     }
     if (itemKey !== L.item) { L.item = itemKey; this.drawItem(me.held, uses, activeShield); }
     if (me.tickets !== L.tk) { L.tk = me.tickets; el.tk.textContent = me.tickets; el.tkL.textContent = me.tickets === 1 ? 'ticket' : 'tickets'; }

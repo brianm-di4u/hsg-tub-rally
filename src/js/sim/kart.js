@@ -91,8 +91,8 @@ export function stepKart(k, inp, track, dt, env = {}) {
   if (w.gal <= 0.01) cap *= 0.94;
   let push = k.state === 'run' && !k.finished ? clamp(inp.push, 0, 1) : 0;
   if (k.state === 'swap') push *= 0.35;
-  if (k.boostT > 0) { cap *= 1.32; k.boostT -= dt; push = Math.max(push, 1); }
-  if (k.hoseT > 0) { cap *= 1.42; k.hoseT -= dt; push = 1; }
+  if (k.boostT > 0) { cap *= 1.32; k.boostT = Math.max(0, k.boostT - dt); if (k.boostT <= 0) k.boostKind = ''; push = Math.max(push, 1); }
+  if (k.hoseT > 0) { cap *= 1.42; k.hoseT = Math.max(0, k.hoseT - dt); push = 1; }
   const grounded = !k.air;
 
   if (grounded) {
@@ -278,7 +278,7 @@ export function fumble(k, rng, gal = 3) {
   const held = Object.keys(k.items).filter((id) => k.items[id]);
   const pick = held.length ? held[rng ? rng.int(held.length) : 0] : null;
   if (pick) { k.items[pick] = false; k.dropped = pick; }
-  k.state = 'circle'; k.stateT = CIRCLE_T; k.drift = 0; k.charge = 0; k.boostT = 0;
+  k.state = 'circle'; k.stateT = CIRCLE_T; k.drift = 0; k.charge = 0; k.stage = 0; k.boostT = 0; k.boostKind = ''; k.hoseT = 0;
   k.stats_.hits++; k.stats_.fumbles++;
   jolt(k.water, 0, 0, gal);
   k.events.push({ type: 'fumble', item: pick });
@@ -287,7 +287,7 @@ export function fumble(k, rng, gal = 3) {
 
 function fall(k, track) {
   k.stats_.falls = (k.stats_.falls || 0) + 1;
-  k.state = 'rescue'; k.stateT = 2.2; k.drift = 0; k.boostT = 0; k.air = false;
+  k.state = 'rescue'; k.stateT = 2.2; k.drift = 0; k.charge = 0; k.stage = 0; k.boostT = 0; k.boostKind = ''; k.hoseT = 0; k.air = false;
   jolt(k.water, 0, 0, k.water.gal * 0.18);
   k.events.push({ type: 'fall' });
 }

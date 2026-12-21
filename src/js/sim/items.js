@@ -12,7 +12,7 @@ export const ITEMS = {
   loofah: { name: 'Loofah Shield', kind: 'guard', tip: 'Three shield blocks (separate from crew gear). Use again to fling one.' },
   towel: { name: 'Towel Snap', kind: 'melee', tip: 'Snaps nearby tubs and swats shots away.' },
   jet: { name: 'Thermal Jet', kind: 'boost', tip: 'One burst of speed.' },
-  jet3: { name: 'Triple Thermal Jet', kind: 'boost', uses: 3, tip: 'Three bursts of speed.' },
+  jet3: { name: 'Triple Thermal Jet', kind: 'boost', uses: 3, tip: 'Three 1.5 s bursts. Each press refreshes the timer—space them out.' },
   blaster: { name: 'Water Blaster', kind: 'spray', tip: 'Sprays the tub ahead and takes some water.' },
   bubble: { name: 'Bubble Bath', kind: 'guard', tip: 'Hits bounce off for three seconds.' },
   hose: { name: 'Fire Hose', kind: 'boost', tip: 'Speed, extra water, and shoves tubs aside.' },
@@ -242,11 +242,11 @@ export function useItem(race, track, k, back = false) {
       break;
     }
     case 'jet': case 'jet3':
-      k.boostT = Math.max(k.boostT, 1.5); k.boostKind = 'jet';
+      k.boostT = Math.max(k.boostT, 1.5); k.boostKind = 'jet'; k.boostSeq = (k.boostSeq || 0) + 1;
       break;
     case 'blaster': k.sprayT = 1.6; break;
     case 'bubble': k.bubbleT = 3.2; break;
-    case 'hose': k.hoseT = 3.6; addWater(k.water, 12); break;
+    case 'hose': k.hoseT = 3.6; k.boostSeq = (k.boostSeq || 0) + 1; addWater(k.water, 12); break;
     default: break;
   }
   k.events.push(ev);

@@ -388,7 +388,7 @@ function tubUpdate(k, active, when, record) {
     tub = { boost: mk('bandpass', 700, 0.8), slosh: mk('lowpass', 300, 0.7) };
   }
   const run = !!(active && k && k.state !== 'judge'), v = run ? Math.abs(k.vf) : 0, air = !!(run && k.air);
-  const boost = run ? clamp01(k.boostT / BOOST_TAIL) : 0;
+  const boost = run ? clamp01(Math.max(k.boostT || 0, k.hoseT || 0) / BOOST_TAIL) : 0;
   const fill = run && k.water ? clamp01(k.water.gal / (k.water.cap || 1)) : 0;
   const slosh = run && !air ? fill * clamp01(0.2 + 1.5 * (k.water.spillFx || 0)) * clamp01(v / 6) : 0;
   tub.boost.g.gain.setTargetAtTime(BOOST_LEVEL * boost, when, 0.06); tub.boost.f.frequency.setTargetAtTime(600 + 45 * v, when, 0.1);
