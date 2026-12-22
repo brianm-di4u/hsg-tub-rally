@@ -82,6 +82,8 @@ export function buildCrewGeo(THREE, teamId, lod) {
     let v0 = 0, i0 = 0;
     for (const { place: [pname, owner, role, M], m } of ns) {
       const pi = PART[pname], du = role === 't' ? T.print : role === 'h' ? T.faces[owner] || [0, 0] : null;
+      const lod2Print = lod === 2 && role === 't' && !!du;
+      const baseLin = lod2Print ? (owner === 'cap' && pal.cap ? hexLin(pal.cap) : pal.shirt ? hexLin(pal.shirt) : null) : null;
       for (let i = 0; i < m.nv; i++) {
         const x = m.P[i * 3] / 8192, y = m.P[i * 3 + 1] / 8192, z = m.P[i * 3 + 2] / 8192, o = (v0 + i) * 3;
         pos[o] = M[0] * x + M[3] * y + M[6] * z + M[9];
@@ -90,13 +92,24 @@ export function buildCrewGeo(THREE, teamId, lod) {
         const a = m.N[i * 3] / 127, b = m.N[i * 3 + 1] / 127, c = m.N[i * 3 + 2] / 127;
         const nx = M[0] * a + M[3] * b + M[6] * c, ny = M[1] * a + M[4] * b + M[7] * c, nz = M[2] * a + M[5] * b + M[8] * c, nl = Math.hypot(nx, ny, nz) || 1;
         nrm[o] = nx / nl; nrm[o + 1] = ny / nl; nrm[o + 2] = nz / nl;
-        if (m.kind) for (let k = 0; k < 3; k++) col[o + k] = m.C[i * 3 + k] / 255;
-        else {
+        const printFace = lod2Print && y >= 0.075 && y <= 0.625 && ((z > 0.115 && c > 0.8) || (z < -0.115 && c < -0.8));
+        if (printFace && baseLin) {
+          for (let k = 0; k < 3; k++) col[o + k] = l2s(baseLin[k]);
+        } else if (m.kind) {
+          for (let k = 0; k < 3; k++) col[o + k] = m.C[i * 3 + k] / 255;
+        } else {
           const ao = m.C[i * 2] / 255, sn = pack.slots[m.C[i * 2 + 1]], base = (sn === 'item' ? items[owner] : slots[m.C[i * 2 + 1]]) || grey;
           for (let k = 0; k < 3; k++) col[o + k] = l2s(base[k] * ao);
         }
         let u = m.U[i * 2] / 65535, w = m.U[i * 2 + 1] / 65535;
-        if (du && !(u < ex && w < ey)) { u += du[0]; w += du[1]; }
+        if (printFace) {
+          // Restore the team's front/back print cell from the retained 1024x1024 atlas (ref cells [4,124] and [174,124], 164x221)
+          const tx = Math.max(0, Math.min(1, c > 0 ? (x + 0.2) / 0.4 : (0.2 - x) / 0.4));
+          const ty = Math.max(0, Math.min(1, (0.62 - y) / 0.54));
+          const u0 = c > 0 ? 4 : 174;
+          u = Math.max((u0 + 1) / 1024, Math.min((u0 + 163) / 1024, (u0 + tx * 164) / 1024)) + du[0];
+          w = Math.max(125 / 1024, Math.min(344 / 1024, (124 + ty * 221) / 1024)) + du[1];
+        } else if (du && !(u < ex && w < ey)) { u += du[0]; w += du[1]; }
         uv[(v0 + i) * 2] = u; uv[(v0 + i) * 2 + 1] = w;
         part[v0 + i] = pi;
       }

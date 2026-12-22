@@ -28,15 +28,15 @@ const ITEM_ORDER = ['towel', 'mat', 'soap', 'loofah'];
 // detail per tier: bevel steps for torsos and hats (seg), heads, limbs and hands, stud and cylinder segments;
 // budgets per figure and tub in tools/perf-budgets.json (reviews/PERF.md)
 export const CREW_DETAIL = {
-  high: { seg: 3, head: 4, limb: 2, hand: 3, stud: 16, cyl: 20 },
-  medium: { seg: 2, head: 3, limb: 1, hand: 2, stud: 12, cyl: 16 },
-  low: { seg: 1, head: 1, limb: 0, hand: 0, stud: 0, cyl: 8 },
-  far: { seg: 1, head: 1, limb: 0, hand: 0, stud: 0, cyl: 8 },
+  high: { seg: 3, head: 3, limb: 2, hand: 2, stud: 12, cyl: 20 },
+  medium: { seg: 2, head: 2, limb: 1, hand: 2, stud: 12, cyl: 16 },
+  low: { seg: 0, head: 1, limb: 0, hand: 0, stud: 0, cyl: 8 },
+  far: { seg: 0, head: 1, limb: 0, hand: 0, stud: 0, cyl: 8 },
   lowFar: { seg: 0, head: 0, limb: 0, hand: 0, stud: 0, cyl: 6 },
 };
 let DETAIL = CREW_DETAIL.medium, FAR = CREW_DETAIL.far, FAR_AT = 32, lodCam = null, clearWater = true;
 // Blender crews (crew3d.js), when their pack loaded: LOD per tier for near and far tubs
-const CREW_LOD = { high: [1, 2], medium: [1, 2], low: [2, 3] };
+export const CREW_LOD = { high: [1, 2], medium: [1, 2], low: [2, 3] };
 let LOD = CREW_LOD.medium;
 // set once at boot from the quality tier; the camera decides near/far per tub each frame
 export function setCrewDetail(tier, camera) { DETAIL = CREW_DETAIL[tier] || CREW_DETAIL.medium; FAR = tier === 'low' ? CREW_DETAIL.lowFar : CREW_DETAIL.far; LOD = CREW_LOD[tier] || CREW_LOD.medium; clearWater = tier !== 'low'; FAR_AT = tier === 'low' ? 22 : tier === 'high' ? 40 : 24; lodCam = camera; }
@@ -396,9 +396,9 @@ export class FootBlobs {
 export class KartView {
   constructor(THREE, teamId, opts = {}) {
     this.THREE = THREE;
-    // the Blender crews when their pack is loaded, else the crews built in code
-    // the player's own tub (opts.hero) gets the detailed LOD on every tier: it fills the chase view
-    const pk = crewReady() && buildCrewGeo(THREE, teamId, opts.hero ? Math.min(1, LOD[0]) : LOD[0]), pf = pk && buildCrewGeo(THREE, teamId, LOD[1]), packed = !!(pk && pf);
+    // the Blender crews when their pack is loaded, else the crews built in code;
+    // Low uses LOD 2 (with restored torso print atlas UVs) for both hero and rivals to stay inside per-asset budgets
+    const pk = crewReady() && buildCrewGeo(THREE, teamId, LOD[0]), pf = pk && buildCrewGeo(THREE, teamId, LOD[1]), packed = !!(pk && pf);
     const near = packed ? pk : buildKartGeo(THREE, teamId, DETAIL), far = packed ? pf : buildKartGeo(THREE, teamId, FAR);
     this.near = near.geo; this.farGeo = far.geo; far.water.dispose();
     this.pv = packed ? packPivots() : LEGACY_PIVOTS;

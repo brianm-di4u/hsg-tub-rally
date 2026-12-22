@@ -33,6 +33,8 @@ for (const r of pick(G.floor)) {
 }
 for (const [tier, T] of Object.entries(B.tiers)) for (const r of rows.filter((x) => x.tier === tier && x.label === 'gpu' && x.throttle === 1)) {
   add(`budget ${tier} ${r.viewport} ${r.scene}`, r.tris <= T.sceneTris && r.calls <= T.draws, `${(r.tris / 1000).toFixed(0)}k tris (≤ ${T.sceneTris / 1000}k), ${r.calls} draws (≤ ${T.draws})`);
+  if (r.figureTris != null) add(`figure ${tier} ${r.viewport} ${r.scene}`, r.figureTris <= T.figureTris, `${r.figureTris} tris (≤ ${T.figureTris})`);
+  if (r.tubTris != null) add(`tub ${tier} ${r.viewport} ${r.scene}`, r.tubTris <= T.tubTris, `${r.tubTris} tris (≤ ${T.tubTris})`);
 }
 const hard = checks.filter((c) => !c.informational);
 const pass = hard.length > 0 && hard.every((c) => c.ok);
