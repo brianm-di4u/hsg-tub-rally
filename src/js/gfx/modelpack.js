@@ -147,3 +147,6 @@ export function unpackModelPack(b64) {
   if (off !== raw.length) throw new Error('trailing bytes in model pack');
   return models;
 }
+
+// Blender glTF exports V with top-left origin (1 - v_blender); convert once at model load for Three.js flipY=true textures.
+export function unpackModelV(vInt16) { return 1 - vInt16 / 1024; }

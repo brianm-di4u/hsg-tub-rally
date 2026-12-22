@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { Track } from '../../src/js/sim/track.js';
 import { makeRace, stepRace, DT } from '../../src/js/sim/race.js';
 import { landmarkPose } from '../../src/js/sim/landmarks.js';
-import { unpackModelPack } from '../../src/js/gfx/modelpack.js';
+import { unpackModelPack, unpackModelV } from '../../src/js/gfx/modelpack.js';
 import { TRACK_BY_ID } from '../../src/js/data/tracks.js';
 import { segX } from './lib.mjs';
 
@@ -25,6 +25,35 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const CELL = 0.5;
 const cellKey = (x, z) => Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
 const PACK_PLANS_CACHE = new Map();
+
+// Asymmetric upright facade fixture check (flipY=true texture: arch crown sits near V=0.85, sill near V=0.15).
+// Every vertical wall edge (|ny| <= 0.1, |dy| >= 1 m) must map higher world Y to higher unpacked V (dV/dy > 0).
+export function wallUprightStats(wallSlot) {
+  if (!wallSlot) return { edges: 0, pos: 0, neg: 0, meanSlope: 0 };
+  const P = wallSlot.p instanceof Int16Array ? wallSlot.p : new Int16Array(new Uint8Array(Buffer.from(wallSlot.p, 'base64')).buffer);
+  const UV = wallSlot.uv instanceof Int16Array ? wallSlot.uv : new Int16Array(new Uint8Array(Buffer.from(wallSlot.uv, 'base64')).buffer);
+  let pos = 0, neg = 0, sum = 0;
+  for (let t = 0; t + 2 < wallSlot.n; t += 3) {
+    const a = t * 3, b = a + 3, c = a + 6;
+    const ax = P[a] / 100, ay = P[a + 1] / 100, az = P[a + 2] / 100;
+    const bx = P[b] / 100, by = P[b + 1] / 100, bz = P[b + 2] / 100;
+    const cx = P[c] / 100, cy = P[c + 1] / 100, cz = P[c + 2] / 100;
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    if (Math.abs(ny / len) > 0.1) continue;
+    const pts = [[ay, unpackModelV(UV[t * 2 + 1])], [by, unpackModelV(UV[(t + 1) * 2 + 1])], [cy, unpackModelV(UV[(t + 2) * 2 + 1])]];
+    for (const [p0, p1] of [[pts[0], pts[1]], [pts[1], pts[2]], [pts[2], pts[0]]]) {
+      const dy = p1[0] - p0[0];
+      if (Math.abs(dy) < 1.0) continue;
+      const slope = (p1[1] - p0[1]) / dy;
+      if (slope > 0) pos++; else neg++;
+      sum += slope;
+    }
+  }
+  const edges = pos + neg;
+  return { edges, pos, neg, meanSlope: edges ? sum / edges : 0 };
+}
 
 function buildPlansFromModels(allModels) {
   const out = {};
@@ -41,7 +70,7 @@ function buildPlansFromModels(allModels) {
         for (let i = 0; i <= N; i++) for (let j = 0; j <= N - i; j++) { const u = i / N, v = j / N, w = 1 - u - v; cells.add(cellKey(ax * w + bx * u + cx * v, az * w + bz * u + cz * v)); }
       }
     }
-    out[name] = { cells, box: { depth: Math.max(0, -z0), fwd: Math.max(0, z1) } };
+    out[name] = { cells, box: { depth: Math.max(0, -z0), fwd: Math.max(0, z1) }, wallUV: wallUprightStats(M.wall) };
   }
   return out;
 }
@@ -152,13 +181,20 @@ export function checkTrack(id, { quick = false, root = ROOT } = {}) {
   ok('no building over the road', bOnRoad === 0, `${bOnRoad} of ${(json.buildings || []).length} buildings touch the road`);
   // tubs are held in by the limit walls, not by buildings: no landmark model may stand inside the drivable band (out
   // to 0.5 m beyond the walls) anywhere on the course, including legs other than the one it is placed beside
-  const { plans, packNames, errors: packErrors } = courseModelPlans(root, id), lmHits = [], lmMissing = [];
-  let lmCount = 0;
+  const { plans, packNames, errors: packErrors } = courseModelPlans(root, id), lmHits = [], lmMissing = [], lmUvBad = [];
+  let lmCount = 0, lmPainted = 0;
   for (const lm of json.landmarks || []) {
     if (!lm.model) continue;
     const P = plans[lm.model];
     if (!P) { lmMissing.push(`${lm.id}:${lm.model}`); continue; }
     lmCount++;
+    if (lm.facades && lm.facades.wall) {
+      lmPainted++;
+      const w = P.wallUV;
+      if (!w || !w.edges || w.neg > 0 || w.meanSlope <= 0) {
+        lmUvBad.push(`${lm.id}(${lm.model}: pos=${w?.pos ?? 0} neg=${w?.neg ?? 0} slope=${(w?.meanSlope ?? 0).toFixed(4)})`);
+      }
+    }
     const q = landmarkPose(tr, lm, P.box), cy = Math.cos(q.yaw), sy = Math.sin(q.yaw), hit = [];
     for (let i = 0; i < n; i++) {
       const c = tr.at(i * st);
@@ -173,6 +209,7 @@ export function checkTrack(id, { quick = false, root = ROOT } = {}) {
   }
   const packFail = [...packErrors, ...(lmMissing.length ? [`missing in packs [${packNames.join(', ')}]: ${lmMissing.join(', ')}`] : [])];
   ok('all landmark models packed', packFail.length === 0, packFail.length ? packFail.join('; ') : `${lmCount} landmark models resolved from [${packNames.join(', ')}]`);
+  if (lmPainted) ok('painted landmark walls upright', lmUvBad.length === 0, lmUvBad.length ? lmUvBad.join('; ') : `${lmPainted} painted landmark walls map +V upward (arch over sill)`);
   ok('no landmark in the drivable band', lmHits.length === 0, lmHits.length ? lmHits.join('; ') : `${lmCount} landmark models clear of the limit walls`);
   // AI race
   const target = spec.lapTarget || [42, 62];

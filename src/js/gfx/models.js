@@ -5,8 +5,9 @@
 // grade, facade faces +Z.
 import { litMat, isLite, matVariantKey } from './brickmat.js';
 import { tex, hasArt } from './textures.js';
-import { decodeBase64, unpackModelPack } from './modelpack.js';
+import { decodeBase64, unpackModelPack, unpackModelV } from './modelpack.js';
 import { OWNERS, tagOwner, disposeTree } from './dispose.js';
+export { unpackModelV };
 
 const built = {};
 
@@ -82,7 +83,7 @@ export function loadModel(name, opts = {}) {
     const P = dec(d.p, Int16Array), UV = dec(d.uv, Int16Array), C = dec(d.c, Uint8Array), n = d.n;
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3);
     for (let i = 0; i < n * 3; i++) { pos[i] = P[i] / 100; col[i] = C[i] / 255; }
-    for (let i = 0; i < n * 2; i++) uv[i] = UV[i] / 1024;
+    for (let i = 0; i < n * 2; i += 2) { uv[i] = UV[i] / 1024; uv[i + 1] = unpackModelV(UV[i + 1]); }
     // flat normal per triangle
     for (let t = 0; t < n; t += 3) {
       const a = t * 3, b = a + 3, c = a + 6;
