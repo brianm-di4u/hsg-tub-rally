@@ -173,6 +173,25 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
       buildProp('bucket', g, T(0, 0, -0.34), yaw, sc);
       break;
     }
+    // low outer-rail directional chevron plate (center 1.38 m clears 1.01 m street rails; dir +1 left, -1 right)
+    case 'chevron': {
+      const S = (v) => v * sc, dir = glow?.dir || 1, bg = hex('#102339'), yel = hex('#F5CD2F'), wht = hex('#F4F1EA');
+      for (const lx of [-0.32, 0.32]) g.obox(T(lx, 0.52, 0), [S(0.04), S(0.52), S(0.04)], STEEL, yaw, { noBottom: true });
+      g.obox(T(0, 1.38, 0), [S(0.46), S(0.36), S(0.045)], bg, yaw);
+      for (const ly of [1.03, 1.73]) g.obox(T(0, ly, 0), [S(0.47), S(0.03), S(0.055)], wht, yaw);
+      // bold chevron arrow on front (-lz) face pointing in +dir along local x
+      const zf = -0.052, xTip = dir * 0.34, xIn = dir * 0.1, xOut = -dir * 0.28, xMid = -dir * 0.04;
+      const topA = T(xOut, 1.66, zf), topB = T(xMid, 1.66, zf), tipO = T(xTip, 1.38, zf), tipI = T(xIn, 1.38, zf);
+      const botA = T(xOut, 1.1, zf), botB = T(xMid, 1.1, zf);
+      if (dir > 0) {
+        g.quad(topA, topB, tipO, tipI, yel);
+        g.quad(tipI, tipO, botB, botA, yel);
+      } else {
+        g.quad(tipI, tipO, topB, topA, yel);
+        g.quad(botA, botB, tipO, tipI, yel);
+      }
+      break;
+    }
     // eagle on a limestone pylon (Row main entrance)
     case 'eagle': {
       g.obox(T(0, 1.1, 0), [0.45, 1.1, 0.45], hex('#D9D2C2'), yaw);

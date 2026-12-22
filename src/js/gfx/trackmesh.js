@@ -40,6 +40,44 @@ export function circuitRefills(track) {
   return out;
 }
 
+// Empirically calibrated outer-rail directional chevrons for severe portrait approaches (|dYaw20| >= 1.10 rad).
+// Keeps gentle curves (e.g. Sunset Ridge) quiet, skips Hill Wheatley plaza entirely, and clears judge booths & refill marks.
+export function bendChevrons(track) {
+  if (!track || !track.closed || track.json?.arena || track.json?.env?.noStartLine) return [];
+  const L = track.length, ds = 2, n = Math.floor(L / ds), dy = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = i * ds, c0 = track.at(s), c1 = track.at(s + 20);
+    const ya = Math.atan2(c0.tx, c0.tz), yb = Math.atan2(c1.tx, c1.tz);
+    dy[i] = Math.atan2(Math.sin(yb - ya), Math.cos(yb - ya));
+  }
+  const jz = (track.zones || []).filter((z) => z.type === 'judge');
+  const judges = jz.length ? jz.map((z) => ({ s: (z.s0 + z.s1) / 2, side: z.d0 != null && z.d0 < 0 ? -1 : 1 })) : [{ s: 0.46 * L, side: 1 }];
+  const refMarks = [];
+  for (const rf of circuitRefills(track)) { refMarks.push({ s: rf.entryS, side: rf.side }, { s: rf.exitS, side: rf.side }); }
+  const THR = 1.1, a = track.a, out = [];
+  for (let i = 0; i < n;) {
+    if (Math.abs(dy[i]) < THR) { i++; continue; }
+    const dir = Math.sign(dy[i]);
+    let j = i;
+    while (j < n && Math.sign(dy[j]) === dir && Math.abs(dy[j]) >= THR) j++;
+    if (j - i >= 3) {
+      const s0 = i * ds, s1 = (j - 1) * ds, side = dir;
+      for (let ps = s0 + 12; ps <= Math.min(s1 + 18, s0 + 48) + 0.1; ps += 6) {
+        const sw = track.wrapS(ps);
+        if (judges.some((jj) => jj.side === side && Math.abs(track.ds(jj.s, sw)) < 11)) continue;
+        if (refMarks.some((m) => (m.side === 0 || m.side === side) && Math.abs(track.ds(m.s, sw)) < 3.5)) continue;
+        const c = track.at(sw), w = side > 0 ? c.wr : c.wl, lim = side > 0 ? c.limR : c.limL;
+        const onRail = track.isStreetRail(side > 0 ? a.tr[c.i] : a.tl[c.i], side > 0 ? a.vr[c.i] : a.vl[c.i]);
+        const d = side * (onRail ? lim + 0.16 : Math.min(lim + 0.16, w + 1.4));
+        const y = onRail ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, d);
+        out.push({ s: sw, d, side, dir, x: c.x - c.tz * d, y, z: c.z + c.tx * d, yaw: Math.atan2(c.tx, c.tz) - 0.22 * dir, onRail });
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+
 export function buildTrackWorld(THREE, track, env = {}) {
   const group = new THREE.Group();
   group.name = 'world';
@@ -329,20 +367,20 @@ export function buildTrackWorld(THREE, track, env = {}) {
           if (signed) {
             const [l0, r0] = clampX(c0, zn.d0, zn.d1), [l1, r1] = clampX(c1, zn.d0, zn.d1);
             if (r0 > l0 + 0.2 && r1 > l1 + 0.2) {
-              paint.quad(P(c0, l0, 0.018), P(c0, r0, 0.018), P(c1, r1, 0.018), P(c1, l1, 0.018), alt ? wetA : wetB);
+              paint.quad(P(c0, l0, 0.026), P(c0, r0, 0.026), P(c1, r1, 0.026), P(c1, l1, 0.026), alt ? wetA : wetB);
               if (!onCheck) {
                 const a0 = side < 0 ? r0 - 0.36 : l0, b0 = side < 0 ? r0 : l0 + 0.36;
                 const a1 = side < 0 ? r1 - 0.36 : l1, b1 = side < 0 ? r1 : l1 + 0.36;
-                paint.quad(P(c0, a0, 0.028), P(c0, b0, 0.028), P(c1, b1, 0.028), P(c1, a1, 0.028), alt ? foam : aqua);
+                paint.quad(P(c0, a0, 0.032), P(c0, b0, 0.032), P(c1, b1, 0.032), P(c1, a1, 0.032), alt ? foam : aqua);
               }
             }
           } else {
             for (const [a0, b0, a1, b1] of [[-c0.wl + 0.64, -0.26, -c1.wl + 0.64, -0.26], [0.26, c0.wr - 0.64, 0.26, c1.wr - 0.64]]) {
-              paint.quad(P(c0, a0, 0.018), P(c0, b0, 0.018), P(c1, b1, 0.018), P(c1, a1, 0.018), alt ? wetA : wetB);
+              paint.quad(P(c0, a0, 0.026), P(c0, b0, 0.026), P(c1, b1, 0.026), P(c1, a1, 0.026), alt ? wetA : wetB);
             }
             if (!onCheck) {
               for (const [a0, b0, a1, b1] of [[-c0.wl + 0.64, -c0.wl + 1.02, -c1.wl + 0.64, -c1.wl + 1.02], [c0.wr - 1.02, c0.wr - 0.64, c1.wr - 1.02, c1.wr - 0.64]]) {
-                paint.quad(P(c0, a0, 0.028), P(c0, b0, 0.028), P(c1, b1, 0.028), P(c1, a1, 0.028), alt ? foam : aqua);
+                paint.quad(P(c0, a0, 0.032), P(c0, b0, 0.032), P(c1, b1, 0.032), P(c1, a1, 0.032), alt ? foam : aqua);
               }
             }
           }
@@ -361,7 +399,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
           for (let k = 0; k < segs; k++) {
             const a0 = l0 + ((r0 - l0) * k) / segs, b0 = l0 + ((r0 - l0) * (k + 1)) / segs;
             const a1 = l1 + ((r1 - l1) * k) / segs, b1 = l1 + ((r1 - l1) * (k + 1)) / segs;
-            paint.quad(P(c0, a0, 0.03), P(c0, b0, 0.03), P(c1, b1, 0.03), P(c1, a1, 0.03), k % 2 === 0 ? foam : aqua);
+            paint.quad(P(c0, a0, 0.034), P(c0, b0, 0.034), P(c1, b1, 0.034), P(c1, a1, 0.034), k % 2 === 0 ? foam : aqua);
           }
         }
         const cm = track.at(markS), yaw = Math.atan2(cm.tx, cm.tz);
@@ -373,6 +411,11 @@ export function buildTrackWorld(THREE, track, env = {}) {
           buildProp('pailMark', propG, [cm.x - cm.tz * dP, yP, cm.z + cm.tx * dP], yaw, 1);
         }
       }
+    }
+    // empirically calibrated outer-rail directional chevrons on severe bends (existing props batch, zero extra city draws)
+    for (const cv of bendChevrons(track)) {
+      const ch = Math.min(nChunks - 1, Math.floor(cv.s / step / CHUNK));
+      buildProp('chevron', geoFor('props', () => mat({ gloss: 0.65, nearFade: true }), ch), [cv.x, cv.y, cv.z], cv.yaw, 1, { dir: cv.dir });
     }
   }
   // upload
