@@ -2,17 +2,37 @@
 // items (rubber duck, bar of soap, bath bomb and its slick, flung loofahs), loofah shields, the Bubble Bath
 // globe, and a pooled particle system for splashes, steam sparks (Warm/Hot slides), boosts and sprays.
 import { Geo, hex, mul } from './geom.js';
-import { billboardMat, setTime } from './n64mat.js';
+import { billboardMat, sharedUniforms } from './n64mat.js';
 import { worldMat, litMat } from './brickmat.js';
 import { tex, PROC } from './textures.js';
 import { texFromCanvas } from './n64mat.js';
 import { buildProp } from './props.js';
 import { makeRng } from '../rng.js';
+import { WARM_T, HOT_T } from '../sim/kart.js';
 
 const MAXP = 600, MAX_LIT_ITEMS = 64, MAX_LIT_VERTS = 8192, MAX_SLICKS = 32, MAX_GLOBES = 12;
 const LIT_KINDS = ['loofah', 'soap', 'duck', 'bomb'];
 const LIT_RAD = { loofah: 1.2, soap: 1.2, duck: 1.4, bomb: 1.2 };
 const LIT_CY = { loofah: 0.2, soap: 0.08, duck: 0.35, bomb: 0.25 };
+export const FX_KIND = { drop: 0, steam: 1, chip: 2, bubble: 3, ticket: 4 };
+
+// Loaded/high rim point on the tub where sloshing water crests and spills.
+export function spillRimPos(k) {
+  const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw), rx = -fz, rz = fx;
+  const tf = k.water?.tf || 0, tr = k.water?.tr || 0, tl = Math.hypot(tf, tr);
+  if (tl > 0.02) {
+    const df = tf / tl, dr = tr / tl;
+    return {
+      x: k.x + fx * df * 0.72 + rx * dr * 0.52,
+      y: k.y + 1.04,
+      z: k.z + fz * df * 0.72 + rz * dr * 0.52,
+      vx: (fx * df + rx * dr) * 2.1,
+      vz: (fz * df + rz * dr) * 2.1,
+      loaded: true,
+    };
+  }
+  return { x: k.x, y: k.y + 1.04, z: k.z, vx: 0, vz: 0, loaded: false };
+}
 
 function ticketCanvas() {
   const c = document.createElement('canvas'); c.width = 32; c.height = 20;
@@ -104,30 +124,84 @@ export class Fx {
     this.T = THREE; this.scene = scene;
     this.group = new THREE.Group(); this.group.name = 'fx';
     scene.add(this.group);
-    // particles
+    // particles (single pooled draw, 5 procedural silhouettes tagged by aKind, shaded by course light & fog)
     const g = new THREE.BufferGeometry();
-    this.pp = new Float32Array(MAXP * 3); this.pc = new Float32Array(MAXP * 3); this.ps = new Float32Array(MAXP);
+    this.pp = new Float32Array(MAXP * 3); this.pc = new Float32Array(MAXP * 3); this.ps = new Float32Array(MAXP); this.pKind = new Float32Array(MAXP);
     this.pv = new Float32Array(MAXP * 3); this.life = new Float32Array(MAXP); this.maxLife = new Float32Array(MAXP); this.grav = new Float32Array(MAXP);
     // spawn size; growth per second (steam swells)
     this.ps0 = new Float32Array(MAXP); this.grow = new Float32Array(MAXP);
     g.setAttribute('position', new THREE.BufferAttribute(this.pp, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.pc, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aSize', new THREE.BufferAttribute(this.ps, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aKind', new THREE.BufferAttribute(this.pKind, 1).setUsage(THREE.DynamicDrawUsage));
+    const su = sharedUniforms();
     const pm = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 300 } },
-      vertexShader: `attribute vec3 color; attribute float aSize; varying vec3 vC; uniform float uScale;
-        void main(){ vC = color; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = min(aSize * uScale / max(1.0, -mv.z), uScale * 0.026) * smoothstep(1.5, 3.5, -mv.z); gl_Position = projectionMatrix * mv; }`,
-      // (point size shrinks to nothing within ~3 m of the camera, so no bead balloons at the lens)
-      // each particle is a glossy plastic bead: a sphere normal from the point coordinate, soft key light, a
-      // specular highlight and a glassy rim, translucent like trans-clear parts, so spray and steam read as toy
-      // droplets rather than flat discs
-      fragmentShader: `varying vec3 vC; void main(){
-        vec2 d = (gl_PointCoord - 0.5) * 2.0; float r2 = dot(d, d); if (r2 > 1.0) discard;
-        vec3 n = vec3(d.x, -d.y, sqrt(1.0 - r2));
-        float diff = 0.6 + 0.4 * max(dot(n, vec3(-0.42, 0.56, 0.71)), 0.0);
-        float spec = pow(max(dot(n, vec3(-0.33, 0.5, 0.8)), 0.0), 28.0);
-        vec3 c = vC * diff * (1.0 - 0.3 * smoothstep(0.7, 1.0, r2)) + vec3(0.85 * spec);
-        gl_FragColor = vec4(c + vec3(0.12) * smoothstep(0.6, 1.0, r2), mix(0.82, 0.95, smoothstep(0.5, 1.0, r2))); }`,
+      uniforms: {
+        uScale: { value: 300 },
+        uSun: su.uSun || { value: new THREE.Vector3(0.4, 0.8, 0.3).normalize() },
+        uLightTint: su.uLightTint || { value: new THREE.Color(1, 1, 1) },
+        uAmb: su.uAmb || { value: 0.55 },
+        uDiff: su.uDiff || { value: 0.6 },
+        uFogColor: su.uFogColor || { value: new THREE.Color(0.79, 0.87, 0.91) },
+        uFogNear: su.uFogNear || { value: 90 },
+        uFogFar: su.uFogFar || { value: 330 },
+      },
+      vertexShader: `attribute vec3 color; attribute float aSize; attribute float aKind;
+        varying vec3 vC; varying float vK; varying vec3 vSun; varying float vFog;
+        uniform float uScale; uniform vec3 uSun; uniform float uFogNear; uniform float uFogFar;
+        void main(){
+          vC = color; vK = aKind;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec3 sv = (viewMatrix * vec4(uSun, 0.0)).xyz;
+          vSun = length(sv) > 0.001 ? normalize(sv) : vec3(-0.42, 0.56, 0.71);
+          vFog = clamp((-mv.z - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0);
+          gl_PointSize = min(aSize * uScale / max(1.0, -mv.z), uScale * 0.026) * smoothstep(1.5, 3.5, -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      // 5 zero-raster silhouettes in one draw: 0 falling angular water facet, 1 expanding twin-lobe steam cloud,
+      // 2 angular low-value impact chip, 3 hollow soap bubble with offset glint, 4 flat ticket fleck.
+      fragmentShader: `varying vec3 vC; varying float vK; varying vec3 vSun; varying float vFog;
+        uniform vec3 uLightTint; uniform float uAmb; uniform float uDiff; uniform vec3 uFogColor;
+        void main(){
+          vec2 p = vec2((gl_PointCoord.x - 0.5) * 2.0, (0.5 - gl_PointCoord.y) * 2.0);
+          vec3 n = vec3(0.0, 0.0, 1.0); vec3 col = vC; float a = 0.9; float spec = 0.0; float edge = 0.0;
+          if (vK < 0.5) {
+            float w = mix(0.62, 0.14, smoothstep(-0.35, 0.92, p.y));
+            float d = abs(p.x) / w + max(0.0, -p.y - 0.22) * 1.15;
+            if (d > 1.0 || p.y > 0.94 || p.y < -0.92) discard;
+            n = normalize(vec3(sign(p.x) * 0.55 + p.x * 0.25, 0.22 + p.y * 0.35, 0.78));
+            spec = pow(max(dot(n, normalize(vSun + vec3(0.0, 0.0, 1.0))), 0.0), 22.0) * 0.65;
+            edge = smoothstep(0.76, 1.0, d); a = 0.92;
+          } else if (vK < 1.5) {
+            float c1 = length((p - vec2(-0.36, -0.08)) * vec2(1.52, 1.72));
+            float c2 = length((p - vec2(0.36, -0.08)) * vec2(1.52, 1.72));
+            float c3 = length((p - vec2(0.0, 0.26)) * vec2(1.42, 1.62));
+            float m = min(min(c1, c2), c3);
+            if (m > 0.98) discard;
+            vec2 q = c1 <= c2 && c1 <= c3 ? p - vec2(-0.36, -0.08) : c2 <= c3 ? p - vec2(0.36, -0.08) : p - vec2(0.0, 0.26);
+            n = normalize(vec3(q.x * 1.1, q.y * 1.1 + 0.15, sqrt(max(0.05, 1.0 - m * m))));
+            edge = smoothstep(0.72, 0.98, m) * 0.65; a = mix(0.86, 0.74, smoothstep(0.7, 0.98, m));
+          } else if (vK < 2.5) {
+            vec2 q = vec2(p.x * 0.88 - p.y * 0.47, p.x * 0.47 + p.y * 0.88);
+            if (abs(q.x) > 0.82 || abs(q.y) > 0.46 || (q.x > 0.45 && q.y > 0.16)) discard;
+            n = normalize(vec3(q.x * 0.45, q.y * 0.75 + 0.2, 0.82));
+            edge = max(smoothstep(0.64, 0.82, abs(q.x)), smoothstep(0.32, 0.46, abs(q.y))) * 0.85; a = 0.95;
+          } else if (vK < 3.5) {
+            float r = length(p); if (r > 0.96) discard;
+            n = vec3(p.x, p.y, sqrt(max(0.0, 1.0 - r * r)));
+            float rim = smoothstep(0.58, 0.9, r); float gl = step(length(p - vec2(-0.34, 0.34)), 0.19);
+            spec = gl * 0.8; edge = smoothstep(0.78, 0.96, r) * 0.75; a = mix(0.45, 0.94, max(rim, gl));
+          } else {
+            if (abs(p.x) > 0.88 || abs(p.y) > 0.54) discard;
+            n = vec3(0.0, 0.25, 0.97);
+            if (p.x > 0.34 && abs(p.y) < 0.44) col = vec3(0.91, 0.88, 0.8);
+            edge = max(smoothstep(0.72, 0.88, abs(p.x)), smoothstep(0.4, 0.54, abs(p.y))); a = 0.96;
+          }
+          float ndl = max(dot(n, vSun), 0.0);
+          vec3 lit = (uAmb * 0.85 + 0.25 + uDiff * 0.75 * ndl) * uLightTint;
+          vec3 c = col * lit * (1.0 - 0.45 * edge) + vec3(spec) * uLightTint;
+          gl_FragColor = vec4(mix(c, uFogColor, vFog), a);
+        }`,
       transparent: true, depthWrite: false,
     });
     this.points = new THREE.Points(g, pm); this.points.name = 'fx-points'; this.points.frustumCulled = false; this.points.visible = false;
@@ -293,6 +367,7 @@ export class Fx {
   }
   burst(x, y, z, n, col, opts = {}) {
     const spd = opts.speed ?? 3, up = opts.up ?? 3, size = opts.size ?? 0.18, life = opts.life ?? 0.7, grav = opts.grav ?? 14;
+    const kind = opts.kind ?? (grav < 0 ? FX_KIND.steam : FX_KIND.drop);
     const r = opts.rng || this.rand || Math.random;
     const sh = this.emitShift, age = this.emitAge || 0;
     if (sh) { x += sh[0]; z += sh[1]; }
@@ -302,7 +377,7 @@ export class Fx {
       const a = r() * Math.PI * 2, s = spd * (0.4 + r() * 0.6);
       this.pv[k * 3] = Math.cos(a) * s + (opts.vx || 0); this.pv[k * 3 + 1] = up * (0.5 + r() * 0.7); this.pv[k * 3 + 2] = Math.sin(a) * s + (opts.vz || 0);
       this.pc[k * 3] = col[0]; this.pc[k * 3 + 1] = col[1]; this.pc[k * 3 + 2] = col[2];
-      this.ps[k] = this.ps0[k] = size * (0.7 + r() * 0.6); this.life[k] = life * (0.6 + r() * 0.5); this.maxLife[k] = this.life[k]; this.grav[k] = grav;
+      this.ps[k] = this.ps0[k] = size * (0.7 + r() * 0.6); this.pKind[k] = kind; this.life[k] = life * (0.6 + r() * 0.5); this.maxLife[k] = this.life[k]; this.grav[k] = grav;
       this.grow[k] = opts.grow ?? (grav < 0 ? 1.6 : 0);
       // emitted earlier in a long frame: already on its way
       if (age > 0) {
@@ -515,7 +590,7 @@ export class Fx {
       m.position.set(o.x, o.y + (kind === 'slick' ? 0.04 : 0), o.z);
       if (kind === 'duck') { const c = track.at(o.s); m.rotation.y = Math.atan2(c.tx, c.tz); if (!reduced) m.position.y += Math.abs(Math.sin(o.t * 12)) * 0.12; }
       if (kind === 'soap' || kind === 'loofah') m.rotation.y = Math.atan2(o.vx, o.vz);
-      if (kind === 'slick') { m.scale.setScalar(reduced ? 1 : Math.min(1, 0.4 + o.t * 2)); if (live && this.rand() < 0.3) this.burst(o.x, o.y + 0.1, o.z, 1, [0.85, 0.65, 1], { speed: 0.6, up: 1.5, size: 0.14, life: 0.5, spread: 2.6 }); }
+      if (kind === 'slick') { m.scale.setScalar(reduced ? 1 : Math.min(1, 0.4 + o.t * 2)); if (live && this.rand() < 0.3) this.burst(o.x, o.y + 0.1, o.z, 1, [0.85, 0.65, 1], { kind: FX_KIND.bubble, speed: 0.6, up: 1.5, size: 0.16, life: 0.5, grav: 0, spread: 2.6 }); }
     }
     // shields and globes around tubs
     for (const k of race.karts) {
@@ -532,37 +607,41 @@ export class Fx {
       // trail instead of one clump at the tub
       const age = ((reps - 1 - rr) / reps) * dt;
       this.emitAge = age; this.emitShift = age > 0 ? [-fx * k.vf * age, -fz * k.vf * age] : null;
-      if (k.water.spillFx > 0.05) this.burst(k.x, k.y + 1.0, k.z, Math.ceil(k.water.spillFx * 3), [0.55, 0.82, 0.95], { speed: 2.5, up: 3, size: 0.2, life: 0.6 });
-      // power slide: wheel spray while charging, then steam that grows and warms with each stage
+      if (k.water.spillFx > 0.05) {
+        const sp = spillRimPos(k);
+        this.burst(sp.x, sp.y, sp.z, Math.ceil(k.water.spillFx * 3), [0.46, 0.78, 0.94], { kind: FX_KIND.drop, speed: sp.loaded ? 1.5 : 2.3, up: 2.2, size: 0.21, life: 0.55, grav: 16, vx: sp.vx, vz: sp.vz, spread: sp.loaded ? 0.22 : 0.55 });
+      }
+      // power slide: wheel spray while charging, then widening twin-lobe steam behind the runners with each stage
       if (k.drift) {
-        // stage 0 throws water spray, stage 1 white steam, stage 2 hot steam; all of it trails behind the tub
-        // the colour follows the charge itself (render-only): water blue, warming to white steam by the warm tier
-        // (0.85 s) and to hot orange by the hot tier (1.9 s), so the build-up shows before a tier is reached
-        const st = k.stage || 0, ch = k.charge || 0, w = Math.min(1, ch / 0.85), h = Math.max(0, Math.min(1, (ch - 0.85) / 1.05));
+        // stage 0 throws falling water facets, stage 1 white steam, stage 2 hot amber steam; all of it trails behind the tub
+        const st = k.stage || 0, ch = k.charge || 0, w = Math.min(1, ch / WARM_T), h = Math.max(0, Math.min(1, (ch - WARM_T) / (HOT_T - WARM_T)));
         const col = [0.72 + 0.25 * w + 0.03 * h, 0.87 + 0.11 * w - 0.43 * h, 0.98 + 0.02 * w - 0.58 * h];
-        // steam (from the warm tier's build-up on) leaves the rear wheels with a small outward push, drifts back and
-        // climbs into a swelling column; the early water spray arcs out and falls close to the tub
-        const steam = st || w > 0.7, out = steam ? 0.5 : 1.2;
-        for (const sgn of [-1, 1]) this.burst(k.x - fx * 0.75 + fz * 0.5 * sgn, k.y + 0.25, k.z - fz * 0.75 - fx * 0.5 * sgn, 2 + st, col, { speed: steam ? 0.3 : 0.7, up: steam ? 1.3 + w * 0.5 + st * 0.3 : 0.9 + w * 0.6, size: 0.22 + w * 0.08 + st * 0.1, life: steam ? 0.6 + st * 0.1 : 0.3 + w * 0.15, grav: steam ? -1.8 : 6, grow: steam ? 2.2 : 0, vx: fz * sgn * out - fx * (steam ? 0.9 : 0.4), vz: -fx * sgn * out - fz * (steam ? 0.9 : 0.4), spread: 0.1 });
+        const steam = st >= 1 || w > 0.7, out = steam ? 0.5 : 1.2;
+        for (const sgn of [-1, 1]) this.burst(k.x - fx * 0.78 + fz * 0.5 * sgn, k.y + 0.24, k.z - fz * 0.78 - fx * 0.5 * sgn, 2 + st, col, { kind: steam ? FX_KIND.steam : FX_KIND.drop, speed: steam ? 0.3 : 0.7, up: steam ? 1.3 + w * 0.5 + st * 0.3 : 0.9 + w * 0.6, size: 0.22 + w * 0.08 + st * 0.11, life: steam ? 0.6 + st * 0.1 : 0.3 + w * 0.15, grav: steam ? -1.8 : 9, grow: steam ? 2.3 : 0, vx: fz * sgn * out - fx * (steam ? 0.9 : 0.4), vz: -fx * sgn * out - fz * (steam ? 0.9 : 0.4), spread: 0.1 });
       }
-      // boost trail from the rear wheels, coloured by its kind: hot steam orange, warm steam white, hose blue
+      // boost trail from the rear wheels: rising twin-lobe steam (or falling water facets for Fire Hose)
       if (k.boostT > 0 || k.hoseT > 0) {
-        const bc = k.hoseT > 0 ? [0.6, 0.85, 1] : k.boostKind === 'hot' ? [1, 0.96, 0.92] : [0.96, 0.96, 0.98];
-        for (const sgn of [-1, 1]) this.burst(k.x - fx * 0.8 + fz * 0.5 * sgn, k.y + 0.35, k.z - fz * 0.8 - fx * 0.5 * sgn, 2, bc, { speed: 0.5, up: 1.1, size: 0.28, life: 0.5, grav: -1.2, vx: -fx * 2.2, vz: -fz * 2.2, spread: 0.12, grow: 2.6 });
+        const hose = k.hoseT > 0;
+        const bc = hose ? [0.52, 0.82, 0.98] : k.boostKind === 'hot' ? [1, 0.82, 0.58] : [0.96, 0.97, 0.99];
+        for (const sgn of [-1, 1]) this.burst(k.x - fx * 0.8 + fz * 0.5 * sgn, k.y + 0.32, k.z - fz * 0.8 - fx * 0.5 * sgn, 2, bc, { kind: hose ? FX_KIND.drop : FX_KIND.steam, speed: 0.5, up: 1.1, size: hose ? 0.22 : 0.28, life: 0.5, grav: hose ? 10 : -1.4, vx: -fx * 2.2, vz: -fz * 2.2, spread: 0.12, grow: hose ? 0 : 2.6 });
       }
-      if (k.sprayT > 0) this.burst(k.x + fx * 1.4, k.y + 1.0, k.z + fz * 1.4, 3, [0.5, 0.8, 1], { speed: 0.5, up: 1.2, size: 0.16, life: 0.5, grav: 9, vx: fx * 16 + Math.sin(k.yaw) * 0, vz: fz * 16, spread: 0.2 });
+      if (k.sprayT > 0) this.burst(k.x + fx * 1.4, k.y + 1.0, k.z + fz * 1.4, 3, [0.48, 0.8, 0.98], { kind: FX_KIND.drop, speed: 0.5, up: 1.2, size: 0.17, life: 0.5, grav: 11, vx: fx * 16, vz: fz * 16, spread: 0.2 });
       }
     }
     this.emitAge = 0; this.emitShift = null;
     if (!reduced) for (const { k, e } of events) {
-      // small and brief, so the crew stays in view
-      if (e.type === 'fumble' || (e.type === 'hit' && !e.blocked && !events.some((x) => x.k === k && x.e.type === 'fumble'))) this.burst(k.x, k.y + 1.1, k.z, 8, [0.62, 0.86, 0.97], { speed: 4.5, up: 5, size: 0.12, life: 0.45 });
-      if (e.type === 'boost' && (e.kind === 'hot' || e.kind === 'warm')) { const bf = Math.sin(k.yaw), bz = Math.cos(k.yaw); this.burst(k.x - bf * 0.9, k.y + 0.4, k.z - bz * 0.9, 16, e.kind === 'hot' ? [1, 0.95, 0.9] : [0.97, 0.98, 1], { speed: 2.4, up: 2.2, size: 0.3, life: 0.55, grav: -0.6 }); }
-      if (e.type === 'pickup') this.burst(k.x, k.y + 1.6, k.z, 10, [0.9, 0.8, 1], { speed: 2, up: 2, size: 0.18, life: 0.5, grav: 0 });
-      if (e.type === 'ticket') this.burst(k.x, k.y + 1.4, k.z, 5, [0.95, 0.76, 0.19], { speed: 1.5, up: 2, size: 0.15, life: 0.4, grav: 2 });
-      if (e.type === 'bribe') this.burst(k.x, k.y + 1.6, k.z, 14, [0.95, 0.76, 0.19], { speed: 3, up: 4, size: 0.2, life: 0.8 });
-      if (e.type === 'land') this.burst(k.x, k.y + 0.2, k.z, 8, [0.75, 0.72, 0.66], { speed: 3, up: 1.5, size: 0.22, life: 0.5 });
-      if (e.type === 'wall') this.burst(k.x, k.y + 0.6, k.z, 6, [0.9, 0.9, 0.85], { speed: 2.5, up: 2, size: 0.15, life: 0.4 });
+      // small and bounded, with low-value contact chips so the crew and uniform stay crisp through impacts
+      if (e.type === 'fumble' || (e.type === 'hit' && !e.blocked && !events.some((x) => x.k === k && x.e.type === 'fumble'))) {
+        const sp = spillRimPos(k);
+        this.burst(sp.x, sp.y + 0.06, sp.z, 6, [0.5, 0.82, 0.96], { kind: FX_KIND.drop, speed: 3.6, up: 4.2, size: 0.15, life: 0.45, grav: 16 });
+        this.burst(k.x, k.y + 0.85, k.z, 4, [0.3, 0.28, 0.26], { kind: FX_KIND.chip, speed: 3.8, up: 3.2, size: 0.16, life: 0.38, grav: 18 });
+      }
+      if (e.type === 'boost' && (e.kind === 'hot' || e.kind === 'warm')) { const bf = Math.sin(k.yaw), bz = Math.cos(k.yaw); this.burst(k.x - bf * 0.9, k.y + 0.36, k.z - bz * 0.9, 14, e.kind === 'hot' ? [1, 0.78, 0.48] : [0.96, 0.98, 1], { kind: FX_KIND.steam, speed: 2.2, up: 2.0, size: 0.3, life: 0.55, grav: -1.1, grow: 2.2 }); }
+      if (e.type === 'pickup') this.burst(k.x, k.y + 1.6, k.z, 10, [0.76, 0.92, 1], { kind: FX_KIND.bubble, speed: 2, up: 2, size: 0.19, life: 0.5, grav: 0 });
+      if (e.type === 'ticket') this.burst(k.x, k.y + 1.4, k.z, 5, [0.95, 0.76, 0.19], { kind: FX_KIND.ticket, speed: 1.5, up: 2, size: 0.17, life: 0.4, grav: 2 });
+      if (e.type === 'bribe') this.burst(k.x, k.y + 1.6, k.z, 12, [0.95, 0.76, 0.19], { kind: FX_KIND.ticket, speed: 3, up: 4, size: 0.2, life: 0.8, grav: 4 });
+      if (e.type === 'land') this.burst(k.x, k.y + 0.2, k.z, 8, [0.46, 0.43, 0.38], { kind: FX_KIND.chip, speed: 3, up: 1.5, size: 0.2, life: 0.45, grav: 16 });
+      if (e.type === 'wall') this.burst(k.x, k.y + 0.6, k.z, 6, [0.38, 0.36, 0.34], { kind: FX_KIND.chip, speed: 2.5, up: 2, size: 0.16, life: 0.4, grav: 16 });
     }
     for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m, i) => { if (i >= used[kind]) { m.visible = false; m.culled = false; } });
     this._flushBatches(camera, me);
@@ -583,30 +662,44 @@ export class Fx {
         if (reduced) { if (this.life[k] <= 0) this.ps[k] = 0; continue; }
         this.pv[k * 3 + 1] -= this.grav[k] * dt;
         this.pp[k * 3] += this.pv[k * 3] * dt; this.pp[k * 3 + 1] += this.pv[k * 3 + 1] * dt; this.pp[k * 3 + 2] += this.pv[k * 3 + 2] * dt;
-        // rising steam swells as it goes; every bead shrinks away over its last quarter instead of popping off
+        // rising steam swells as it goes; every particle shrinks away over its last quarter instead of popping off
         const age = this.maxLife[k] - this.life[k], q = Math.min(1, this.life[k] / (0.25 * this.maxLife[k]));
         this.ps[k] = this.life[k] <= 0 ? 0 : this.ps0[k] * (1 + this.grow[k] * age) * q * (2 - q);
       }
       this.pAlive = anyAlive;
     }
-    // Keep the active spray and thrust readable without a moving trail. These
-    // points are fixed to the tub. In Reduced only the finish uses live slots.
+    // Keep active spray, spill, and steam thrust/charge readable without a moving trail.
+    // These points are fixed to the tub with distinct shapes (drop vs steam). In Reduced only the finish uses live slots.
     if (reduced) {
       let i = MAXP;
+      const putR = (px, py, pz, cr, cg, cb, ps, pk) => {
+        if (i <= 0) return;
+        const idx = --i, o = idx * 3;
+        if (this.pp[o] !== px || this.pp[o + 1] !== py || this.pp[o + 2] !== pz || this.pc[o] !== cr || this.pc[o + 1] !== cg || this.pc[o + 2] !== cb || this.ps[idx] !== ps || this.pKind[idx] !== pk) {
+          this.pp[o] = px; this.pp[o + 1] = py; this.pp[o + 2] = pz;
+          this.pc[o] = cr; this.pc[o + 1] = cg; this.pc[o + 2] = cb;
+          this.ps[idx] = ps; this.pKind[idx] = pk;
+          pDirty = true;
+        }
+      };
       for (const k of race.karts) {
-        const spray = k.sprayT > 0, thrust = k.boostT > 0 || k.hoseT > 0;
-        if (!spray && !thrust) continue;
+        const spray = k.sprayT > 0, thrust = k.boostT > 0 || k.hoseT > 0, driftSteam = k.drift && (k.stage || 0) >= 1, spill = (k.water?.spillFx || 0) > 0.12;
+        if (!spray && !thrust && !driftSteam && !spill) continue;
         const x = Math.sin(k.yaw), z = Math.cos(k.yaw);
-        for (let j = thrust ? -2 : 0; j < (spray ? 8 : 0); j++) {
-          const d = j < 0 ? -1.1 : 1.5 + j * 1.5, side = j < 0 ? (j + 1.5) : 0;
-          const o = --i * 3;
-          const px = k.x + x * d + z * side, py = k.y + (j < 0 ? 0.4 : 1), pz = k.z + z * d - x * side;
-          const cr = j < 0 ? 1 : 0.35, ps = j < 0 ? 0.28 : 0.17;
-          if (this.pp[o] !== px || this.pp[o + 1] !== py || this.pp[o + 2] !== pz || this.pc[o] !== cr || this.ps[i] !== ps) {
-            this.pp[o] = px; this.pp[o + 1] = py; this.pp[o + 2] = pz;
-            this.pc[o] = cr; this.pc[o + 1] = 0.82; this.pc[o + 2] = 1;
-            this.ps[i] = ps;
-            pDirty = true;
+        if (thrust || driftSteam) {
+          const hot = k.boostKind === 'hot' || (driftSteam && (k.stage || 0) >= 2);
+          const cr = hot ? 1 : 0.96, cg = hot ? 0.78 : 0.97, cb = hot ? 0.45 : 1;
+          for (const side of [-0.55, 0.55]) putR(k.x - x * 1.1 + z * side, k.y + 0.42, k.z - z * 1.1 - x * side, cr, cg, cb, hot ? 0.34 : 0.28, FX_KIND.steam);
+        }
+        if (spill) {
+          const sp = spillRimPos(k);
+          putR(sp.x, sp.y + 0.08, sp.z, 0.46, 0.78, 0.94, 0.22, FX_KIND.drop);
+          putR(sp.x + sp.vx * 0.12, sp.y - 0.14, sp.z + sp.vz * 0.12, 0.46, 0.78, 0.94, 0.18, FX_KIND.drop);
+        }
+        if (spray) {
+          for (let j = 0; j < 8; j++) {
+            const d = 1.5 + j * 1.5;
+            putR(k.x + x * d, k.y + 1, k.z + z * d, 0.42, 0.8, 1, 0.18, FX_KIND.drop);
           }
         }
       }
@@ -622,12 +715,12 @@ export class Fx {
     this.points.visible = !!(this.pAlive || this.reducedMin);
     if (pDirty) {
       const geo = this.points.geometry;
-      geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.attributes.aSize.needsUpdate = true;
+      geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.attributes.aSize.needsUpdate = true; geo.attributes.aKind.needsUpdate = true;
     }
   }
   setScale(h) { this.points.material.uniforms.uScale.value = h * 1.2; }
   clear() {
-    this.life.fill(0); this.ps.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0;
+    this.life.fill(0); this.ps.fill(0); this.pKind.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0;
     this.points.visible = false;
     for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m) => { m.visible = false; m.culled = false; });
     this._litPrevN = 0;

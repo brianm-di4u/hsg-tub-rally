@@ -499,6 +499,8 @@ export async function startRace(opts = {}, tx) {
   if (A.race.player >= 0 && A.views.length > 1) {
     A.views[A.race.player].showMarker(A.race.karts[A.race.player].team);
     A.views.forEach((v, i) => { if (i !== A.race.player) v.showRing(A.race.karts[i].team, true, dusk); });
+  } else if (A.race.player >= 0 && A.views[A.race.player]) {
+    A.views[A.race.player].showCharge();
   }
   A.prev = A.race.karts.map(poseOf); A.fx.setRace(A.race, track); A.fx.clear(); A.frameEvents.length = 0;
   A.hud.last.map = '';

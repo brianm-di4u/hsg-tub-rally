@@ -7,7 +7,7 @@
 // Real rules shown on every tub: five-person team (captain rides and steers, four attendants push, rule 5), each
 // attendant holds their item (rule 7), pushers wear a head covering and suspenders (rule 10), a flag on a pole of
 // at least 3 ft (rule 16) and a rubber duck in the tub (rule 19). Source: 2026 official rules.
-import { CIRCLE_T } from '../sim/kart.js';
+import { CIRCLE_T, WARM_T, HOT_T } from '../sim/kart.js';
 import { TASKS } from '../sim/rules-real.js';
 import { Geo, hex, mul, mix } from './geom.js';
 import { partMat, MAX_PARTS, shadowsOn, PAL } from './brickmat.js';
@@ -507,17 +507,36 @@ export class KartView {
     u.uRingA.value = rival ? (bright ? 0.85 : 0.55) : 0.97;
     u.uRingR.value.set(rival ? (bright ? 0.85 : 0.87) : 0.82, rival ? (bright ? 0.91 : 0.9) : 0.96);
     u.uOutA.value = rival ? 0 : 0.55;
-    // the player's slide charge: an arc outside the ring that fills from the tail toward the nose on both sides as
-    // the charge builds, water blue warming to white steam (warm tier) and hot orange (hot tier)
-    if (!rival) {
-      const cm = new THREE.ShaderMaterial({ uniforms: { uFill: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 0 } },
-        vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: 'uniform float uFill; uniform vec3 uCol; uniform float uA; varying vec2 vP; void main() { if (abs(atan(vP.x, -vP.y)) / 3.14159265 > uFill) discard; gl_FragColor = vec4(uCol, uA); }',
-        transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-      this.charge = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.14, 48).rotateX(-Math.PI / 2), cm);
-      this.charge.position.y = 0.012; this.charge.renderOrder = 3; this.charge.visible = false;
-      this.shadow.add(this.charge);
-    }
+    if (!rival) this.showCharge();
+  }
+  // Dedicated player slide charge arc: fills from tail toward nose with authoritative Warm (0.85) and Hot (1.9)
+  // structural notches and width steps so stages read without hue (works in pack and solo without pack marker).
+  showCharge() {
+    if (this.charge) return;
+    const THREE = this.THREE;
+    const cm = new THREE.ShaderMaterial({
+      uniforms: { uFill: { value: 0 }, uWarm: { value: WARM_T / HOT_T }, uStage: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 0 } },
+      vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float uFill; uniform float uWarm; uniform float uStage; uniform vec3 uCol; uniform float uA; varying vec2 vP;
+        void main() {
+          float ang = abs(atan(vP.x, -vP.y)) / 3.14159265;
+          if (ang > uFill) discard;
+          float r = length(vP);
+          float rMax = uStage >= 1.5 ? 1.18 : uStage >= 0.5 ? 1.15 : 1.12;
+          if (r > rMax) discard;
+          bool warmNotch = abs(ang - uWarm) < 0.022;
+          bool hotNotch = uStage >= 1.5 && (abs(ang - 0.84) < 0.02 || abs(ang - 0.93) < 0.02);
+          bool rim = r < 1.024 || r > rMax - 0.024;
+          vec3 ink = vec3(0.08, 0.14, 0.22);
+          vec3 col = (warmNotch || hotNotch || rim) ? ink : uCol;
+          if (!rim && !warmNotch && !hotNotch && uStage >= 1.5 && r > 1.08 && r < 1.12) col = mix(col, vec3(1.0), 0.45);
+          gl_FragColor = vec4(col, uA);
+        }`,
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    });
+    this.charge = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.18, 48).rotateX(-Math.PI / 2), cm);
+    this.charge.position.y = 0.012; this.charge.renderOrder = 3; this.charge.visible = false;
+    this.shadow.add(this.charge);
   }
   setPart(i, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
     const t = this.tmp;
@@ -662,10 +681,11 @@ export class KartView {
     const ripple = reduced ? 0 : Math.sin(mt * 9 + k.id) * Math.min(0.03, (Math.abs(sl[1]) + Math.abs(sl[3])) * 0.02);
     this.setPart(WATER, 0, wy + ripple, 0, wx, 0, wz, ws, 1, ws);
     if (this.charge) {
-      const ch = k.drift ? k.charge || 0 : 0, w = Math.min(1, ch / 0.85), h = Math.max(0, Math.min(1, (ch - 0.85) / 1.05)), u = this.charge.material.uniforms;
-      u.uFill.value = Math.min(1, ch / 1.9);
+      const ch = k.drift ? k.charge || 0 : 0, w = Math.min(1, ch / WARM_T), h = Math.max(0, Math.min(1, (ch - WARM_T) / (HOT_T - WARM_T))), u = this.charge.material.uniforms;
+      u.uFill.value = Math.min(1, ch / HOT_T);
+      u.uStage.value = k.drift ? (k.stage || (ch >= HOT_T ? 2 : ch >= WARM_T ? 1 : 0)) : 0;
       u.uCol.value.setRGB(0.3 + 0.67 * w + 0.03 * h, 0.7 + 0.28 * w - 0.43 * h, 1 - 0.58 * h);
-      u.uA.value = k.drift ? 0.92 : Math.max(0, u.uA.value - dt * 4);
+      u.uA.value = k.drift ? 0.94 : 0;
       this.charge.visible = u.uA.value > 0.01 && u.uFill.value > 0.01;
     }
     // the marker stays upright whatever the tub's lean and drift: undo the body rotation, then spin about the vertical

@@ -116,10 +116,35 @@ export const PROC = {
     return c;
   },
   bubble() {
-    const c = canvas(32, 32), g = c.getContext('2d');
-    const gr = g.createRadialGradient(12, 11, 2, 16, 16, 15);
-    gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.35, 'rgba(190,240,255,0.55)'); gr.addColorStop(0.8, 'rgba(240,170,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.beginPath(); g.arc(16, 16, 15, 0, Math.PI * 2); g.fill();
+    const c = canvas(64, 64), g = c.getContext('2d');
+    // Opaque-cutout pickup bubble (billboardMat alphaTest 0.2): dark ink rim, clear mid-value aqua mass,
+    // stepped dark lower arc, and offset sharp white glint so it reads apart from dusk lamp globes in grayscale.
+    g.fillStyle = '#142438';
+    g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+    const gr = g.createRadialGradient(25, 23, 3, 32, 32, 26);
+    gr.addColorStop(0, '#B9F2FA');
+    gr.addColorStop(0.45, '#6ECFE3');
+    gr.addColorStop(0.85, '#3E9AB6');
+    gr.addColorStop(1, '#266886');
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.fill();
+    // Stepped dark lower crescent arc (high value contrast in grayscale)
+    g.fillStyle = '#132740';
+    for (let i = 0; i < 7; i++) {
+      const a = 0.16 * Math.PI + (i / 6) * 0.68 * Math.PI;
+      const r = 20.5;
+      const x = Math.round((32 + Math.cos(a) * r - 3.5) / 2) * 2;
+      const y = Math.round((32 + Math.sin(a) * r - 3.5) / 2) * 2;
+      g.fillRect(x, y, 7, 7);
+    }
+    // Thin bright lower-inner rim accent inside the dark stepped arc
+    g.strokeStyle = '#E9FBFF'; g.lineWidth = 2;
+    g.beginPath(); g.arc(32, 32, 16, 0.28 * Math.PI, 0.72 * Math.PI); g.stroke();
+    // Offset sharp upper-left stepped white glint + secondary spark
+    g.fillStyle = '#FFFFFF';
+    g.fillRect(16, 15, 11, 5);
+    g.fillRect(15, 20, 6, 7);
+    g.fillRect(28, 13, 4, 4);
     return c;
   },
 };
