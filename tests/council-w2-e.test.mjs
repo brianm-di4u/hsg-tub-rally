@@ -179,7 +179,7 @@ export const tests = [
       await t.game('step', 20);
       let tip = await tipOf(t);
       t.expect(!!tip, 'a tip shows during the countdown');
-      t.expect(touch ? /^Goal: finish first\. Drag the left side to steer\.$/.test(tip.text) : /^Goal: finish first\. Hold ↑ to push, ← → to steer\.$/.test(tip.text), 'the goal comes first, in words for this input: ' + (tip && tip.text));
+      t.expect(touch ? /^Wait for SCRUB! Auto-push starts on go; drag the left side to steer\.$/.test(tip.text) : /^Wait for SET, then hold ↑ just before SCRUB! for a boost\.$/.test(tip.text), 'launch timing comes first, in words for this input: ' + (tip && tip.text));
       t.expect(/^Skip tips/.test(tip.skip) && tip.r.height >= 44 - 8, 'a Skip tips control is visible: ' + tip.skip);
       t.expect((await t.page.evaluate(() => document.getElementById('hud-sr').textContent)) === tip.text, 'a screen reader is told the tip');
       const clash = await overlaps(t);
@@ -262,7 +262,7 @@ export const tests = [
     },
   },
   {
-    name: 'council E S2-01: finishing the first race marks the tips seen',
+    name: 'council E S2-01: finishing the first race saves completed tips and keeps unseen tips available',
     viewports: ['desktop'],
     async run(t) {
       await fresh(t);
@@ -279,7 +279,8 @@ export const tests = [
       }
       t.expect(done, 'the race finished');
       await t.game('act', 'input', null);
-      t.expect((await readSave(t)).settings.seenIntro === true, 'the finish saved that the tips were seen');
+      const sv = await readSave(t);
+      t.expect(sv.settings.seenIntro === false && Array.isArray(sv.settings.seenTips) && sv.settings.seenTips.includes('launch') && sv.settings.seenTips.includes('goal'), 'finish saves seen lessons without burning unseen tips: ' + JSON.stringify(sv.settings.seenTips));
       t.expect(!(await tipOf(t)), 'and the tip is gone');
     },
   },
@@ -384,6 +385,9 @@ export const tests = [
     async run(t) {
       await fresh(t, { ...OLD({ seenIntro: false, keys: { hop: ['KeyZ'], push: ['KeyI'] } }) });
       await startHuman(t); await t.game('step', 30);
+      const launch = await tipOf(t);
+      t.expect(launch && /hold I just before SCRUB!/i.test(launch.text), 'the launch tip uses the rebound push key: ' + (launch && launch.text));
+      await t.game('act', 'skipCountdown'); await t.game('step', 5);
       const tip = await tipOf(t);
       t.expect(tip && /Hold I to push/.test(tip.text), 'the goal tip uses the rebound push key: ' + (tip && tip.text));
     },

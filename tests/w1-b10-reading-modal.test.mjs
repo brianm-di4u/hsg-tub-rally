@@ -416,7 +416,7 @@ export const tests = [
       });
       t.log('tip-with-T-bound ' + JSON.stringify(tipBefore));
       t.equal(tipBefore.hidden, false, 'first tip is visible');
-      t.expect(/Hold T to push/.test(tipBefore.text), 'first tip agrees with remapped Push=T: ' + tipBefore.text);
+      t.expect(/hold T just before SCRUB!/.test(tipBefore.text), 'first tip agrees with remapped Push=T: ' + tipBefore.text);
       t.equal(tipBefore.skipLabel, 'Skip tips', 'Skip button omits (T) while T is bound to Push');
       t.equal(tipBefore.skipTabIndex, 0, 'Skip button is keyboard focusable when T conflicts');
       await t.shot('b10-tip-with-T-bound');

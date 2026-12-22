@@ -115,8 +115,12 @@ function stripLineComments(code) {
     if (c === '"' || c === "'" || c === '`') {
       end = skipQuoted(code, i);
       let lit = code.slice(i, end);
-      if (c === '`' && /\b(?:gl_FragColor|gl_Position|void main)\b/.test(lit)) {
-        lit = lit.replace(/\n[ \t]*\/\/[^\n]*/g, '');
+      if (c === '`') {
+        if (/\b(?:gl_FragColor|gl_Position|void main|uniform\s+(?:float|int|vec[234]|mat[234]|sampler2D)|varying\s+(?:float|vec[234])|(?:vec[234]|float)\s+\w+\s*\()/.test(lit)) {
+          lit = lit.replace(/\n[ \t]*\/\/[^\n]*/g, '').replace(/\n[ \t]+/g, '\n').replace(/\n{2,}/g, '\n');
+        } else if (/<[a-z]/i.test(lit) && !/<pre\b/i.test(lit)) {
+          lit = lit.replace(/\n[ \t]+/g, '\n');
+        }
       }
       out += lit; i = end; continue;
     }
@@ -127,7 +131,11 @@ function stripLineComments(code) {
     }
     if (c === '/' && code[i + 1] === '*') {
       end = code.indexOf('*/', i + 2); end = end < 0 ? code.length : end + 2;
-      out += code.slice(i, end); i = end; continue;
+      const cm = code.slice(i, end);
+      if (/License/i.test(cm)) out += cm;
+      else if (cm.includes('\n')) { out += '\n'; lineStart = true; }
+      else out += ' ';
+      i = end; continue;
     }
     out += c; i++;
   }

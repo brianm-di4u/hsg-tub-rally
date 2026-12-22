@@ -51,7 +51,7 @@ export const tests = [
         await t.waitFrames(2);
         await t.game('step', 20);
         const tip = await t.page.evaluate(() => { const e = document.querySelector('.hud-tip'); return e && !e.hidden ? e.firstChild.textContent : null; });
-        t.expect(/^Goal: finish first\. Drag the right side to steer\.$/.test(tip || ''), 'the first-run tip on a Mirrored layout: ' + tip);
+        t.expect(/^Wait for SCRUB! Auto-push starts on go; drag the right side to steer\.$/.test(tip || ''), 'the first-run tip on a Mirrored layout: ' + tip);
       }
     },
   },

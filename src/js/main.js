@@ -44,7 +44,7 @@ export const App = {
   track: null, world: null, sky: null, views: [], race: null, raceOpts: null,
   paused: false, testPaused: false, glLost: false, hostHold: false, hostFocus: null,
   acc: 0, time: 0, decoTime: 0, last: 0, loading: 0, prev: [], held: null,
-  wrongWay: makeWrongWay(),
+  wrongWay: makeWrongWay(), navStack: [],
   reducedMotion: false, lastDraw: -1, drawn: 0, throttled: 0, steps: 0, ready: false, lookBack: false,
   get motionTime() { return this.reducedMotion ? 0 : this.decoTime; },
 };
@@ -55,6 +55,35 @@ function resetWrongWay() {
     App.hud.wrongWay = false;
     if (App.hud.el.call.classList.contains('wrongway')) App.hud.clearCall();
   }
+}
+
+function captureScroll() {
+  return {
+    root: sr()?.scrollTop ?? 0,
+    sheet: qs('.sheet')?.scrollTop ?? 0,
+    grid: qs('.team-grid')?.scrollTop ?? 0,
+    info: qs('.team-info')?.scrollTop ?? 0,
+  };
+}
+function activeFocusSel() {
+  const e = document.activeElement;
+  if (!e || !sr()?.contains(e) || !e.dataset) return null;
+  const d = e.dataset;
+  if (d.act === 'set' && d.k && d.v) return `[data-k="${d.k}"][data-v="${d.v}"]`;
+  if (d.act === 'raceOpt' && d.k && d.v) return `[data-act="raceOpt"][data-k="${d.k}"][data-v="${d.v}"]`;
+  if (d.act === 'mirror' && d.v) return `[data-act="mirror"][data-v="${d.v}"]`;
+  if (d.act && d.id) return `[data-act="${d.act}"][data-id="${d.id}"]`;
+  if (d.act && d.a) return `[data-act="${d.act}"][data-a="${d.a}"]`;
+  if (d.act) return `[data-act="${d.act}"]`;
+  return null;
+}
+function makeBookmark(focus) {
+  const screen = curS();
+  if (!screen) return null;
+  return { screen, focus: focus || activeFocusSel(), scroll: captureScroll(), team: App.flow?.team, fact: App.pauseFact };
+}
+function pushBookmark(bm) {
+  if (bm && bm.screen) App.navStack.push(bm);
 }
 
 const $ = (s) => document.querySelector(s);
@@ -495,13 +524,16 @@ export async function startRace(opts = {}, tx) {
     }
   }
   A.cam.snap(); A.acc = 0; clearDriveEdges();
-  A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused;
+  A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused; A.navStack = [];
   setScene('race'); A.screens.hide(); setIntensity(0); playScene(sceneFor(o));
   playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'));
   document.body.classList.add('racing'); A.hud.root.classList.add('on'); A.hud.clearCall(); resetWrongWay(); $('#touch').style.display = '';
   A.hud.last = {}; A.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
   A.hud.lmT = 0; A.hud.el.lm.classList.remove('show'); A.lmSeen = new Set(); A.lmS = null;
-  if (tch()) { if (tips && tch().api) tch().tipStart(A.hud, () => setPreferences({ seenIntro: true })); else tch().tipStop(); }
+  if (tch()) {
+    if (tips && tch().api) tch().tipStart(A.hud, () => setPreferences({ seenIntro: true }), { seen: A.save.settings.seenTips || [], onProgress: (seenTips) => setPreferences({ seenTips }) });
+    else tch().tipStop();
+  }
   return A.race;
 }
 
@@ -526,6 +558,7 @@ function setScene(name) { App.scene = name; document.body.dataset.scene = name; 
 
 function gotoTitle() {
   cancelTx(); clrErr(); disarmResetSave(); resetWrongWay();
+  App.navStack = [];
   if (App.backGuard) App.backGuard.disarm();
   clearKarts();
   App.race = null;
@@ -608,7 +641,7 @@ function backGuardLive() {
 // may be trying to leave) and the pause menu says how to leave. The next Back leaves the page.
 function backCaught() {
   disarmResetSave();
-  releaseTouch();
+  releaseAllInputs();
   if (!backGuardLive()) return;
   const cur = App.screens.cur;
   if (cur && cur !== 'pause') { const b = App.screens.root.querySelector('[data-back]'); if (b) b.click(); return; }
@@ -649,7 +682,7 @@ function togglePause(force) {
   if (App.paused) { resetWrongWay(); releaseTouch(); stopHaptics(); App.acc = 0; if (App.hud.el.call.classList.contains('resuming')) App.hud.clearCall(); }
   else clearDriveEdges();
   if (App.paused) {
-    App.resumeT = 0;
+    App.resumeT = 0; App.navStack = [];
     const bMe = App.race.battle && App.race.karts[App.race.player];
     App.screens.app.battle = bMe;
     App.screens.app.battleInfo = App.race.battle ? {
@@ -783,13 +816,42 @@ function teamMode(st, tx) {
     const b = reuse ? App.row.bracket : makeBracket(TEAMS.find((t) => t.id === st.team).div, st.team, makeRng(seed));
     b.classId = st.classId; b.seed = seed;
     return txGo(() => ensureTrack('bathhouse-row'), () => {
+      pushBookmark(st.from);
       App.row = { team: st.team, bracket: b, heats: [], classId: st.classId, seed };
       loadCourse('bathhouse-row');
       show('rowIntro', { team: st.team, classId: st.classId, bracket: b, choosing: true });
     }, 'Rules of the Row', RMSG, () => teamMode(st), tx);
   }
-  if (st.mode === 'timetrial') return txGo(() => ensurePar(), () => show('courses', { list: builtCourses(), trial: true }), 'Time Trial par targets', TMSG, () => teamMode(st), tx);
+  if (st.mode === 'timetrial') return txGo(() => ensurePar(), () => { pushBookmark(st.from); show('courses', { list: builtCourses(), trial: true }); }, 'Time Trial par targets', TMSG, () => teamMode(st), tx);
   return (end(tx), Promise.resolve(null));
+}
+function popNav() {
+  const A = App, F = A.flow || {};
+  A.capture = null;
+  if (curS() === 'replaceCup') {
+    A.navStack = [];
+    titleTub();
+    show('title', { focus: '[data-act="continueCup"]', back: true });
+    return;
+  }
+  if (A.navStack.length) {
+    const fr = A.navStack.pop();
+    if (fr.screen === 'title') { titleTub(); show('title', { focus: fr.focus, scroll: fr.scroll, back: true }); return; }
+    if (fr.screen === 'teams') { showTeams(F.team || fr.team, true, { focus: fr.focus || '.tcard.sel', scroll: fr.scroll, back: true }); return; }
+    if (fr.screen === 'classes') { show('classes', { focus: F.choice || fr.focus || `[data-id="${F.classId || lastClass()}"]`, scroll: fr.scroll, back: true }); return; }
+    if (fr.screen === 'pause') { show('pause', { fact: A.pauseFact ?? fr.fact, focus: fr.focus, scroll: fr.scroll, back: true }); return; }
+    if (fr.screen === 'settings') { show('settings', { focus: fr.focus, scroll: fr.scroll, back: true }); return; }
+    show(fr.screen, { ...(fr.data || {}), focus: fr.focus, scroll: fr.scroll, back: true });
+    return;
+  }
+  if (A.scene === 'race' && A.paused) show('pause', { fact: A.pauseFact, back: true });
+  else if (curS() === 'controls') show('settings', { focus: '[data-act="controls"]', back: true });
+  else if (curS() === 'classes' || (curS() === 'courses' && F.mode === 'timetrial')) showTeams(F.team, true, { back: true });
+  else if (['courses', 'cups', 'rowIntro'].includes(curS())) show('classes', { focus: F.choice || `[data-id="${F.classId || lastClass()}"]`, back: true });
+  else {
+    const focus = curS() === 'teams' ? `[data-act="${F.mode}"]` : null;
+    titleTub(); show('title', { focus, back: true });
+  }
 }
 function onMenu(act, data = {}) {
   if (ASYNC.test(act) && txA) return txA.p;
@@ -799,8 +861,9 @@ function onMenu(act, data = {}) {
     const F = A.flow ||= {}; A.screens.app.flow = F; persistSave({ lastTeam: F.team });
     // A sibling may have replaced this profile since the preview opened.
     if (A.save.lastTeam !== F.team) { end(tx); showTeams(A.save.lastTeam, true); return null; }
-    if (F.mode === 'timetrial') return { mode: F.mode, team: F.team, classId: 'scald' };
-    end(tx); show('classes', { focus: F.choice || `[data-id="${F.classId || lastClass()}"]` }); return null;
+    const from = makeBookmark('.tcard.sel');
+    if (F.mode === 'timetrial') return { mode: F.mode, team: F.team, classId: 'scald', from };
+    end(tx); pushBookmark(from); show('classes', { focus: F.choice || `[data-id="${F.classId || lastClass()}"]` }); return null;
   }, teamMode);
   if (act === 'cls') return ltx((tx) => {
     const F = A.flow ||= {}, cid = data.id;
@@ -808,8 +871,9 @@ function onMenu(act, data = {}) {
     if (!CLASSES[cid] || !A.save.unlocked.classes.includes(cid)) return (end(tx), null);
     F.choice = `[data-id="${cid}"]`; F.classId = cid; persistSave({ lastClass: cid });
     if (availableTeam(A.save, F.team) !== F.team) { end(tx); showTeams(A.save.lastTeam, true); return null; }
-    if (F.mode === 'battle' || F.mode === 'row') return { mode: F.mode, team: F.team, classId: F.classId };
-    end(tx);
+    const from = makeBookmark(`[data-id="${cid}"]`);
+    if (F.mode === 'battle' || F.mode === 'row') return { mode: F.mode, team: F.team, classId: F.classId, from };
+    end(tx); pushBookmark(from);
     if (F.mode === 'gp') show('cups', { built: builtCourses().map((c) => c.id) });
     else show('courses', { list: builtCourses(), trial: F.mode === 'timetrial' });
     return null;
@@ -837,7 +901,7 @@ function selectMenu(act, data = {}) {
   const A = App, s = A.save, F = A.flow ||= {}, sa = A.screens.app, bc = builtCourses;
   switch (act) {
     case 'retryLoad': fail?.(); break;
-    case 'battle': case 'row': A.row = null; A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
+    case 'battle': case 'row': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.row = null; A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
     case 'rowStart': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.semis.find((p) => p.includes(F.team)), tasks: A.row.bracket.tasks, label: 'Semifinal', round: 'semifinal', classId: A.row.classId || F.classId, seed: A.row.seed }, { f: 'Rules of the Row' }); break;
     case 'badge': go({ mode: 'row', track: 'bathhouse-row', team: BADGE_TEAMS.includes(F.team) ? F.team : 'engine-six', heatTeams: BADGE_TEAMS, stops: false, label: 'Battle of the Badge', exhibition: true, classId: A.row?.classId || F.classId }, { f: 'Battle of the Badge' }); break;
     case 'rowIntroBack': show('rowIntro', { team: F.team, classId: A.row?.classId || F.classId, bracket: A.row.bracket, choosing: !A.row?.heats?.length }); break;
@@ -852,15 +916,15 @@ function selectMenu(act, data = {}) {
       break;
     }
     case 'fanVote': A.row.vote = data.id; showRowAwards(); qs('[data-act="fanVote"][aria-pressed="true"]')?.focus(); break;
-    case 'gp': case 'quick': case 'timetrial': A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; sa.setupOpen = null; showTeams(s.lastTeam); break;
-    case 'daily': show('daily', dailyView()); break;
+    case 'gp': case 'quick': case 'timetrial': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; sa.setupOpen = null; showTeams(s.lastTeam); break;
+    case 'daily': pushBookmark(makeBookmark('[data-act="daily"]')); show('daily', dailyView()); break;
     case 'dailyGo': {
       const p = A.dailyOffer;
       if (!p || p.date !== today()) { show('daily', { ...dailyView(), changed: true }); break; }
       go({ mode: 'quick', count: 8, track: p.track, team: p.team, classId: p.classId, laps: p.laps, seed: p.seed, daily: p.date }, { commit() { A.dailyOffer = null; } });
       break;
     }
-    case 'records': show('records', recordsView()); break;
+    case 'records': pushBookmark(makeBookmark('[data-act="records"]')); show('records', recordsView()); break;
     case 'team': showTeams(data.id); break;
     case 'course':
       // P-N06: the Quick Race setup
@@ -882,25 +946,28 @@ function selectMenu(act, data = {}) {
     // the laps, items and rivals chips under the Quick Race course list
     case 'raceOpt': {
       const v = data.v === 'true' ? true : data.v === 'false' ? false : +data.v;
-      setPreferences({ [data.k]: v }); show('courses', { list: bc(), trial: false });
-      foc(qs(`[data-act="raceOpt"][data-k="${data.k}"][data-v="${data.v}"]`));
+      setPreferences({ [data.k]: v });
+      show('courses', { list: bc(), trial: false, focus: `[data-act="raceOpt"][data-k="${data.k}"][data-v="${data.v}"]` });
       return A.saving;
     }
     // C4-14: the Race setup button opens and closes the chips on a phone
     case 'raceSetup':
       sa.setupOpen = qs('.setup-toggle')?.getAttribute('aria-expanded') !== 'true';
-      show('courses', { list: bc(), trial: false }); foc(qs('[data-act="raceSetup"]')); break;
+      show('courses', { list: bc(), trial: false, focus: '[data-act="raceSetup"]' }); break;
     // the Mirror switch on the course and cup screens
     case 'mirror':
       if (!s.unlocked.mirror) break;
       setPreferences({ mirror: data.v === 'true' });
-      curS() === 'cups' ? show('cups', { built: bc().map((c) => c.id) }) : show('courses', { list: bc(), trial: F.mode === 'timetrial' });
+      curS() === 'cups'
+        ? show('cups', { built: bc().map((c) => c.id), focus: `[data-act="mirror"][data-v="${data.v}"]` })
+        : show('courses', { list: bc(), trial: F.mode === 'timetrial', focus: `[data-act="mirror"][data-v="${data.v}"]` });
       return A.saving;
-    case 'help': sa.helpAll = false; show('help'); break;
+    case 'help': pushBookmark(makeBookmark('[data-act="help"]')); sa.helpAll = false; show('help'); break;
     case 'helpAll': sa.helpAll = !sa.helpAll; show('help', { focus: '[data-act="helpAll"]' }); break;
-    case 'credits': show('credits'); break;
+    case 'credits': pushBookmark(makeBookmark('[data-act="credits"]')); show('credits'); break;
     case 'controls': {
-      const retry = () => txGo(() => ensureTeach(), () => tch()?.api && controlsScreen(), 'Controls', 'Key settings unavailable. Retry or select Done.', retry);
+      const from = makeBookmark('[data-act="controls"]');
+      const retry = () => txGo(() => ensureTeach(), () => { if (tch()?.api) { pushBookmark(from); controlsScreen(); } }, 'Controls', 'Key settings unavailable. Retry or select Done.', retry);
       retry(); break;
     }
     case 'rebind': A.capture = data.a; controlsScreen({ capture: data.a }); break;
@@ -908,22 +975,16 @@ function selectMenu(act, data = {}) {
     case 'settings': {
       const from = curS();
       A.capture = null; A.prevScreen = from;
-      show('settings', { focus: from === 'controls' ? '[data-act="controls"]' : null });
+      if (from === 'controls') { popNav(); break; }
+      pushBookmark(makeBookmark('[data-act="settings"]'));
+      show('settings');
       break;
     }
-    case 'back':
-      if (A.scene === 'race' && A.paused) show('pause', { fact: A.pauseFact });
-      else if (curS() === 'classes' || (curS() === 'courses' && F.mode === 'timetrial')) showTeams(F.team, true);
-      else if (['courses', 'cups', 'rowIntro'].includes(curS())) show('classes', { focus: F.choice || `[data-id="${F.classId || lastClass()}"]` });
-      else {
-        // Keep my cup exits setup to Continue. Back from the roster restores its mode.
-        const focus = curS() === 'teams' ? `[data-act="${F.mode}"]` : null;
-        titleTub(); show('title', { focus });
-      }
-      break;
+    case 'back': popNav(); break;
     case 'continueCup': {
       const c = savedCup();
       if (!c) { refreshCup(); show('title'); break; }
+      A.navStack = [];
       setPreview(null);
       A.gp = { ...c, expected: c, recorded: c.round, eligible: c.eligible === true && !!c.runId && !c.id.startsWith('legacy-') };
       A.raceOpts = { team: c.team, classId: c.classId, seed: c.seed };
@@ -944,7 +1005,7 @@ function selectMenu(act, data = {}) {
     case 'set': {
       let v = data.v;
       if (v === 'true') v = true; else if (v === 'false') v = false; else if (data.k === 'hudScale' || data.k === 'volume' || data.k === 'musicVol') v = +v;
-      setPreferences({ [data.k]: v });
+      setPreferences(data.k === 'seenIntro' && v === false ? { seenIntro: false, seenTips: [] } : { [data.k]: v });
       if (data.k !== 'reducedMotion') show('settings', { focus: `[data-k="${data.k}"][data-v="${data.v}"]` });
       else { const b = qs(`[data-k="reducedMotion"][data-v="${String(App.reducedMotion)}"]`); foc(b); b?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
       return A.saving;
@@ -1011,10 +1072,10 @@ function recordsView() {
   return { courses, today: today(), streak: liveStreak(App.save.dailyStreak, today()) };
 }
 
-function showTeams(id, returning) {
+function showTeams(id, returning, extra = {}) {
   id = availableTeam(App.save, id);
   (App.flow || (App.flow = {})).team = id;
-  show('teams', { sel: id, focus: returning && '.tcard.sel' });
+  show('teams', { sel: id, focus: extra.focus ?? (returning && '.tcard.sel'), scroll: extra.scroll, back: extra.back });
   setPreview(id);
 }
 

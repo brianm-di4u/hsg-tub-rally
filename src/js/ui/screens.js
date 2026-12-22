@@ -35,9 +35,9 @@ const READ_LABELS = {
   rowResult: 'Standings and details',
 };
 
-// S4-22: what a pressed button sounds like: a chirp up, down for Back, and the dull tick of a locked card
+// S4-22 / W2-S4-01: confirm chirps up (down for Back), locked choices play a distinct quiet refusal cue
 function menuSound(b) {
-  if (b.dataset.act === 'locked') sfx('tick');
+  if (b.dataset.act === 'locked') sfx('refuse');
   else sfx('confirm', b.dataset.act === 'back');
 }
 
@@ -117,15 +117,32 @@ export class Screens {
   }
   show(name, data = {}) {
     const p = this.root.firstElementChild;
+    const applyScroll = (sc) => {
+      if (!sc) return;
+      if (sc.root != null) this.root.scrollTop = sc.root;
+      const sh = this.root.querySelector('.sheet'); if (sh && sc.sheet != null) sh.scrollTop = sc.sheet;
+      const gr = this.root.querySelector('.team-grid'); if (gr && sc.grid != null) gr.scrollTop = sc.grid;
+      const inf = this.root.querySelector('.team-info'); if (inf && sc.info != null) inf.scrollTop = sc.info;
+    };
     if (p && this.cur === name && ['settings','teams','cups','courses','controls','help'].includes(name)) {
+      const savedScroll = {
+        root: this.root.scrollTop,
+        sheet: p.querySelector('.sheet')?.scrollTop ?? 0,
+        grid: p.querySelector('.team-grid')?.scrollTop ?? 0,
+        info: p.querySelector('.team-info')?.scrollTop ?? 0,
+      };
       const draft = document.createElement('template');
       draft.innerHTML = TEMPLATES[name](this.app, data);
       if (name === 'controls') {
         p.querySelector('.sub').textContent = draft.content.querySelector('.sub').textContent;
         for (const key of draft.content.querySelectorAll('[data-a]')) {
           const live = p.querySelector('[data-a="' + key.dataset.a + '"]');
+          if (!live) continue;
           live.className = key.className; live.textContent = key.textContent;
+          live.dataset.capturing = key.dataset.capturing || '0';
+          live.setAttribute('aria-pressed', key.getAttribute('aria-pressed') || 'false');
         }
+        applyScroll(savedScroll);
         const who = data.capture || data.focus;
         const target = who ? p.querySelector('[data-a="' + who + '"]') : (p.contains(document.activeElement) ? document.activeElement : null);
         if (target && typeof target.focus === 'function') {
@@ -140,12 +157,14 @@ export class Screens {
           curCols.replaceWith(nextCols);
           nextCols.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
         }
+        applyScroll(savedScroll);
         const target = (data.focus && p.querySelector(data.focus)) || p.querySelector('[data-act="helpAll"]');
         if (target) { target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
         return;
       }
       const buttons = draft.content.querySelectorAll('[aria-pressed]');
       p.querySelectorAll('[aria-pressed]').forEach((b,i) => {
+        if (!buttons[i]) return;
         b.className = buttons[i].className;
         b.setAttribute('aria-pressed', buttons[i].getAttribute('aria-pressed'));
       });
@@ -169,6 +188,7 @@ export class Screens {
         old.setAttribute('aria-expanded', next.getAttribute('aria-expanded'));
         p.querySelector('.race-opts').hidden = draft.content.querySelector('.race-opts').hidden;
       }
+      applyScroll(savedScroll);
       const focusTarget = (data.focus && p.querySelector(data.focus)) || (p.contains(document.activeElement) ? document.activeElement : null);
       if (focusTarget && typeof focusTarget.focus === 'function') {
         focusTarget.focus({ preventScroll: true });
@@ -178,7 +198,10 @@ export class Screens {
     }
     // a screen redrawing itself (a chip pressed in Settings) is not a new screen
     const previous = this.cur;
-    if (previous !== name) { this.shownAt = performance.now(); this.spaceCarry = this.spaceDown; }
+    if (previous !== name) {
+      this.shownAt = performance.now(); this.spaceCarry = this.spaceDown;
+      for (const k in INPUT.menu) INPUT.menu[k] = false;
+    }
     this.cur = name;
     const html = TEMPLATES[name] ? TEMPLATES[name](this.app, data) : '';
     this.root.innerHTML = html + (name === 'teams' || name === 'title' ? '<div class="crew-stage" aria-hidden="true"></div>' : '');
@@ -204,16 +227,17 @@ export class Screens {
     document.body.dataset.screen = name;
     this.root.querySelectorAll('canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
     this.root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
+    applyScroll(data.scroll);
     // the screen's own choice of first button wins over the first one in the page (S2-13)
     const first = (data.focus && this.root.querySelector(data.focus)) || this.root.querySelector('[autofocus]') || this.root.querySelector('button');
-    this.root.querySelector('.tcard.sel')?.scrollIntoView({ block: 'nearest' });
+    if (!data.scroll) this.root.querySelector('.tcard.sel')?.scrollIntoView({ block: 'nearest' });
     first?.focus({ preventScroll: true });
     if (data.focus && first) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     // Move only the heading. Hit targets and the measured results panel stay put.
     this.entrance?.cancel();
     if (previous && previous !== name && !this.app.reducedMotion) {
       const heading = this.root.querySelector('.panel > canvas[data-pixel]:first-child, .logo');
-      const back = name === 'title' || name === 'pause' || previous === 'controls';
+      const back = data.back ?? (name === 'title' || name === 'pause' || previous === 'controls');
       this.entrance = heading?.animate?.([{ transform: 'translateX(' + (back ? -8 : 8) + 'px)' }, { transform: 'none' }], { duration: 135, easing: 'ease-out' });
     }
   }
@@ -289,7 +313,7 @@ const medalChip = (m) => (m > 0 ? `<b class="medal m${m}">${MEDAL_NAMES[m]}</b>`
 const mirrorRow = (app) => {
   const ok = app.save.unlocked.mirror === true, on = ok && app.save.settings.mirror === true;
   const chip = (v, label, cur) => `<button type="button" class="chip ${cur ? 'sel' : ''}" data-act="mirror" data-v="${v}" aria-pressed="${cur}">${label}</button>`;
-  return `<div class="set-row two mirror-row"><span>Mirror</span>${ok ? chip('false', 'Off', !on) + chip('true', 'On', on) + '<small>Same course, left for right. Signs read backwards.</small>' : '<button type="button" class="chip" data-act="locked" data-why="Win a cup on Scald to unlock Mirror." aria-disabled="true">Win a cup on Scald to unlock</button>'}</div>`;
+  return `<div class="set-row two mirror-row" role="group" aria-label="Mirror"><span>Mirror</span>${ok ? chip('false', 'Off', !on) + chip('true', 'On', on) + '<small>Same course, left for right. Signs read backwards.</small>' : '<button type="button" class="chip" data-act="locked" data-why="Win a cup on Scald to unlock Mirror." aria-disabled="true">Win a cup on Scald to unlock</button>'}</div>`;
 };
 const btn = (act, label, extra = '') => `<button type="button" class="mbtn" data-act="${act}" ${extra}>${label}</button>`;
 
@@ -804,26 +828,27 @@ ${rivalsHelp()}
   settings: (app) => {
     const s = app.save.settings;
     const opt = (name, val, label, cur) => `<button type="button" class="chip ${cur === val ? 'sel' : ''}" data-act="set" data-k="${name}" data-v="${val}" aria-pressed="${cur === val}">${label}</button>`;
+    const row = (label, body, cls = 'two') => `<div class="set-row${cls ? ' ' + cls : ''}" role="group" aria-label="${label}"><span>${label}</span>${body}</div>`;
     return `
     <div class="panel settings" role="dialog" aria-label="Settings">
       <canvas data-pixel="SETTINGS" data-scale="5"></canvas>
-      <div class="set-row"><span>Picture</span>${opt('res', 'native', 'Sharp', s.res)}${opt('res', 'crisp', '480p', s.res)}${opt('res', 'authentic', 'Retro 240p', s.res)}</div>
-      <div class="set-row"><span>Detail</span>${opt('quality', 'auto', 'Auto', s.quality)}${opt('quality', 'low', 'Low', s.quality)}${opt('quality', 'medium', 'Medium', s.quality)}${opt('quality', 'high', 'High', s.quality)}</div>
-      <div class="set-row two"><span>Auto-push</span>${opt('autoPush', 'true', 'On', String(s.autoPush))}${opt('autoPush', 'false', 'Off', String(s.autoPush))}</div>
-      <div class="set-row two touch-only"><span>Touch layout</span>${opt('lefty', 'false', 'Standard', String(s.lefty))}${opt('lefty', 'true', 'Mirrored', String(s.lefty))}</div>
-      <div class="set-row two"><span>Steer assist</span>${opt('steerAssist', 'true', 'On', String(s.steerAssist))}${opt('steerAssist', 'false', 'Off', String(s.steerAssist))}</div>
-      <div class="set-row two"><span>HUD size</span>${[['0.85', 'Small'], ['1', 'Medium'], ['1.15', 'Large']].map(([v, l]) => opt('hudScale', v, l, String(s.hudScale))).join('')}</div>
-      <div class="set-row two"><span>Sound</span>${opt('sound', 'true', 'On', String(s.sound))}${opt('sound', 'false', 'Off', String(s.sound))}</div>
-      <div class="set-row two"><span>Volume</span>${[['0.3', 'Quiet'], ['0.6', 'Normal'], ['1', 'Loud']].map(([v, l]) => opt('volume', v, l, s.volume < 0.45 ? '0.3' : s.volume < 0.8 ? '0.6' : '1')).join('')}</div>
-      <div class="set-row two"><span>Music</span>${opt('music', 'true', 'On', String(s.music))}${opt('music', 'false', 'Off', String(s.music))}</div>
-      <div class="set-row two"><span>Music level</span>${[['0.4', 'Low'], ['0.7', 'Medium'], ['1', 'Normal']].map(([v, l]) => opt('musicVol', v, l, s.musicVol < 0.55 ? '0.4' : s.musicVol < 0.85 ? '0.7' : '1')).join('')}</div>
-      <div class="set-row two"><span>Ambience</span>${opt('ambience', 'true', 'On', String(s.ambience))}${opt('ambience', 'false', 'Off', String(s.ambience))}</div>
+      ${row('Picture', opt('res', 'native', 'Sharp', s.res) + opt('res', 'crisp', '480p', s.res) + opt('res', 'authentic', 'Retro 240p', s.res), '')}
+      ${row('Detail', opt('quality', 'auto', 'Auto', s.quality) + opt('quality', 'low', 'Low', s.quality) + opt('quality', 'medium', 'Medium', s.quality) + opt('quality', 'high', 'High', s.quality), '')}
+      ${row('Auto-push', opt('autoPush', 'true', 'On', String(s.autoPush)) + opt('autoPush', 'false', 'Off', String(s.autoPush)))}
+      ${row('Touch layout', opt('lefty', 'false', 'Standard', String(s.lefty)) + opt('lefty', 'true', 'Mirrored', String(s.lefty)), 'two touch-only')}
+      ${row('Steer assist', opt('steerAssist', 'true', 'On', String(s.steerAssist)) + opt('steerAssist', 'false', 'Off', String(s.steerAssist)))}
+      ${row('HUD size', [['0.85', 'Small'], ['1', 'Medium'], ['1.15', 'Large']].map(([v, l]) => opt('hudScale', v, l, String(s.hudScale))).join(''))}
+      ${row('Sound', opt('sound', 'true', 'On', String(s.sound)) + opt('sound', 'false', 'Off', String(s.sound)))}
+      ${row('Volume', [['0.3', 'Quiet'], ['0.6', 'Normal'], ['1', 'Loud']].map(([v, l]) => opt('volume', v, l, s.volume < 0.45 ? '0.3' : s.volume < 0.8 ? '0.6' : '1')).join(''))}
+      ${row('Music', opt('music', 'true', 'On', String(s.music)) + opt('music', 'false', 'Off', String(s.music)))}
+      ${row('Music level', [['0.4', 'Low'], ['0.7', 'Medium'], ['1', 'Normal']].map(([v, l]) => opt('musicVol', v, l, s.musicVol < 0.55 ? '0.4' : s.musicVol < 0.85 ? '0.7' : '1')).join(''))}
+      ${row('Ambience', opt('ambience', 'true', 'On', String(s.ambience)) + opt('ambience', 'false', 'Off', String(s.ambience)))}
       ${s.sound === false && (s.music !== false || s.ambience !== false) ? '<p class="set-note" role="status">Sound is Off, so Music and Ambience are silent too.</p>' : ''}
-      <div class="set-row two"><span>Vibration</span>${opt('vibration', 'true', 'On', String(s.vibration))}${opt('vibration', 'false', 'Off', String(s.vibration))}</div>
-      <div class="set-row two"><span>Motion</span>${opt('reducedMotion', 'false', 'Full', String(app.reducedMotion))}${opt('reducedMotion', 'true', 'Reduced', String(app.reducedMotion))}</div>
+      ${row('Vibration', opt('vibration', 'true', 'On', String(s.vibration)) + opt('vibration', 'false', 'Off', String(s.vibration)))}
+      ${row('Motion', opt('reducedMotion', 'false', 'Full', String(app.reducedMotion)) + opt('reducedMotion', 'true', 'Reduced', String(app.reducedMotion)))}
       <p role="status" id="motion-note"></p>
-      <div class="set-row two"><span>Race tips</span>${opt('seenIntro', 'false', 'Show', String(s.seenIntro))}${opt('seenIntro', 'true', 'Hide', String(s.seenIntro))}</div>
-      <div class="set-row two"><span>Controls</span><button type="button" class="chip" data-act="controls">Change keys</button></div>
+      ${row('Race tips', opt('seenIntro', 'false', 'Show', String(s.seenIntro)) + opt('seenIntro', 'true', 'Hide', String(s.seenIntro)))}
+      ${row('Controls', '<button type="button" class="chip" data-act="controls">Change keys</button>')}
       <nav class="menu row">${btn('back', 'Done', 'data-back')}</nav>
     </div>`;
   },

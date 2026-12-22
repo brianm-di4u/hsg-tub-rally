@@ -13,6 +13,12 @@
   // ---- the wording of each tip, by the input in use (twelve words or fewer)
   function say(id, dev, auto, b, lefty) {
     const t = dev === 'touch', p = dev === 'gamepad';
+    if (id === 'launch') {
+      if (auto) return `Wait for SCRUB! Auto-push starts on go; drag the ${lefty ? 'right' : 'left'} side to steer.`;
+      if (t) return 'Wait for SET, then hold Push just before SCRUB! for a boost.';
+      if (p) return 'Wait for SET, then hold A just before SCRUB! for a boost.';
+      return `Wait for SET, then hold ${first(b, 'push')} just before SCRUB! for a boost.`;
+    }
     if (id === 'goal') return t ? `Goal: finish first. ${auto ? 'Drag' : 'Hold Push; drag'} the ${lefty ? 'right' : 'left'} side to steer.`
       : p ? 'Goal: finish first. Hold A to push, stick to steer.' : `Goal: finish first. Hold ${first(b, 'push')} to push, ${first(b, 'left')} ${first(b, 'right')} to steer.`;
     if (id === 'auto') return 'Auto-push is on. Hold Brake to stop; change it in Settings.';
@@ -32,15 +38,17 @@
     });
   };
   // Each tip: when it may appear, when doing the thing dismisses it, and the longest it stays (seconds).
+  // Countdown keeps launch timing separate; sustained Push starts only once driving begins (SCRUB!).
   const SEQ = [
-    { id: 'goal', go: () => true, end: (c) => c.race.time > 0.3 && c.me.vf > 5, max: 7 },
-    { id: 'auto', go: (c) => c.auto && c.dev === 'touch', end: (c) => c.brake, max: 5 },
-    { id: 'slide', go: (c, T) => T.steerT > 0.5 && c.race.time > 2 && c.me.vf > 8 && !c.me.drift, end: (c) => !!c.me.drift || c.hop, max: 7 },
-    { id: 'item', go: (c) => !!c.me.held, end: (c) => !c.me.held, max: 6 },
+    { id: 'launch', go: (c) => c.race.phase === 'countdown', end: (c) => c.race.phase !== 'countdown', max: 4, gap: 0 },
+    { id: 'goal', go: (c) => c.race.phase !== 'countdown', end: (c) => c.race.time > 0.3 && c.me.vf > 5, max: 7 },
+    { id: 'auto', go: (c) => c.race.phase !== 'countdown' && c.auto && c.dev === 'touch', end: (c) => c.brake, max: 5 },
+    { id: 'slide', go: (c, T) => c.race.phase !== 'countdown' && T.steerT > 0.5 && c.race.time > 2 && c.me.vf > 8 && !c.me.drift, end: (c) => !!c.me.drift || c.hop, max: 7 },
+    { id: 'item', go: (c) => c.race.phase !== 'countdown' && !!c.me.held, end: (c) => !c.me.held, max: 6 },
     { id: 'refill', go: (c) => nearRefill(c), end: (c) => (c.me.water.refillFx || 0) > 0.15, max: 6 },
-    { id: 'water', go: (c) => c.race.time > 4 && c.me.water.gal < 10, end: () => false, max: 5 },
+    { id: 'water', go: (c) => c.race.phase !== 'countdown' && c.race.time > 4 && c.me.water.gal < 10, end: () => false, max: 5 },
   ];
-  const T = { on: false, cur: null, said: null, shown: null, done: {}, age: 0, gap: 0, steerT: 0, el: null, txt: null, h: null, onSeen: null };
+  const T = { on: false, cur: null, said: null, shown: null, done: {}, age: 0, gap: 0, steerT: 0, el: null, txt: null, h: null, onSeen: null, onProgress: null };
   function dom(h) {
     if (T.el && T.el.isConnected) return;
     T.el = document.createElement('div'); T.el.className = 'hud-tip'; T.el.hidden = true;
@@ -60,16 +68,21 @@
     }
     T.el.hidden = false;
   }
-  function finish(id) { T.done[id] = true; T.cur = null; T.age = 0; T.gap = 0.8; T.shown = null; if (T.el) T.el.hidden = true; }
+  function finish(id, gap = 0.8) { T.done[id] = true; T.cur = null; T.age = 0; T.gap = gap; T.shown = null; if (T.el) T.el.hidden = true; }
   function end() { T.on = false; T.cur = null; if (T.el) T.el.hidden = true; }
 
   G.TR_TEACH = {
     api: null,
     keyName,
     say,
-    // tips run until the first race ends or the player skips them; onSeen writes the saved flag
-    tipStart(h, onSeen) { Object.assign(T, { on: true, h, onSeen, cur: null, said: null, shown: null, done: {}, age: 0, gap: 0, steerT: 0 }); dom(h); T.el.hidden = true; },
-    // once per sim step: c = { race, me, steer, hop, brake, dev, auto, binds, lefty }
+    // tips run across races until skipped or completed; seen carries prior completed tip IDs without burning unseen ones
+    tipStart(h, onSeen, opts = {}) {
+      const done = {};
+      for (const id of opts.seen || []) if (typeof id === 'string' && id) done[id] = true;
+      Object.assign(T, { on: true, h, onSeen, onProgress: opts.onProgress || null, cur: null, said: null, shown: null, done, age: 0, gap: 0, steerT: 0 });
+      dom(h); T.el.hidden = true;
+    },
+    // once per sim step: c = { race, me, steer, hop, brake, dev, auto, binds, lefty, wrongWay }
     tipStep(c) {
       if (!T.on) return;
       if (c.me.task || c.me.state === 'circle' || c.me.finished || c.wrongWay) {
@@ -82,19 +95,26 @@
       if (!T.cur) return;
       const s = SEQ.find((x) => x.id === T.cur);
       T.age += 1 / 60;
-      if (T.age > s.max || s.end(c)) finish(T.cur); else show(T.cur, c);
+      if (T.age > s.max || s.end(c)) finish(T.cur, s.gap ?? 0.8); else show(T.cur, c);
     },
     tipStop() { end(); },
     tipVisible() { return !!(T.on && T.cur && T.el && !T.el.hidden); },
     tipSkip() { if (!T.on) return false; end(); if (T.onSeen) T.onSeen(); return true; },
-    tipFinish() { if (!T.on) return; end(); if (T.onSeen) T.onSeen(); },
+    // Finish saves completed lessons without opting out of unseen lessons (CD-WF2-07).
+    tipFinish() {
+      if (!T.on) return;
+      const done = Object.keys(T.done);
+      end();
+      if (T.onProgress) T.onProgress(done);
+    },
     tipState() { return { on: T.on, tip: T.cur, text: T.cur && T.el && !T.el.hidden ? T.txt.textContent : '', done: Object.keys(T.done) }; },
     // ---- the Controls screen
     controlsHtml(app, d) {
       const b = G.TR_TEACH.api.get();
       const rows = ACTIONS.map(([a, label]) => {
         const keys = [...new Set((b[a] || []).map(keyName))].join(' or ');
-        return `<div class="set-row two"><span>${label}</span><button type="button" class="chip ${d.capture === a ? 'sel' : ''}" data-act="rebind" data-a="${a}">${d.capture === a ? 'Press a key...' : keys}</button></div>`;
+        const cap = d.capture === a;
+        return `<div class="set-row two" role="group" aria-label="${label}"><span>${label}</span><button type="button" class="chip ${cap ? 'sel' : ''}" data-act="rebind" data-a="${a}" data-capturing="${cap ? '1' : '0'}" aria-pressed="${cap}">${cap ? 'Press a key...' : keys}</button></div>`;
       }).join('');
       return `<div class="panel settings controls" role="dialog" aria-modal="true" aria-label="Controls">
       <canvas data-pixel="CONTROLS" data-scale="5"></canvas>

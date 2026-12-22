@@ -26,8 +26,8 @@ const touchDevice = () => { try { return !!window.matchMedia('(pointer: coarse)'
 
 export const DEFAULT_SAVE = () => ({
   v: 1,
-  // seenIntro: first-run tips shown (S2-01); older saves count as seen
-  settings: { sound: true, music: true, ambience: true, volume: 0.6, musicVol: 1, res: 'native', quality: 'auto', autoPush: touchDevice(), steerAssist: false, reducedMotion: null, hudScale: 1, keys: null, mirror: false, lefty: false, seenIntro: false, raceLaps: 3, raceItems: true, raceRivals: 7, vibration: touchDevice() },
+  // seenIntro: first-run tips shown (S2-01); older saves count as seen; seenTips tracks individual seen lessons
+  settings: { sound: true, music: true, ambience: true, volume: 0.6, musicVol: 1, res: 'native', quality: 'auto', autoPush: touchDevice(), steerAssist: false, reducedMotion: null, hudScale: 1, keys: null, mirror: false, lefty: false, seenIntro: false, seenTips: [], raceLaps: 3, raceItems: true, raceRivals: 7, vibration: touchDevice() },
   // rec: the unlock record's version. A save that has none was written before wave 2 and keeps everything it could use (see projection)
   unlocked: { teams: [], cups: ['bathhouse'], classes: ['splash', 'soak'], mirror: false, rec: 2 },
   // trackId → the complete winning race record, including its lap
@@ -170,6 +170,7 @@ function projection(raw) {
   st.hudScale = Number.isFinite(st.hudScale) && st.hudScale >= 0.7 && st.hudScale <= 1.4 ? st.hudScale : 1;
   st.keys = cleanKeys(st.keys);
   st.seenIntro = raw !== null && !(object(s.settings) && own(s.settings, 'seenIntro')) ? true : st.seenIntro === true;
+  st.seenTips = Array.isArray(st.seenTips) ? [...new Set(st.seenTips.filter((x) => typeof x === 'string' && x))] : [];
   st.volume = Number.isFinite(st.volume) ? Math.min(1, Math.max(0, st.volume)) : d.settings.volume;
   // how loud the music sits under the effects; 1 is the shipped mix
   st.musicVol = Number.isFinite(st.musicVol) ? Math.min(1, Math.max(0.1, st.musicVol)) : d.settings.musicVol;

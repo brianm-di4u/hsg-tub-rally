@@ -572,6 +572,7 @@ body .hud-task:not(.show) { visibility:hidden }
 .screens [aria-disabled=true] { opacity:1 }
 .screens .tcard.sel .tsw::after { content:'✓'; display:block; margin:-7px 0 0 27px; font-size:16px }
 .screens .chip.sel { box-shadow:inset 0 0 0 2px var(--steam),inset 0 -6px 0 var(--steam),0 3px 0 var(--ink) }
+.screens .chip[data-capturing="1"] { background:#2C210C; color:#FFF6C8; border-color:var(--gold); box-shadow:inset 0 0 0 3px var(--gold),0 3px 0 var(--ink) }
 .screens :is(.chip,.ccard,.tcard):not(.sel,.postcard) { border-color:#A6C8DA }
 .screens :is(.chip,.ccard,.tcard):focus { border-color:var(--ink) }
 .screens :is(.chip,.ccard,.tcard):active { border-style:double }

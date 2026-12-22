@@ -302,7 +302,7 @@ export const tests = [
       n = (await cues()).length;
       await t.page.click('.ccard[data-act="locked"]', { force: true }); // aria-disabled, but it answers a press
       await t.waitFrames(2);
-      t.expect((await since(n)).includes('tick') && !(await since(n)).some((c) => c.startsWith('confirm')), 'a locked card only ticks: ' + (await since(n)));
+      t.expect((await since(n)).includes('refuse') && !(await since(n)).includes('tick') && !(await since(n)).some((c) => c.startsWith('confirm')), 'a locked card plays distinct refuse cue: ' + (await since(n)));
       // the trophy: gold gets the full fanfare
       await t.game('act', 'menu', 'cup', { id: 'bathhouse' });
       await t.waitIdle(15000);
@@ -335,7 +335,7 @@ export const tests = [
       };
       // the median is judged; a single repeat may be 1.5 dB outside (the cues differ by 1 to 2 dB from repeat to repeat on purpose)
       const outside = (p, lo, hi) => p.filter((x) => x < lo / 1.19 || x > hi * 1.19).length;
-      for (const [c, args, lo, hi] of [['tick', [], 0.12, 0.3], ['confirm', [false], 0.12, 0.3], ['confirm', [true], 0.12, 0.3], ['trophy', [1], 0.2, 0.45], ['trophy', [2], 0.2, 0.45], ['trophy', [4], 0.2, 0.45]]) {
+      for (const [c, args, lo, hi] of [['tick', [], 0.12, 0.3], ['refuse', [], 0.12, 0.3], ['confirm', [false], 0.12, 0.3], ['confirm', [true], 0.12, 0.3], ['trophy', [1], 0.2, 0.45], ['trophy', [2], 0.2, 0.45], ['trophy', [4], 0.2, 0.45]]) {
         const p = await peaks('cue:' + c, args);
         const med = p[3];
         t.expect(med >= lo && med <= hi, c + ' ' + JSON.stringify(args) + ' median peak ' + med + ' (want ' + lo + ' to ' + hi + '): ' + p.join(', '));

@@ -36,7 +36,7 @@ const SOFT_CLIP = (() => {
 // music dips this much under the big cues
 const DUCK_DB = 6, DUCK_MS = 300;
 // Per-cue output trim, found with audioRender so every gameplay cue peaks 0.25 to 0.45 at the shipped volume.
-const CUE_TRIM = { quack: 3.48, splash: 13.2, steam: 7.8, snap: 4.727, whistle: 2.303, cheer: 7.3, bump: 6.03, pickup: 3.096, regrip: 3.096, ticket: 4.856, boost: 6.7, hit: 4.2, ready: 6.581, go: 4.4, menu: 16.265, tick: 11, confirm: 3.6, trophy: 2.2, lap: 2.55, finish: 2.2, finalLap: 3.66, charge: 8.188, land: 6.03, swish: 10.293, record: 2.35, unlock: 3.0, alert: 2.91, low: 3.42, dry: 5.42, fall: 10.3 };
+const CUE_TRIM = { quack: 3.48, splash: 13.2, steam: 7.8, snap: 4.727, whistle: 2.303, cheer: 7.3, bump: 6.03, pickup: 3.096, regrip: 3.096, ticket: 4.856, boost: 6.7, hit: 4.2, ready: 6.581, go: 4.4, menu: 16.265, tick: 11, refuse: 4.8, confirm: 3.6, trophy: 2.2, lap: 2.55, finish: 2.2, finalLap: 3.66, charge: 8.188, land: 6.03, swish: 10.293, record: 2.35, unlock: 3.0, alert: 2.91, low: 3.42, dry: 5.42, fall: 10.3 };
 const DUCKS = { boost: 1, hit: 1, finish: 1.9, trophy: 1.9, record: 1 };
 // the crowd roars on a lap, the last lap and the finish
 const SWELLS = { lap: 0.5, finalLap: 0.8, finish: 1 };
@@ -291,6 +291,10 @@ export const SFX = {
   // the menus (S4-22): a short tick when focus moves, a two-note chirp when a button is pressed (rising, or falling for Back),
   // and a trophy fanfare. They sit with 'menu', under the gameplay cues (UI_CUES in the tests).
   tick() { tone(1320, 0.035, { type: 'square', vol: 0.05, filter: 3200, det: 6 }); },
+  refuse() {
+    tone(250, 0.055, { type: 'triangle', vol: 0.075, slide: 0.72, filter: 850, det: 5 });
+    tone(185, 0.065, { type: 'triangle', vol: 0.065, at: 0.045, slide: 0.78, filter: 720, det: 5 });
+  },
   confirm(back = false) {
     const [a, b] = back ? [740, 520] : [660, 990];
     tone(a, 0.05, { type: 'square', vol: 0.06, filter: 3000, det: 6 }); tone(b, 0.09, { type: 'square', vol: 0.06, at: 0.055, filter: 3000, det: 6 }); tone(b * 2, 0.07, { type: 'sine', vol: 0.02, at: 0.055 });
