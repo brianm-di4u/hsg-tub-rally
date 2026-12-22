@@ -7,6 +7,7 @@ import { worldMat, litMat, matVariantKey } from './brickmat.js';
 import { tex, PROC } from './textures.js';
 import { texFromCanvas } from './n64mat.js';
 import { buildProp } from './props.js';
+import { OWNERS, tagOwner, disposeOnce } from './dispose.js';
 import { makeRng } from '../rng.js';
 import { WARM_T, HOT_T } from '../sim/kart.js';
 
@@ -204,33 +205,36 @@ export class Fx {
         }`,
       transparent: true, depthWrite: false,
     });
+    tagOwner(g, OWNERS.SESSION); tagOwner(pm, OWNERS.SESSION);
     this.points = new THREE.Points(g, pm); this.points.name = 'fx-points'; this.points.frustumCulled = false; this.points.visible = false;
     this.group.add(this.points);
     this.next = 0;
     // shared meshes & batched dynamic effects
-    this.bubbleTex = texFromCanvas(PROC.bubble(), { repeat: false, mips: false });
-    this.ticketTex = texFromCanvas(ticketCanvas(), { repeat: false, mips: false });
+    this.bubbleTex = tagOwner(texFromCanvas(PROC.bubble(), { repeat: false, mips: false }), OWNERS.SESSION);
+    this.ticketTex = tagOwner(texFromCanvas(ticketCanvas(), { repeat: false, mips: false }), OWNERS.SESSION);
     this.pool = {};
     this._litKey = matVariantKey();
     this.mats = {
-      lit: litMat({}),
-      bubble: billboardMat({ map: this.bubbleTex, alphaTest: 0.2, side: THREE.DoubleSide }),
-      ticket: billboardMat({ map: this.ticketTex, alphaTest: 0.5, side: THREE.DoubleSide }),
-      globe: new THREE.MeshBasicMaterial({ color: 0xbfefff, transparent: true, opacity: 0.35, depthWrite: false }),
-      slick: new THREE.MeshBasicMaterial({ color: 0x9b4dca, transparent: true, opacity: 0.75, depthWrite: false }),
+      lit: tagOwner(litMat({}), OWNERS.SESSION),
+      bubble: tagOwner(billboardMat({ map: this.bubbleTex, alphaTest: 0.2, side: THREE.DoubleSide }), OWNERS.SESSION),
+      ticket: tagOwner(billboardMat({ map: this.ticketTex, alphaTest: 0.5, side: THREE.DoubleSide }), OWNERS.SESSION),
+      globe: tagOwner(new THREE.MeshBasicMaterial({ color: 0xbfefff, transparent: true, opacity: 0.35, depthWrite: false }), OWNERS.SESSION),
+      slick: tagOwner(new THREE.MeshBasicMaterial({ color: 0x9b4dca, transparent: true, opacity: 0.75, depthWrite: false }), OWNERS.SESSION),
     };
     this.geos = this.buildGeos();
+    for (const geo of Object.values(this.geos)) tagOwner(geo, OWNERS.SESSION);
     this._initBatches();
     this.pickupMesh = null; this.ticketMesh = null; this.static = null;
+    this.booths = []; this.ticketLanes = []; this.featherCount = 0; this.checkerS = null; this.finishCones = [];
   }
   syncTier() {
     const key = matVariantKey();
     if (this._litKey === key) return;
     const old = this.mats.lit;
-    this.mats.lit = litMat({});
+    this.mats.lit = tagOwner(litMat({}), OWNERS.SESSION);
     this._litKey = key;
     if (this.litMesh) this.litMesh.material = this.mats.lit;
-    if (old && old.dispose) old.dispose();
+    disposeOnce(old, [OWNERS.SESSION, OWNERS.SCENE]);
   }
   _initBatches() {
     const T = this.T;
@@ -244,7 +248,7 @@ export class Fx {
         rad: LIT_RAD[k], cy: LIT_CY[k],
       };
     }
-    const lg = new T.BufferGeometry();
+    const lg = tagOwner(new T.BufferGeometry(), OWNERS.SESSION);
     this._litPos = new Float32Array(MAX_LIT_VERTS * 3);
     this._litNor = new Float32Array(MAX_LIT_VERTS * 3);
     this._litCol = new Float32Array(MAX_LIT_VERTS * 3);
@@ -296,21 +300,28 @@ export class Fx {
     }
     return list[i];
   }
+  // Detach and dispose per-race meshes (pickups, tickets, static judge stands/lanes/checker) while keeping session pools reusable.
+  clearRace() {
+    this.clear();
+    if (this.pickupMesh) { this.group.remove(this.pickupMesh); disposeOnce(this.pickupMesh.geometry); this.pickupMesh = null; }
+    if (this.ticketMesh) { this.group.remove(this.ticketMesh); disposeOnce(this.ticketMesh.geometry); this.ticketMesh = null; }
+    if (this.static) {
+      this.group.remove(this.static);
+      disposeOnce(this.static.geometry);
+      disposeOnce(this.static.material);
+      this.static = null;
+    }
+    this.booths = []; this.ticketLanes = []; this.featherCount = 0; this.checkerS = null; this.finishCones = [];
+  }
   // instanced billboards for pickups and tickets (positions fixed; visibility per frame via size)
   setRace(race, track) {
-    // judge booths placed this race: [x, z] (main.js clears crowds and trees around them)
-    this.booths = [];
-    this.ticketLanes = [];
-    this.featherCount = 0;
+    this.clearRace();
     this.checkerS = checkerSForRace(race, track);
-    this.finishCones = [];
     // seeded spray so review captures repeat exactly (a fresh sequence per race)
     this.rand = makeRng(race ? race.seed || 1 : 1).next;
     const T = this.T;
-    for (const m of [this.pickupMesh, this.ticketMesh, this.static]) if (m) { this.group.remove(m); m.geometry.dispose(); }
-    this.pickupMesh = this.ticketMesh = this.static = null;
     const mk = (list, mat, w, h) => {
-      const q = new T.InstancedBufferGeometry();
+      const q = tagOwner(new T.InstancedBufferGeometry(), OWNERS.SCENE);
       q.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
       q.setAttribute('uv', new T.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
       q.setIndex([0, 1, 2, 0, 2, 3]);
@@ -371,9 +382,24 @@ export class Fx {
         buildProp('cone', g, [cn.x, cn.y, cn.z], cn.yaw, 1);
       }
     }
-    if (g.count) { this.static = new T.Mesh(g.build(T), worldMat({ pattern: 'studs', gloss: 0.6 })); this.static.name = 'fx-static'; this.static.userData.caster = true; this.group.add(this.static); }
+    if (g.count) {
+      const sg = tagOwner(g.build(T), OWNERS.SCENE);
+      const sm = tagOwner(worldMat({ pattern: 'studs', gloss: 0.6 }), OWNERS.SCENE);
+      this.static = new T.Mesh(sg, sm); this.static.name = 'fx-static'; this.static.userData.caster = true; this.group.add(this.static);
+    }
     this.bobT = 0;
     this.emitAcc = 0;
+  }
+  dispose() {
+    this.clearRace();
+    this.scene?.remove?.(this.group);
+    disposeOnce(this.points?.geometry, [OWNERS.SESSION]);
+    disposeOnce(this.points?.material, [OWNERS.SESSION]);
+    disposeOnce(this.litMesh?.geometry, [OWNERS.SESSION]);
+    for (const geo of Object.values(this.geos || {})) disposeOnce(geo, [OWNERS.SESSION]);
+    for (const mat of Object.values(this.mats || {})) disposeOnce(mat, [OWNERS.SESSION]);
+    disposeOnce(this.bubbleTex, [OWNERS.SESSION]);
+    disposeOnce(this.ticketTex, [OWNERS.SESSION]);
   }
   burst(x, y, z, n, col, opts = {}) {
     const spd = opts.speed ?? 3, up = opts.up ?? 3, size = opts.size ?? 0.18, life = opts.life ?? 0.7, grav = opts.grav ?? 14;

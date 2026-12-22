@@ -10,6 +10,7 @@ const PART = { body: 0, wheel_0: 1, wheel_1: 2, wheel_2: 3, wheel_3: 4, flag: 5,
 for (let i = 0; i < 4; i++) Object.assign(PART, { [`att${i}_torso`]: 11 + i * 3, [`att${i}_leg_l`]: 12 + i * 3, [`att${i}_leg_r`]: 13 + i * 3 });
 
 import { TEAM_BY_ID } from '../data/teams.js';
+import { OWNERS, tagOwner } from './dispose.js';
 
 let pack = null, buf = null, atlas = null, loading = null;
 const views = new Map();
@@ -33,6 +34,7 @@ export function loadCrew(THREE) {
     // glTF UVs: origin at the top left, so no flip
     atlas = new THREE.Texture(img);
     atlas.flipY = false; atlas.colorSpace = THREE.NoColorSpace; atlas.anisotropy = 4; atlas.needsUpdate = true;
+    tagOwner(atlas, OWNERS.CACHE);
     pack = C; buf = out;
     return true;
   })().catch((e) => { console.warn('crew pack unavailable; using the built-in crews', e); return false; });

@@ -157,9 +157,20 @@ function stripLineComments(code) {
       end = skipRegex(code, i);
       if (end > 0) { out += code.slice(i, end); lastTok = '/'; i = end; continue; }
     }
-    if ((c === ' ' || c === '\t') && (lastTok === ',' || lastTok === ';')) { i++; continue; }
+    if (c === ' ' || c === '\t') {
+      let j = i;
+      while (j < code.length && (code[j] === ' ' || code[j] === '\t')) j++;
+      const nxt = code[j] || '';
+      const dropAfter = lastTok === ',' || lastTok === ';' || lastTok === '(' || lastTok === '[' || lastTok === '{' || lastTok === ':';
+      const dropBefore = nxt === ')' || nxt === ']' || nxt === '}' || nxt === ',' || nxt === ';' || nxt === '\n'
+        || (nxt === '{' && (lastTok === ')' || lastTok === '>'))
+        || (nxt === '=' && /[\w$)\]]/.test(lastTok))
+        || (lastTok === '=' && nxt !== '=' && nxt !== '>');
+      if (dropAfter || dropBefore) { i = j; continue; }
+      out += ' '; i = j; continue;
+    }
     out += c;
-    if (c !== ' ' && c !== '\t') lastTok = c;
+    lastTok = c;
     i++;
   }
   return out;

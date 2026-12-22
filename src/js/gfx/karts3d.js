@@ -13,6 +13,7 @@ import { Geo, hex, mul, mix } from './geom.js';
 import { partMat, MAX_PARTS, shadowsOn, PAL } from './brickmat.js';
 import { partDepthMat } from './shadows.js';
 import { crewReady, buildCrewGeo, crewAtlas, crewPivots } from './crew3d.js';
+import { OWNERS, tagOwner, disposeOnce, disposeTree } from './dispose.js';
 import { TEAM_BY_ID, TEAMS, DIVISIONS } from '../data/teams.js';
 
 // part indices
@@ -121,7 +122,7 @@ export function printAtlas(THREE) {
   TEAMS.forEach((t) => {
     for (const [cell, draw] of [[teamCell(t.id), drawUniform], [backCell(t.id), drawBack]]) { const [cx, cy] = cell; x.save(); x.beginPath(); x.rect(cx * CELL, cy * CELL, CELL, CELL); x.clip(); x.translate(cx * CELL, cy * CELL); draw(x, t); x.restore(); }
   });
-  atlasTex = new THREE.CanvasTexture(c);
+  atlasTex = tagOwner(new THREE.CanvasTexture(c), OWNERS.CACHE);
   atlasTex.colorSpace = THREE.NoColorSpace;
   atlasTex.anisotropy = 4;
   return atlasTex;
@@ -358,21 +359,25 @@ function syncCargo(geo, items) {
 // soft contact shadows under each pusher's supporting foot, for all tubs in one instanced draw
 export class FootBlobs {
   constructor(THREE, max = 64) {
-    const g = new THREE.PlaneGeometry(0.66, 0.66); g.rotateX(-Math.PI / 2);
+    const g = tagOwner(new THREE.PlaneGeometry(0.66, 0.66), OWNERS.SESSION); g.rotateX(-Math.PI / 2);
     this.alphaArr = new Float32Array(max);
     this.alphaAttr = new THREE.InstancedBufferAttribute(this.alphaArr, 1);
     g.setAttribute('aAlpha', this.alphaAttr);
-    const mat = new THREE.ShaderMaterial({
+    const mat = tagOwner(new THREE.ShaderMaterial({
       uniforms: { uBaseA: { value: 0.42 } },
       vertexShader: 'attribute float aAlpha;varying vec2 vP;varying float vA;void main(){vP=position.xz*3.0303;vA=aAlpha;vec4 mv=vec4(position,1.0);\n#ifdef USE_INSTANCING\nmv=instanceMatrix*mv;\n#endif\ngl_Position=projectionMatrix*modelViewMatrix*mv;}',
       fragmentShader: 'uniform float uBaseA;varying vec2 vP;varying float vA;void main(){float r=length(vP);if(r>1.0)discard;float t=clamp((r-0.0625)/0.9375,0.0,1.0);float a=(t<0.55?mix(1.0,0.75,t/0.55):mix(0.75,0.0,(t-0.55)/0.45))*vA*uBaseA;if(a<0.004)discard;gl_FragColor=vec4(0.0,0.0,0.0,a);}',
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
-    });
+    }), OWNERS.SESSION);
     this.mesh = new THREE.InstancedMesh(g, mat, max);
     this.mesh.renderOrder = 1; this.mesh.frustumCulled = false; this.mesh.count = 0;
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.p = new THREE.Vector3();
     this.s = new THREE.Vector3(); this.nv = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
     this.prev = new Float64Array(max * 8); this.max = max;
+  }
+  dispose() {
+    disposeOnce(this.mesh?.geometry, [OWNERS.SESSION]);
+    disposeOnce(this.mesh?.material, [OWNERS.SESSION]);
   }
   set(views) {
     this.mesh.material.uniforms.uBaseA.value = shadowsOn() ? 0.3 : 0.44;
@@ -455,10 +460,10 @@ export class KartView {
     // Low uses LOD 2 (with restored torso print atlas UVs) for both hero and rivals to stay inside per-asset budgets
     const pk = crewReady() && buildCrewGeo(THREE, teamId, LOD[0]), pf = pk && buildCrewGeo(THREE, teamId, LOD[1]), packed = !!(pk && pf);
     const near = packed ? pk : buildKartGeo(THREE, teamId, DETAIL), far = packed ? pf : buildKartGeo(THREE, teamId, FAR);
-    this.near = near.geo; this.farGeo = far.geo; far.water.dispose();
+    this.near = tagOwner(near.geo, OWNERS.VIEW); this.farGeo = tagOwner(far.geo, OWNERS.VIEW); far.water.dispose();
     this.pv = packed ? packPivots() : LEGACY_PIVOTS;
     const ghost = opts.ghost ? { transparent: true, alpha: 0.42, depthWrite: false } : {};
-    this.mat = partMat({ map: packed ? crewAtlas() : printAtlas(THREE), decal: true, ...ghost });
+    this.mat = tagOwner(partMat({ map: packed ? crewAtlas() : printAtlas(THREE), decal: true, ...ghost }), OWNERS.VIEW);
     this.mesh = new THREE.Mesh(this.near, this.mat);
     // Vertices are stored relative to different pivots. Bound every rigid pose for both
     // the chase and the sun camera, keeping the original centres for transparent sorting.
@@ -473,21 +478,20 @@ export class KartView {
     // (opaque on Low: blending costs more than it shows at that size)
     // (a moderate gloss: at 0.95 the sheet mirrored the sky at chase angles and read as an empty white tub)
     // double-sided: the exported sheet faces down, so one-sided it was culled from above and every tub looked empty
-    const wm = partMat({ side: THREE.DoubleSide, ...(clearWater || opts.ghost ? { transparent: true, alpha: opts.ghost ? 0.3 : 0.86, depthWrite: false, gloss: 0.55, water: !opts.ghost } : { gloss: 0.55 }) });
+    const wm = tagOwner(partMat({ side: THREE.DoubleSide, ...(clearWater || opts.ghost ? { transparent: true, alpha: opts.ghost ? 0.3 : 0.86, depthWrite: false, gloss: 0.55, water: !opts.ghost } : { gloss: 0.55 }) }), OWNERS.VIEW);
     // the water steps aside with its tub
     wm.uniforms.uParts = this.mat.uniforms.uParts; wm.uniforms.uFade = this.mat.uniforms.uFade;
-    this.water = new THREE.Mesh(near.water, wm);
+    this.water = new THREE.Mesh(tagOwner(near.water, OWNERS.VIEW), wm);
     this.water.renderOrder = 3;
     this.mesh.add(this.water);
-    // callers dispose `geo` when the tub leaves the scene
-    this.geo = {
-      dispose: () => {
-        this.near.dispose(); this.farGeo.dispose(); this.water.geometry.dispose();
-        this.shadow.geometry.dispose(); this.shadow.material.dispose();
-        if (this.charge) { this.charge.geometry.dispose(); this.charge.material.dispose(); }
-      },
-    };
-    if (!opts.ghost) { this.mesh.userData.caster = true; this.mesh.userData.depthMat = partDepthMat(THREE, this.mat.uniforms.uParts, MAX_PARTS); this.mesh.userData.depthGeo = this.farGeo; }
+    this._disposed = false;
+    // callers dispose `geo` (or call view.dispose()) when the tub leaves the scene
+    this.geo = { dispose: () => this.dispose() };
+    if (!opts.ghost) {
+      this.mesh.userData.caster = true;
+      this.mesh.userData.depthMat = tagOwner(partDepthMat(THREE, this.mat.uniforms.uParts, MAX_PARTS), OWNERS.VIEW);
+      this.mesh.userData.depthGeo = this.farGeo;
+    }
     this.wheelA = 0; this.roll = 0; this.pitch = 0; this.driftVis = 0; this.circleA = 0;
     this.wasAir = false; this.landT = 0;
     this.cargoMask = -1;
@@ -499,9 +503,9 @@ export class KartView {
     this.footCache = [0, 1, 2, 3].map(() => ({ tr: null, x: 1e9, z: 1e9, s: -1, h: 0, nx: 0, ny: 1, nz: 0 }));
     this.tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), v: new THREE.Vector3(), s: new THREE.Vector3(1, 1, 1), body: new THREE.Quaternion(), spin: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) };
     // soft contact shadow + team/player ground ring (and player outline) combined in one anti-aliased quad draw
-    const sg = new THREE.PlaneGeometry(2, 2);
+    const sg = tagOwner(new THREE.PlaneGeometry(2, 2), OWNERS.VIEW);
     sg.rotateX(-Math.PI / 2);
-    const sm = new THREE.ShaderMaterial({
+    const sm = tagOwner(new THREE.ShaderMaterial({
       uniforms: {
         uBlobA: { value: 0.4 },
         uRingCol: { value: new THREE.Color(PLAYER_GOLD) },
@@ -537,19 +541,31 @@ export class KartView {
           gl_FragColor = vec4(col, a);
         }`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
-    });
+    }), OWNERS.VIEW);
     this.shadow = new THREE.Mesh(sg, sm);
     this.shadow.scale.set(1.3, 1, 1.9);
     this.shadow.renderOrder = 2;
   }
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    disposeOnce(this.near);
+    disposeOnce(this.farGeo);
+    disposeOnce(this.mat);
+    disposeOnce(this.mesh?.userData?.depthMat);
+    disposeTree(this.mesh);
+    disposeTree(this.shadow);
+  }
   // the player's tub in a pack: a team-colour ring on the road around it (outlined in black), and a small marker
   // just over the captain's hat (a marker any higher lands on the rival ahead in the chase view)
   showMarker(teamId) {
+    if (this.marker) { this.showRing(teamId); return; }
     const THREE = this.THREE;
-    const g = new THREE.ConeGeometry(0.17, 0.28, 4); g.rotateX(Math.PI); g.rotateY(Math.PI / 4);
+    const g = tagOwner(new THREE.ConeGeometry(0.17, 0.28, 4), OWNERS.VIEW); g.rotateX(Math.PI); g.rotateY(Math.PI / 4);
     // the player's arrow and ring are one fixed gold whatever the team, so no rival's ring can outshine them
-    this.marker = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(PLAYER_GOLD), fog: false }));
-    const edge = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.36, 4).rotateX(Math.PI).rotateY(Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0x1e1b18, side: THREE.BackSide, fog: false }));
+    this.marker = new THREE.Mesh(g, tagOwner(new THREE.MeshBasicMaterial({ color: new THREE.Color(PLAYER_GOLD), fog: false }), OWNERS.VIEW));
+    const eg = tagOwner(new THREE.ConeGeometry(0.22, 0.36, 4).rotateX(Math.PI).rotateY(Math.PI / 4), OWNERS.VIEW);
+    const edge = new THREE.Mesh(eg, tagOwner(new THREE.MeshBasicMaterial({ color: 0x1e1b18, side: THREE.BackSide, fog: false }), OWNERS.VIEW));
     this.marker.add(edge);
     this.marker.position.set(0, 2.2, 0);
     this.mesh.add(this.marker);
@@ -572,7 +588,7 @@ export class KartView {
   showCharge() {
     if (this.charge) return;
     const THREE = this.THREE;
-    const cm = new THREE.ShaderMaterial({
+    const cm = tagOwner(new THREE.ShaderMaterial({
       uniforms: { uFill: { value: 0 }, uWarm: { value: WARM_T / HOT_T }, uStage: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 0 } },
       vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform float uFill; uniform float uWarm; uniform float uStage; uniform vec3 uCol; uniform float uA; varying vec2 vP;
@@ -591,8 +607,8 @@ export class KartView {
           gl_FragColor = vec4(col, uA);
         }`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
-    });
-    this.charge = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.18, 48).rotateX(-Math.PI / 2), cm);
+    }), OWNERS.VIEW);
+    this.charge = new THREE.Mesh(tagOwner(new THREE.RingGeometry(1.0, 1.18, 48).rotateX(-Math.PI / 2), OWNERS.VIEW), cm);
     this.charge.position.y = 0.012; this.charge.renderOrder = 3; this.charge.visible = false;
     this.shadow.add(this.charge);
   }

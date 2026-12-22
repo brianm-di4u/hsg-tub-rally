@@ -15,6 +15,7 @@ import { setShadowDefault, setLite, setAlphaCoverage, setBevel, setFocus, matVar
 import { labKartGeo, labCrowd, labStats } from './gfx/perflab.js';
 import { loadPackTextures } from './gfx/textures.js';
 import { loadModel, cloneModel, hasModel, decodeModelPack } from './gfx/models.js';
+import { OWNERS, tagOwner, disposeOnce, disposeTree } from './gfx/dispose.js';
 import { Track } from './sim/track.js';
 import { landmarkPose } from './sim/landmarks.js';
 import { makeRace, stepRace, finishRace, advanceFinish, humanWin, makeWrongWay, stepWrongWay, DT, COUNTDOWN } from './sim/race.js';
@@ -401,12 +402,18 @@ function placeLandmarks(track, world) {
   }
 }
 
-function disposeTree(o) { o.traverse((n) => { if (n.geometry) n.geometry.dispose(); }); }
-
 function clearKarts() {
   const sc = App.renderer.scene;
-  for (const v of App.views) { sc.remove(v.mesh); sc.remove(v.shadow); v.geo.dispose(); }
+  for (const v of App.views) { sc.remove(v.mesh); sc.remove(v.shadow); v.dispose(); }
   App.views = [];
+  if (App.footBlobs) App.footBlobs.set([]);
+}
+
+function clearGhosts() {
+  const sc = App.renderer.scene;
+  if (App.ghostView) { sc.remove(App.ghostView.mesh); App.ghostView.dispose(); App.ghostView = null; }
+  if (App.parView) { sc.remove(App.parView.mesh); App.parView.dispose(); App.parView = null; }
+  App.ghost = App.par = null;
 }
 
 // Today's date key (local), or the one a test set; and the Daily Race for it
@@ -484,6 +491,7 @@ export async function startRace(opts = {}, tx) {
     throw e;
   }
   end(tx); clrErr(); disarmResetSave(); tx.commit?.(o); A.raceOpts = o; setPreview(null);
+  if (window.TR_FINALE?.endPodium) window.TR_FINALE.endPodium();
   // C4-03: a race that held its frame rate with room to spare lets this scene be built one tier higher
   const up = A.governor.climb((A.save.settings.quality || 'auto') === 'auto');
   if (up) climbTier(up);
@@ -491,7 +499,7 @@ export async function startRace(opts = {}, tx) {
   // Apply the effective tier before building the world and crews so a mid-race step-down takes full effect.
   applyTier(A.tier);
   const track = loadCourse(o.track), sc = A.renderer.scene, T = window.THREE;
-  clearKarts(); setMirror(o.mirror); A.builtTier = A.tier;
+  clearKarts(); clearGhosts(); setMirror(o.mirror); A.builtTier = A.tier;
   const count = o.mode === 'timetrial' ? 1 : (o.count ?? 8);
   if (o.mode === 'battle') A.race = makeBattle(track, { human: o.team, seed: o.seed, classId: o.classId, autoplay: o.autoplay, count: o.count });
   else if (o.mode === 'row') A.race = makeHeat(track, { teams: o.heatTeams, human: o.team, seed: o.seed, stops: o.stops, tasks: o.tasks, label: o.label, round: o.round, exhibition: o.exhibition, autoplay: o.autoplay, classId: o.classId });
@@ -515,9 +523,7 @@ export async function startRace(opts = {}, tx) {
   A.hud.last.map = '';
   if (A.world) clearAround(A.world, A.fx.booths);
   // Time Trial: record this run; race the saved best as a see-through ghost
-  if (A.ghostView) { sc.remove(A.ghostView.mesh); A.ghostView.geo.dispose(); A.ghostView = null; }
-  if (A.parView) { sc.remove(A.parView.mesh); A.parView.geo.dispose(); A.parView = null; }
-  A.rec = A.ghost = A.par = A.trialResult = A.dailyResult = null; A.newRecord = false;
+  A.rec = A.trialResult = A.dailyResult = null; A.newRecord = false;
   const mt = o.mode === 'timetrial' && medalTimes(o.track);
   A.hud.setPar(mt ? mt.gold : null);
   if (o.mode === 'timetrial') {
@@ -530,7 +536,9 @@ export async function startRace(opts = {}, tx) {
       try {
         A.par = unpackPar(par, (x, z, h) => track.surface(x, z, h));
         A.parView = new KartView(T, par.team, { ghost: true });
-        const gem = new T.Mesh(new T.ConeGeometry(0.17, 0.28, 4).rotateX(Math.PI), new T.MeshBasicMaterial({ color: 0xF2C230, fog: false }));
+        const gemGeo = tagOwner(new T.ConeGeometry(0.17, 0.28, 4).rotateX(Math.PI), OWNERS.VIEW);
+        const gemMat = tagOwner(new T.MeshBasicMaterial({ color: 0xF2C230, fog: false }), OWNERS.VIEW);
+        const gem = new T.Mesh(gemGeo, gemMat);
         gem.position.set(0, 2.2, 0); A.parView.mesh.add(gem); sc.add(A.parView.mesh);
       } catch { A.par = A.parView = null; }
     }
@@ -555,11 +563,15 @@ async function perfLab(o = {}) {
   await startRace({ track: o.track || 'bathhouse-row', team: 'engine-six', seed: 3, autoplay: true, count: o.tubs ?? 8, mode: 'quick' });
   const THREE = window.THREE, out = { tubTris: null, crowdTris: 0 };
   if (o.lod != null) {
-    const geo = labKartGeo(THREE, o.lod);
-    for (const v of App.views) { v.geo.dispose(); v.mesh.geometry = geo; v.geo = geo; }
+    const geo = tagOwner(labKartGeo(THREE, o.lod), OWNERS.VIEW);
+    for (const v of App.views) {
+      disposeOnce(v.near); disposeOnce(v.farGeo);
+      v.near = v.farGeo = v.mesh.geometry = geo;
+      if (v.mesh.userData) v.mesh.userData.depthGeo = geo;
+    }
     out.tubTris = geo.attributes.position.count / 3;
   }
-  if (o.crowd) { const c = labCrowd(THREE, App.track, o.crowd, o.crowdLod ?? 1); App.world.add(c.mesh); out.crowdTris = c.tris; }
+  if (o.crowd) { const c = labCrowd(THREE, App.track, o.crowd, o.crowdLod ?? 1); tagOwner(c.mesh.geometry, OWNERS.SCENE); tagOwner(c.mesh.material, OWNERS.SCENE); App.world.add(c.mesh); out.crowdTris = c.tris; }
   if (o.boards === false) App.world.children.forEach((m) => { if (m.name.startsWith('boards:')) m.visible = false; });
   return out;
 }
@@ -572,7 +584,12 @@ function gotoTitle() {
   cancelTx(); clrErr(); disarmResetSave(); resetWrongWay();
   App.navStack = [];
   if (App.backGuard) App.backGuard.disarm();
+  if (window.TR_FINALE?.endPodium) window.TR_FINALE.endPodium();
   clearKarts();
+  clearGhosts();
+  if (App.fx) App.fx.clearRace();
+  App.frameEvents.length = 0;
+  App.rec = null;
   App.race = null;
   App.paused = false;
   setScene('title');
@@ -1100,8 +1117,8 @@ function setPreview(teamId) {
     camera.clearViewOffset();
   }
   if (App.preview && App.preview.team === teamId) return;
-  if (App.preview) { App.renderer.scene.remove(App.preview.view.mesh); App.renderer.scene.remove(App.preview.view.shadow); App.preview.view.geo.dispose(); App.preview = null; }
-  if (!teamId) return;
+  if (App.preview) { App.renderer.scene.remove(App.preview.view.mesh); App.renderer.scene.remove(App.preview.view.shadow); App.preview.view.dispose(); App.preview = null; }
+  if (!teamId) { if (App.footBlobs) App.footBlobs.set([]); return; }
   const view = new KartView(window.THREE, teamId, { hero: true });
   App.renderer.scene.add(view.mesh); App.renderer.scene.add(view.shadow);
   App.preview = { team: teamId, view, k: { id: 0, vf: 0, yawRate: 0, drift: 0, steer: 0, boostT: 0, air: false, state: 'run', items: { towel: true, mat: true, soap: true, loofah: true }, runPhase: 0, water: { gal: 38, cap: 38, tf: 0, tr: 0 } } };

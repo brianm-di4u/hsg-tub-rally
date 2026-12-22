@@ -299,13 +299,14 @@
   }
   function endPodium() {
     const P = S.pod; if (!P) return;
+    S.pod = null;
     if (P.framed) App.renderer.camera.clearViewOffset();
     App.renderer.scene.remove(P.group);
     for (const v of P.views) v.view.geo.dispose();
     P.geos.forEach((g) => g.dispose()); P.mats.forEach((m) => m.dispose()); P.tex.forEach((t) => t.dispose());
     for (const v of App.views) { v.mesh.visible = true; v.shadow.visible = true; }
+    if (App.footBlobs) App.footBlobs.set(App.views);
     delete document.body.dataset.podium;
-    S.pod = null;
   }
   function stepPodium(dt) {
     const P = S.pod; if (!P) return;
@@ -380,6 +381,7 @@
     };
     const sc = App.screens, show = sc.show.bind(sc);
     sc.show = function (name, data) {
+      if (name !== 'results') endPodium();
       const ix = name === 'results' ? bannerIndex(data || {}) : -1;
       if (name === 'results') sc.app.banner = ix >= 0 ? BANNERS[ix] : null;
       const out = show(name, data);
@@ -393,6 +395,7 @@
   }
 
   G.TR_FINALE = {
+    endPodium,
     state() {
       return {
         dead: S.dead, emitters: S.emit.map((e) => e.kind), live: S.plume ? S.plume.live : 0, steamOn: !!(S.plume && S.plume.pts.visible),

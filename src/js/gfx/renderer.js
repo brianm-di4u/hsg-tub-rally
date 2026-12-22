@@ -5,6 +5,7 @@ import { initMaterials, setFog, setSun, setTime, setLightTint } from './n64mat.j
 import { setHemi, shadowUniforms } from './brickmat.js';
 import { shadowSoft } from './shadows.js';
 import { SSAO } from './ssao.js';
+import { OWNERS, tagOwner, disposeOnce } from './dispose.js';
 
 export const RES_MODES = { authentic: 240, crisp: 480, native: 0 };
 
@@ -54,7 +55,7 @@ export class Renderer {
     if (this.gl.resetState) this.gl.resetState();
     this._readCapabilities();
     if (this._clearColor) this.gl.setClearColor(this._clearColor, 1);
-    if (this.lowRT) { this.lowRT.dispose(); this.lowRT = null; }
+    if (this.lowRT) { disposeOnce(this.lowRT, [OWNERS.SESSION]); this.lowRT = null; }
     if (this.ssao) { this.ssao.w = 0; this.ssao.h = 0; }
     if (this.shadow && this.shadow.rebuild) this.shadow.rebuild();
     this.resize(true);
@@ -62,14 +63,14 @@ export class Renderer {
   _ensureLowBlit() {
     if (this.lowBlit) return this.lowBlit;
     const THREE = this.THREE;
-    const geo = new THREE.BufferGeometry();
+    const geo = tagOwner(new THREE.BufferGeometry(), OWNERS.SESSION);
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-    const mat = new THREE.ShaderMaterial({
+    const mat = tagOwner(new THREE.ShaderMaterial({
       uniforms: { tScene: { value: null } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: 'uniform sampler2D tScene; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tScene, vUv); }',
       depthTest: false, depthWrite: false,
-    });
+    }), OWNERS.SESSION);
     const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false;
     scene.add(mesh);
@@ -95,16 +96,16 @@ export class Renderer {
     if (scaled) {
       if (!this.lowRT) {
         const THREE = this.THREE;
-        this.lowRT = new THREE.WebGLRenderTarget(sw, sh, {
+        this.lowRT = tagOwner(new THREE.WebGLRenderTarget(sw, sh, {
           minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
           format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
           depthBuffer: true, stencilBuffer: false, generateMipmaps: false,
-        });
+        }), OWNERS.SESSION);
       } else {
         this.lowRT.setSize(sw, sh);
       }
     } else if (this.lowRT) {
-      this.lowRT.dispose(); this.lowRT = null;
+      disposeOnce(this.lowRT, [OWNERS.SESSION]); this.lowRT = null;
     }
     this.camera.aspect = w / h;
     // portrait phones get a wider vertical field of view so the road still fits
@@ -155,5 +156,15 @@ export class Renderer {
     }
     const r = this.gl.info.render;
     this.info.draws = r.calls; this.info.tris = r.triangles; this.info.passes = passes; this.info.blit = blitUsed;
+  }
+  dispose() {
+    if (this.lowRT) { disposeOnce(this.lowRT, [OWNERS.SESSION]); this.lowRT = null; }
+    if (this.lowBlit) {
+      disposeOnce(this.lowBlit.geo, [OWNERS.SESSION]);
+      disposeOnce(this.lowBlit.mat, [OWNERS.SESSION]);
+      this.lowBlit = null;
+    }
+    if (this.ssao) { this.ssao.dispose(); this.ssao = null; }
+    if (this.shadow) { this.shadow.dispose(); this.shadow = null; }
   }
 }

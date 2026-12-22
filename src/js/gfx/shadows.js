@@ -5,6 +5,7 @@
 // ground and road only receive. A caster may draw a cheaper userData.depthGeo (tubs use their far model: a texel is
 // ~8 cm, coarser than any crew detail), and `skip` (a name regex) leaves a kind out on a tier. The map's centre snaps to whole texels so edges don't crawl as the camera moves.
 import { shadowUniforms } from './brickmat.js';
+import { OWNERS, tagOwner, disposeOnce } from './dispose.js';
 
 const PACK = `
   vec4 packDepth(float v) {
@@ -45,10 +46,10 @@ export class SunShadow {
   constructor(THREE, size = 1024, radius = 45) {
     this.THREE = THREE;
     this.size = size; this.radius = radius;
-    this.rt = new THREE.WebGLRenderTarget(size, size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: false });
+    this.rt = tagOwner(new THREE.WebGLRenderTarget(size, size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: false }), OWNERS.SESSION);
     // 120 m either side of the focus along the sun
     this.cam = new THREE.OrthographicCamera(-radius, radius, radius, -radius, 60, 300);
-    this.depth = depthMat(THREE);
+    this.depth = tagOwner(depthMat(THREE), OWNERS.SESSION);
     this.u = shadowUniforms();
     this.u.uShadowMap.value = this.rt.texture;
     this.u.uShadowTexel.value = 1 / size;
@@ -57,6 +58,7 @@ export class SunShadow {
     this.prevClear = new THREE.Color();
     this.v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     this.hidden = []; this.swapped = [];
+    this._disposed = false;
   }
   setEnabled(on) { this.u.uShadowOn.value = on ? 1 : 0; this.on = on; }
   setConfig(size, radius) {
@@ -69,14 +71,14 @@ export class SunShadow {
   }
   rebuild() {
     const THREE = this.THREE;
-    if (this.rt) this.rt.dispose();
-    this.rt = new THREE.WebGLRenderTarget(this.size, this.size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: false });
+    if (this.rt) { disposeOnce(this.rt, [OWNERS.SESSION]); this.rt = null; }
+    this.rt = tagOwner(new THREE.WebGLRenderTarget(this.size, this.size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: false }), OWNERS.SESSION);
     this.u.uShadowMap.value = this.rt.texture;
     this.u.uShadowTexel.value = 1 / this.size;
   }
   // focus: [x, y, z] the map centres on; sun: unit vector toward the sun
   render(gl, scene, focus, sun) {
-    if (this.on === false) return;
+    if (this._disposed || this.on === false || !this.rt) return;
     const [right, up, f] = this.v;
     f.set(sun.x, sun.y, sun.z).normalize();
     right.set(0, 1, 0).cross(f).normalize(); up.copy(f).cross(right);
@@ -108,5 +110,10 @@ export class SunShadow {
     for (let i = 0; i < swapped.length; i += 3) { swapped[i].material = swapped[i + 1]; swapped[i].geometry = swapped[i + 2]; }
     for (const o of hidden) o.visible = true;
   }
-  dispose() { this.rt.dispose(); this.depth.dispose(); }
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    if (this.rt) { disposeOnce(this.rt, [OWNERS.SESSION]); this.rt = null; }
+    disposeOnce(this.depth, [OWNERS.SESSION]);
+  }
 }

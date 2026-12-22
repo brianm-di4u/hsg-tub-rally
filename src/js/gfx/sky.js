@@ -1,6 +1,7 @@
 // Sky: a vertex-coloured gradient dome plus rings of brick-stepped ridges (the Ouachita horizon) that follow the
 // camera position, so they always sit at the horizon. Drawn first with depth writes off.
 import { hex } from './geom.js';
+import { OWNERS, tagOwner } from './dispose.js';
 
 export function buildSky(THREE, env = {}) {
   const group = new THREE.Group();
@@ -21,14 +22,14 @@ export function buildSky(THREE, env = {}) {
       q.forEach((p) => pos.push(...p)); qc.forEach((c) => col.push(...c));
     }
   }
-  const dg = new THREE.BufferGeometry();
+  const dg = tagOwner(new THREE.BufferGeometry(), OWNERS.SCENE);
   dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   dg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   // the gradient, plus a glow toward the sun along the horizon and a soft sun disc (strong at dusk and sunset, a faint
   // haze by day)
   const low = env.time === 'dusk' || env.time === 'sunset';
   const sd = env.sun || [0.35, 0.8, 0.45], sl = Math.hypot(sd[0], sd[2]) || 1;
-  const dome = new THREE.Mesh(dg, new THREE.ShaderMaterial({
+  const domeMat = tagOwner(new THREE.ShaderMaterial({
     uniforms: { uSun: { value: new THREE.Vector3(sd[0] / sl, Math.max(0.16, Math.min(0.3, sd[1] * 0.5)), sd[2] / sl).normalize() },
       uGlow: { value: new THREE.Color(low ? (env.time === 'dusk' ? '#FFB27A' : '#FFD08A') : '#FFF6E0') }, uGlowAmt: { value: low ? 1.0 : 0.25 }, uDisc: { value: low ? 1 : 0 } },
     vertexShader: 'attribute vec3 color; varying vec3 vC; varying vec3 vDir; void main() { vC = color; vDir = normalize(position + vec3(0.0, 20.0, 0.0)); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -40,7 +41,8 @@ export function buildSky(THREE, env = {}) {
         c = mix(c, vec3(1.0, 0.96, 0.85), uDisc * smoothstep(0.9975, 0.999, toward));
         gl_FragColor = vec4(c, 1.0);
       }`,
-    side: THREE.BackSide, depthWrite: false }));
+    side: THREE.BackSide, depthWrite: false }), OWNERS.SCENE);
+  const dome = new THREE.Mesh(dg, domeMat);
   dome.renderOrder = -10;
   group.add(dome);
   // the Ouachita horizon, brick-built: three rings of rounded forested hills, each a run of overlapping humps
@@ -114,11 +116,11 @@ export function buildSky(THREE, env = {}) {
       }
     }
   });
-  const rg = new THREE.BufferGeometry();
+  const rg = tagOwner(new THREE.BufferGeometry(), OWNERS.SCENE);
   rg.setAttribute('position', new THREE.Float32BufferAttribute(rpos, 3));
   rg.setAttribute('color', new THREE.Float32BufferAttribute(rcol, 3));
   rg.setAttribute('aInfo', new THREE.Float32BufferAttribute(rinf, 4));
-  const ridges = new THREE.Mesh(rg, new THREE.ShaderMaterial({
+  const ridgeMat = tagOwner(new THREE.ShaderMaterial({
     uniforms: { uHaze: { value: new THREE.Color(...B) }, uSunSide: { value: 1 } },
     vertexShader: 'attribute vec3 color; attribute vec4 aInfo; varying vec3 vC; varying vec4 vI; void main() { vC = color; vI = aInfo; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     // forested slopes: rows of stepped conifer crowns (7 m apart, 6 m rows, alternate rows offset), each a shade
@@ -146,7 +148,8 @@ export function buildSky(THREE, env = {}) {
         c = min(c, uHaze * 0.86);
         gl_FragColor = vec4(c, 1.0);
       }`,
-    side: THREE.DoubleSide, depthWrite: false }));
+    side: THREE.DoubleSide, depthWrite: false }), OWNERS.SCENE);
+  const ridges = new THREE.Mesh(rg, ridgeMat);
   ridges.renderOrder = -9;
   group.add(ridges);
   group.userData.follow = true;

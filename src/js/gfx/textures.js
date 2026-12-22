@@ -2,6 +2,7 @@
 // canvas fallbacks drawn in code. Everything is N64-sized (32–128 px) and sampled bilinear in gamma space.
 import { texFromCanvas, texFromImage } from './n64mat.js';
 import { makeRng } from '../rng.js';
+import { OWNERS, tagOwner } from './dispose.js';
 
 const cache = {};
 let packImages = {};
@@ -31,6 +32,7 @@ export function tex(name, opts = {}) {
   let t;
   if (hasArt(name)) t = texFromImage(packImages[name], opts);
   else t = texFromCanvas(PROC[name] ? PROC[name]() : PROC.checker(), opts);
+  tagOwner(t, OWNERS.CACHE);
   cache[key] = t;
   return t;
 }

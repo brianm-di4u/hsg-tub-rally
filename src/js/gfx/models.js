@@ -6,6 +6,7 @@
 import { litMat, isLite, matVariantKey } from './brickmat.js';
 import { tex, hasArt } from './textures.js';
 import { decodeBase64, unpackModelPack } from './modelpack.js';
+import { OWNERS, tagOwner, disposeTree } from './dispose.js';
 
 const built = {};
 
@@ -20,6 +21,12 @@ export function modelCacheKey(name, opts = {}) {
   return `${name}|${matVariantKey()}|f:${f}|t:${tint}`;
 }
 export function modelCacheKeys() { return Object.keys(built); }
+export function clearModelCache() {
+  for (const k of Object.keys(built)) {
+    disposeTree(built[k], { allowedOwners: [OWNERS.TEMPLATE] });
+    delete built[k];
+  }
+}
 
 function dec(v, T) {
   if (v instanceof T) return v;
@@ -70,7 +77,7 @@ export function loadModel(name, opts = {}) {
   if (built[key]) return Promise.resolve(built[key]);
   const THREE = window.THREE;
   if (!hasModel(name)) return Promise.reject(new Error('model not packed: ' + name));
-  const M = window.TR_MODELS2[name], root = new THREE.Group(), mergedRoofTrim = [];
+  const M = window.TR_MODELS2[name], root = tagOwner(new THREE.Group(), OWNERS.TEMPLATE), mergedRoofTrim = [];
   for (const [slot, d] of Object.entries(M)) {
     const P = dec(d.p, Int16Array), UV = dec(d.uv, Int16Array), C = dec(d.c, Uint8Array), n = d.n;
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3);
@@ -100,7 +107,7 @@ export function loadModel(name, opts = {}) {
         const top = Math.max(pos[t * 3 + 1], pos[t * 3 + 4], pos[t * 3 + 7]);
         if (Math.abs(nor[t * 3 + 1]) > 0.3 || (top < y0 + 4.6 && KEEP_GROUND_PANES.has(name))) keep.push(t, t + 1, t + 2);
       }
-      if (!keep.length) continue;
+      if (!keep.length) { g.dispose(); continue; }
       g.setIndex(keep);
     }
     g.computeBoundingSphere();
@@ -113,6 +120,8 @@ export function loadModel(name, opts = {}) {
     // brick courses on walls (1 uv unit = 4 m), studs on flat roofs and ledges
     const pat = name === 'goat-rock' ? { pattern: ['bricks', 'studs'], uvScale: 4, tile: 4.48, patAmt: 0.6 } : slot === 'wall' ? { pattern: 'bricks', uvScale: 4, tile: 1.12, patAmt: 0.8 } : slot === 'roof' || slot === 'trim' ? { pattern: ['bricks', 'studs'], uvScale: 4, tile: 1.12, patAmt: 0.7, roof: slot === 'roof' } : {};
     const mat = facade && hasArt(facade) ? litMat({ map: tex(facade), flatTint: true, tint: opts.wallTint || '#ffffff', ...pat, patAmt: 0.55, footAO: true }) : litMat({ ...pat, gloss: slot === 'glass' ? 0.9 : 0.5, footAO: true, glass: slot === 'glass' });
+    tagOwner(g, OWNERS.TEMPLATE);
+    tagOwner(mat, OWNERS.TEMPLATE);
     const mesh = new THREE.Mesh(g, mat);
     mesh.name = slot; mesh.matrixAutoUpdate = false; mesh.updateMatrix();
     mesh.userData.caster = true;
@@ -121,6 +130,8 @@ export function loadModel(name, opts = {}) {
   if (mergedRoofTrim.length) {
     const g = mergedRoofTrim.length === 1 ? mergedRoofTrim[0] : mergeGeos(THREE, mergedRoofTrim);
     const mat = litMat({ pattern: ['bricks', 'studs'], uvScale: 4, tile: 1.12, patAmt: 0.7, roof: true, gloss: 0.5, footAO: true });
+    tagOwner(g, OWNERS.TEMPLATE);
+    tagOwner(mat, OWNERS.TEMPLATE);
     const mesh = new THREE.Mesh(g, mat);
     mesh.name = 'roof-trim'; mesh.matrixAutoUpdate = false; mesh.updateMatrix();
     mesh.userData.caster = true;

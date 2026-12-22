@@ -10,6 +10,7 @@ import { tex, hasArt } from './textures.js';
 import { VERGE, LIMIT } from '../sim/track.js';
 import { buildProp, PROP_KIND } from './props.js';
 import { buildBrickFlora, buildGroundDressing } from './bricktrees.js';
+import { OWNERS, tagOwner } from './dispose.js';
 
 // Tall blue feather flags are reserved exclusively for live judge stands and Row stops in fx.js.
 export const staticPropType = (type) => (type === 'flag' ? 'pennant' : type);
@@ -424,10 +425,12 @@ export function buildTrackWorld(THREE, track, env = {}) {
   // upload
   let tris = 0, draws = 0;
   for (const [key, b] of Object.entries(buckets)) {
+    tagOwner(b.mat, OWNERS.SCENE);
     b.geos.forEach((g, ci) => {
       if (!g || !g.count) return;
       if (/^(road:|terrain|sidewalk)/.test(key)) g.smooth();
-      const mesh = new THREE.Mesh(g.build(THREE), b.mat);
+      const geo = tagOwner(g.build(THREE), OWNERS.SCENE);
+      const mesh = new THREE.Mesh(geo, b.mat);
       mesh.name = `${key}#${ci}`;
       mesh.userData.caster = /^(bldg|kitwall|facade:|props|glaze|wall|rail|rocks)/.test(key);
       mesh.matrixAutoUpdate = false;
@@ -438,10 +441,10 @@ export function buildTrackWorld(THREE, track, env = {}) {
   if (pools.length) { const m = lightPools(THREE, pools, track); group.add(m); draws++; tris += pools.length * 2; }
   // trees and crowds: brick-built and instanced (the painted billboards remain only for kinds without a model)
   const flora = buildBrickFlora(THREE, boards, track, { fansPerBoard: env.boards < 1 ? 4 : 6 }).concat(buildGroundDressing(THREE, dress));
-  flora.forEach((m) => { group.add(m.mesh); tris += m.tris; draws++; });
+  flora.forEach((m) => { tagOwner(m.mesh.geometry, OWNERS.SCENE); tagOwner(m.mesh.material, OWNERS.SCENE); group.add(m.mesh); tris += m.tris; draws++; });
   const rest = Object.fromEntries(Object.entries(boards).filter(([k]) => !['oak', 'magnolia', 'pine', 'crowd'].includes(k)));
   const bb = buildBillboards(THREE, rest);
-  bb.forEach((m) => { group.add(m.mesh); tris += m.count * 2; draws++; });
+  bb.forEach((m) => { tagOwner(m.mesh.geometry, OWNERS.SCENE); tagOwner(m.mesh.material, OWNERS.SCENE); group.add(m.mesh); tris += m.count * 2; draws++; });
   group.userData = { tris, draws, chunks: nChunks };
   return group;
 }
@@ -460,11 +463,12 @@ function lightPools(THREE, list, track) {
     const y = py + 0.08, q = [[px - R, pz - R, 0, 0], [px + R, pz - R, 1, 0], [px + R, pz + R, 1, 1], [px - R, pz + R, 0, 1]];
     for (const k of [0, 2, 1, 0, 3, 2]) { pos.push(q[k][0], y, q[k][1]); uv.push(q[k][2], q[k][3]); }
   }
-  const g = new THREE.BufferGeometry();
+  const g = tagOwner(new THREE.BufferGeometry(), OWNERS.SCENE);
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeBoundingSphere();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace;
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const t = tagOwner(new THREE.CanvasTexture(c), OWNERS.SCENE); t.colorSpace = THREE.NoColorSpace;
+  const mat = tagOwner(new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -2 }), OWNERS.SCENE);
+  const m = new THREE.Mesh(g, mat);
   m.name = 'lightpools'; m.renderOrder = 2;
   return m;
 }

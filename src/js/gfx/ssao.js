@@ -64,6 +64,8 @@ const COMP_FRAG = `
     gl_FragColor = vec4(col.rgb * mix(1.0, ao, uStrength * fade), col.a);
   }`;
 
+import { OWNERS, tagOwner, disposeOnce } from './dispose.js';
+
 export class SSAO {
   constructor(THREE, opts = {}) {
     this.THREE = THREE;
@@ -77,34 +79,43 @@ export class SSAO {
       const a = i * 2.39996, r = Math.sqrt((i + 0.5) / 8), s = 0.25 + 0.75 * ((i + 1) / 8) ** 2;
       kernel.push(new THREE.Vector3(Math.cos(a) * r * s, Math.sin(a) * r * s, Math.sqrt(1 - r * r) * s));
     }
-    const quad = new THREE.BufferGeometry();
+    const quad = tagOwner(new THREE.BufferGeometry(), OWNERS.SESSION);
     quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     quad.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
-    this.aoMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: AO_FRAG, depthTest: false, depthWrite: false,
-      uniforms: { tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uInvProj: { value: new THREE.Matrix4() }, uKernel: { value: kernel }, uRadius: { value: this.radius }, uSize: { value: new THREE.Vector2() } } });
-    this.compMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: COMP_FRAG, depthTest: false, depthWrite: false,
-      uniforms: { tColor: { value: null }, tDepth: { value: null }, tAO: { value: null }, uInvProj: { value: new THREE.Matrix4() }, uAOTexel: { value: new THREE.Vector2() }, uStrength: { value: this.strength }, uFadeFar: { value: this.fadeFar } } });
+    this.quad = quad;
+    this.aoMat = tagOwner(new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: AO_FRAG, depthTest: false, depthWrite: false,
+      uniforms: { tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uInvProj: { value: new THREE.Matrix4() }, uKernel: { value: kernel }, uRadius: { value: this.radius }, uSize: { value: new THREE.Vector2() } } }), OWNERS.SESSION);
+    this.compMat = tagOwner(new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: COMP_FRAG, depthTest: false, depthWrite: false,
+      uniforms: { tColor: { value: null }, tDepth: { value: null }, tAO: { value: null }, uInvProj: { value: new THREE.Matrix4() }, uAOTexel: { value: new THREE.Vector2() }, uStrength: { value: this.strength }, uFadeFar: { value: this.fadeFar } } }), OWNERS.SESSION);
     this.aoMesh = new THREE.Mesh(quad, this.aoMat); this.compMesh = new THREE.Mesh(quad, this.compMat);
     this.aoMesh.frustumCulled = this.compMesh.frustumCulled = false;
     this.aoScene = new THREE.Scene(); this.aoScene.add(this.aoMesh);
     this.compScene = new THREE.Scene(); this.compScene.add(this.compMesh);
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.w = 0; this.h = 0;
+    this.rt = null; this.aoRT = null;
+    this._disposed = false;
   }
   setSize(w, h) {
-    if (w === this.w && h === this.h) return;
+    if (this._disposed || (w === this.w && h === this.h)) return;
     const THREE = this.THREE;
     this.w = w; this.h = h;
-    if (this.rt) { this.rt.dispose(); this.rt.depthTexture.dispose(); this.aoRT.dispose(); }
-    const depth = new THREE.DepthTexture(w, h); depth.type = THREE.UnsignedIntType;
-    this.rt = new THREE.WebGLRenderTarget(w, h, { samples: this.samples, depthTexture: depth, depthBuffer: true, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    if (this.rt) {
+      disposeOnce(this.rt.depthTexture, [OWNERS.SESSION]);
+      disposeOnce(this.rt, [OWNERS.SESSION]);
+      disposeOnce(this.aoRT, [OWNERS.SESSION]);
+      this.rt = this.aoRT = null;
+    }
+    const depth = tagOwner(new THREE.DepthTexture(w, h), OWNERS.SESSION); depth.type = THREE.UnsignedIntType;
+    this.rt = tagOwner(new THREE.WebGLRenderTarget(w, h, { samples: this.samples, depthTexture: depth, depthBuffer: true, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }), OWNERS.SESSION);
     const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1);
-    this.aoRT = new THREE.WebGLRenderTarget(hw, hh, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    this.aoRT = tagOwner(new THREE.WebGLRenderTarget(hw, hh, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }), OWNERS.SESSION);
     this.aoMat.uniforms.uSize.value.set(hw, hh);
     this.compMat.uniforms.uAOTexel.value.set(1 / hw, 1 / hh);
   }
   // renders `scene` through the AO into the canvas (or the current output)
   render(gl, scene, camera) {
+    if (this._disposed || !this.rt || !this.aoRT) return;
     const u = this.aoMat.uniforms, c = this.compMat.uniforms;
     gl.setRenderTarget(this.rt);
     gl.render(scene, camera);
@@ -117,5 +128,20 @@ export class SSAO {
     gl.setRenderTarget(null);
     gl.render(this.compScene, this.cam);
   }
-  dispose() { if (this.rt) { this.rt.dispose(); this.rt.depthTexture.dispose(); this.aoRT.dispose(); } this.aoMesh.geometry.dispose(); this.aoMat.dispose(); this.compMat.dispose(); }
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    if (this.rt) {
+      disposeOnce(this.rt.depthTexture, [OWNERS.SESSION]);
+      disposeOnce(this.rt, [OWNERS.SESSION]);
+      this.rt = null;
+    }
+    if (this.aoRT) {
+      disposeOnce(this.aoRT, [OWNERS.SESSION]);
+      this.aoRT = null;
+    }
+    disposeOnce(this.quad, [OWNERS.SESSION]);
+    disposeOnce(this.aoMat, [OWNERS.SESSION]);
+    disposeOnce(this.compMat, [OWNERS.SESSION]);
+  }
 }
