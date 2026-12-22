@@ -524,6 +524,7 @@ body.reduced-motion .mbtn:is(:focus,:active), body.reduced-motion .tb.on { trans
 .hud:has(.resuming) .hud-task,.hud-center:has(.hud-skip:not([hidden]))>:not(.hud-skip),
 .hud:has(.hud-tip:not([hidden])) .hud-center:not(:has(.resuming,.retrieving,.wrongway,.hud-skip:not([hidden])))>:not(.hud-count),
 .hud-center:has(.hud-call.show) p,.hud-center:has(.hud-start.show) .hud-fact,
+.hud:has(.hud-warn:not([hidden])) .hud-fact,
 .hud-center:has(.hud-fact.show,.hud-start.show) .hud-lm { display:none }
 .hud-tip button { flex:none; min-width:44px; min-height:44px; padding:6px 10px; border-radius:10px; border:2px solid var(--ink); background:#1E4E79; color:white; font:600 14px Jost,sans-serif }
 .hud-tip span { min-height:44px; display:grid; align-items:center }

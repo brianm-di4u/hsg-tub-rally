@@ -6,7 +6,7 @@ import { MIN_FINISH_GAL } from '../sim/water.js';
 import { TEAM_BY_ID } from '../data/teams.js';
 import { I, getBindings } from './input.js';
 import { TASKS, TASK_LIMIT, TOSS_LO, TOSS_HI, TOSS_MISS } from '../sim/rules-real.js';
-import { ITEMS, incoming } from '../sim/items.js';
+import { ITEMS, incoming, projectThreat } from '../sim/items.js';
 
 const ORD = ['', '1ST', '2ND', '3RD', '4TH', '5TH', '6TH', '7TH', '8TH'];
 const PLACE_FILL = [null, ['#FFF6C8', '#F2C230'], ['#F4F6FA', '#A9B4C2'], ['#FFE1C4', '#C8783C']];
@@ -158,7 +158,7 @@ export class Hud {
     this.el.lm.classList.add('show');
     this.lmT = secs;
   }
-  update(race, track, me, dt) {
+  update(race, track, me, dt, view = null) {
     const L = this.last, el = this.el;
     const tipOpen = !!this.root.querySelector('.hud-tip:not([hidden])');
     // countdown / go
@@ -171,19 +171,21 @@ export class Hud {
       el.count.style.display = ct ? 'block' : 'none';
       if (ct && !tipOpen) el.sr.textContent = ct;
     }
-    // S2-25: a local fact under READY and SET, unless a first-run tip is already talking
-    const factOn = !me?.out && !!this.fact && (race.phase === 'countdown' || race.time < (race.battle ? 6 : 0.9)) && !tipOpen;
+    // S1-14, W2-P-N04: a chevron on the displayed screen edge the threat is coming from (damped camera space, Mirror applied once)
+    const th = me && race.phase === 'race' && !me.finished ? incoming(race, me)[0] : null;
+    const proj = th ? projectThreat(th, view, this.mirror) : null;
+    const edge = proj ? proj.edge : '';
+    this.lastWarnPan = proj ? proj.pan : 0;
+    this.lastWarnId = th ? th.id : null;
+    if (edge !== L.warn) { L.warn = edge; el.warn.dataset.edge = edge; el.warn.hidden = !edge; }
+    if (!!this.still !== L.still) { L.still = !!this.still; el.warn.classList.toggle('still', L.still); }
+    // S2-25: a local fact under READY and SET, unless a first-run tip or active incoming warning is showing
+    const factOn = !me?.out && !edge && !!this.fact && (race.phase === 'countdown' || race.time < (race.battle ? 6 : 0.9)) && !tipOpen;
     if (factOn !== L.factOn || (factOn && el.fact.textContent !== this.fact)) { L.factOn = factOn; el.fact.textContent = this.fact; el.fact.classList.toggle('show', factOn); }
     // S2-04: how to get a GREAT START, from SET until SCRUB!
     const startOn = !!this.startHint && race.phase === 'countdown' && race.time >= -2.1 && !tipOpen;
     if (startOn !== L.startOn || (startOn && el.start.textContent !== this.startHint)) { L.startOn = startOn; el.start.textContent = this.startHint || ''; el.start.classList.toggle('show', startOn); }
     if (!me) return;
-    // S1-14: a chevron on the screen edge the thing is coming from (the left and right edges swap in a mirrored race)
-    const th = race.phase === 'race' && !me.finished ? incoming(race, me)[0] : null;
-    let edge = '';
-    if (th) { const side = this.mirror ? -th.side : th.side; edge = Math.abs(th.along) >= Math.abs(side) ? (th.along < 0 ? 'behind' : 'ahead') : side < 0 ? 'left' : 'right'; }
-    if (edge !== L.warn) { L.warn = edge; el.warn.dataset.edge = edge; el.warn.hidden = !edge; }
-    if (!!this.still !== L.still) { L.still = !!this.still; el.warn.classList.toggle('still', L.still); }
     // lap
     const lap = Math.max(1, Math.min(race.laps, me.lap || 1));
     const lapTxt = race.row ? race.row.label.toUpperCase() : race.battle ? `${race.karts.filter((k) => !k.out).length} LEFT` : `LAP ${lap}/${race.laps}`;

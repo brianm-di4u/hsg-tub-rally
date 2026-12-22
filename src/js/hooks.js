@@ -32,6 +32,8 @@ export function installHooks(App, api) {
         results: r.results,
         items: { bubbles: r.items.bubbles.length, live: r.items.live.map((o) => ({ type: o.type, owner: o.owner })), judges: r.items.judges },
         wrongWay: App.wrongWay ? { active: !!App.wrongWay.active, t: +App.wrongWay.t.toFixed(2), dot: +App.wrongWay.dot.toFixed(3), ds: +App.wrongWay.ds.toFixed(3) } : null,
+        cam: App.camBearing ? { fx: +App.camBearing.fx.toFixed(4), fz: +App.camBearing.fz.toFixed(4), yaw: +App.cam.yaw.toFixed(4) } : null,
+        warn: App.hud ? { edge: App.hud.last.warn || '', pan: +(App.hud.lastWarnPan || 0).toFixed(3), id: App.hud.lastWarnId || null } : null,
       };
     }
     return out;

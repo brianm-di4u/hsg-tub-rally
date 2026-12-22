@@ -94,9 +94,33 @@ export function incoming(race, k, range = INCOMING_RANGE) {
       const sp = Math.hypot(o.vx, o.vz);
       if (sp < 4 || (-dx * o.vx - dz * o.vz) / (dist * sp || 1) < 0.9 || Math.abs(dx * o.vz - dz * o.vx) / sp > INCOMING_MISS) continue;
     } else continue;
-    out.push({ id: o.id, type: o.type, dist, along: dx * fx + dz * fz, side: -dx * fz + dz * fx });
+    out.push({ id: o.id, type: o.type, dist, dx, dz, along: dx * fx + dz * fz, side: -dx * fz + dz * fx });
   }
   return out.sort((a, b) => a.dist - b.dist);
+}
+
+// Project a threat vector (world dx/dz, or kart-relative along/side fallback) into displayed camera space,
+// applying Mirror once so HUD edge and stereo alert pan always agree.
+export function projectThreat(th, view, mirror = false) {
+  if (!th) return { edge: '', along: 0, side: 0, pan: 0 };
+  let along, rawSide, d;
+  if (view && th.dx != null && th.dz != null) {
+    along = th.dx * view.fx + th.dz * view.fz;
+    rawSide = -th.dx * view.fz + th.dz * view.fx;
+    d = Math.hypot(th.dx, th.dz) || 1;
+  } else if (th.along != null) {
+    along = th.along;
+    rawSide = th.side ?? 0;
+    d = Math.hypot(along, rawSide) || 1;
+  } else {
+    along = 0;
+    rawSide = th.side ?? 0;
+    d = 1;
+  }
+  const side = mirror ? -rawSide : rawSide;
+  const edge = Math.abs(along) >= Math.abs(side) ? (along < 0 ? 'behind' : 'ahead') : side < 0 ? 'left' : 'right';
+  const pan = Math.max(-0.7, Math.min(0.7, (side / d) * 0.7));
+  return { edge, along, side, pan };
 }
 
 export function stepItems(race, track, inputs, dt) {
@@ -160,7 +184,7 @@ export function stepItems(race, track, inputs, dt) {
       o.warned = true;
       if (race.time - (k.warnT ?? -9) < INCOMING_GAP) continue;
       k.warnT = race.time;
-      k.events.push({ type: 'incoming', by: th.type, dist: +th.dist.toFixed(1), side: +Math.max(-1, Math.min(1, th.side / (th.dist || 1))).toFixed(2) });
+      k.events.push({ type: 'incoming', id: th.id, by: th.type, dist: +th.dist.toFixed(1), dx: +th.dx.toFixed(2), dz: +th.dz.toFixed(2), side: +Math.max(-1, Math.min(1, th.side / (th.dist || 1))).toFixed(2) });
     }
   }
   // shields and sprays tick down

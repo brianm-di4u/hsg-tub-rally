@@ -97,10 +97,26 @@ function blankLiterals(code) {
   return out;
 }
 
-// Whole-line // comments, trailing // comments, blank lines and leading indentation removed from module code:
-// dead weight in a built page. Strings and templates stay intact except pure // comment lines inside GLSL shaders.
+// Whole-line // comments, trailing // comments, blank lines, leading indentation, and safe spaces after ,/;
+// removed from module code: dead weight in a built page. Strings, templates, and regex literals stay intact.
+const REGEX_PREV = new Set(['(', '[', '{', ',', ';', ':', '=', '!', '?', '&', '|', '+', '-', '*', '%', '^', '~', '<', '>', '\n', '']);
+const REGEX_KW = /(?:^|[^\w$])(?:return|case|throw|in|of|typeof|void|delete|else|do|yield|await)$/;
+function skipRegex(code, i) {
+  let inClass = false;
+  for (i++; i < code.length; i++) {
+    const c = code[i];
+    if (c === '\\') { i++; continue; }
+    if (c === '[') inClass = true;
+    else if (c === ']') inClass = false;
+    else if (c === '/' && !inClass) {
+      while (i + 1 < code.length && /[a-z]/i.test(code[i + 1])) i++;
+      return i + 1;
+    } else if (c === '\n') return -1;
+  }
+  return -1;
+}
 function stripLineComments(code) {
-  let out = '', lineStart = true;
+  let out = '', lineStart = true, lastTok = '';
   for (let i = 0; i < code.length;) {
     const c = code[i];
     if (c === '\n') { if (!lineStart) { out += c; lineStart = true; } i++; continue; }
@@ -122,7 +138,7 @@ function stripLineComments(code) {
           lit = lit.replace(/\n[ \t]+/g, '\n');
         }
       }
-      out += lit; i = end; continue;
+      out += lit; lastTok = c; i = end; continue;
     }
     if (c === '/' && code[i + 1] === '/') {
       end = code.indexOf('\n', i); if (end < 0) end = code.length;
@@ -137,7 +153,14 @@ function stripLineComments(code) {
       else out += ' ';
       i = end; continue;
     }
-    out += c; i++;
+    if (c === '/' && (REGEX_PREV.has(lastTok) || REGEX_KW.test(out.slice(-16).trimEnd()))) {
+      end = skipRegex(code, i);
+      if (end > 0) { out += code.slice(i, end); lastTok = '/'; i = end; continue; }
+    }
+    if ((c === ' ' || c === '\t') && (lastTok === ',' || lastTok === ';')) { i++; continue; }
+    out += c;
+    if (c !== ' ' && c !== '\t') lastTok = c;
+    i++;
   }
   return out;
 }

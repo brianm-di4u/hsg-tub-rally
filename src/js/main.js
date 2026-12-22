@@ -18,7 +18,7 @@ import { loadModel, cloneModel, hasModel, decodeModelPack } from './gfx/models.j
 import { Track } from './sim/track.js';
 import { landmarkPose } from './sim/landmarks.js';
 import { makeRace, stepRace, finishRace, advanceFinish, humanWin, makeWrongWay, stepWrongWay, DT, COUNTDOWN } from './sim/race.js';
-import { ITEMS } from './sim/items.js';
+import { ITEMS, projectThreat } from './sim/items.js';
 import { assistSteer } from './sim/ai.js';
 import { makeRecorder, record, packGhost, unpackGhost, unpackPar, ghostPose } from './sim/ghost.js';
 import { parOf, medalTimes, medalFor, PAR_LAPS } from './sim/medals.js';
@@ -44,13 +44,14 @@ export const App = {
   track: null, world: null, sky: null, views: [], race: null, raceOpts: null,
   paused: false, testPaused: false, glLost: false, hostHold: false, hostFocus: null,
   acc: 0, time: 0, decoTime: 0, last: 0, loading: 0, prev: [], held: null,
-  wrongWay: makeWrongWay(), navStack: [],
+  wrongWay: makeWrongWay(), navStack: [], camBearing: null, _pendingAlerts: [], _inFrame: false,
   reducedMotion: false, lastDraw: -1, drawn: 0, throttled: 0, steps: 0, ready: false, lookBack: false,
   get motionTime() { return this.reducedMotion ? 0 : this.decoTime; },
 };
 
 function resetWrongWay() {
   App.wrongWay = makeWrongWay();
+  App._pendingAlerts.length = 0;
   if (App.hud) {
     App.hud.wrongWay = false;
     if (App.hud.el.call.classList.contains('wrongway')) App.hud.clearCall();
@@ -1160,6 +1161,26 @@ function showTrophy() {
   if (saved.stored) App.gp = null;
 }
 
+function cameraBearing(cam, fallbackYaw = 0) {
+  if (cam && SHADOW_DIR) {
+    cam.getWorldDirection(SHADOW_DIR);
+    const l = Math.hypot(SHADOW_DIR.x, SHADOW_DIR.z);
+    if (l > 1e-4) return { fx: SHADOW_DIR.x / l, fz: SHADOW_DIR.z / l };
+  }
+  return { fx: Math.sin(fallbackYaw), fz: Math.cos(fallbackYaw) };
+}
+function emitIncomingAlert(e, r, me, view) {
+  let vec = e;
+  if (e.id != null && r && me) {
+    const o = r.items.live.find((x) => x.id === e.id && !x.dead);
+    if (!o) return;
+    vec = { dx: o.x - me.x, dz: o.z - me.z };
+  }
+  const p = projectThreat(vec, view, App.mirror);
+  sfxPan('alert', p.pan);
+  App.hud.say('Incoming');
+}
+
 // One fixed simulation tick for the current race.
 // sounds, call-outs and camera shake from the player's sim events this step
 function playerFeedback(me, events = me.events) {
@@ -1171,8 +1192,11 @@ function playerFeedback(me, events = me.events) {
     // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage)
     if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'taskMiss' ? 5 : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
     if (e.type === 'use') sfx(USE_CUE[e.item] || 'menu');
-    // S1-14, S5-21: the chevron is the HUD's own
-    if (e.type === 'incoming') { sfxPan('alert', (App.mirror ? -1 : 1) * e.side * 0.7); App.hud.say('Incoming'); }
+    // S1-14, S5-21, W2-P-N04: project alert through the same active damped camera bearing and Mirror as HUD
+    if (e.type === 'incoming') {
+      if (App._inFrame) App._pendingAlerts.push(e);
+      else emitIncomingAlert(e, App.race, me, App.camBearing || (App.cam?.init ? cameraBearing(App.renderer.camera, App.cam.yaw) : null));
+    }
     // S5-19: wall, bump, land, boost, fumble; the rest are not felt
     haptic(e.type === 'wall' ? (e.v > 3 ? 'wall' : '') : e.type === 'charge' ? (e.stage >= 2 ? 'hot' : 'warm') : e.type);
     if (e.type === 'boost') { fl(e.kind === 'hot' ? 'HOT STEAM!' : e.kind === 'start' ? 'GREAT START!' : e.kind === 'whim' ? 'JUDGES’ HEAD START!' : 'WARM STEAM', 'boost', 1); App.cam.punch = e.kind === 'hot' ? 6 : 4; App.cam.shake = Math.max(App.cam.shake, 0.25); }
@@ -1376,7 +1400,8 @@ function frameStep(t) {
       else if (!A.paused && !A.testPaused) {
         A.acc += dt;
         let n = 0;
-        while (A.acc >= DT && n < 15) { stepOnce(); A.acc -= DT; n++; }
+        A._inFrame = true;
+        try { while (A.acc >= DT && n < 15) { stepOnce(); A.acc -= DT; n++; } } finally { A._inFrame = false; }
         if (n === 15) A.acc = 0;
       }
     }
@@ -1483,8 +1508,15 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   A.fx.update(r, tr, dt, A.motionTime, A.reducedMotion, held ? [] : A.frameEvents, A.renderer.camera);
   if (!held) A.frameEvents.length = 0;
   if (A.sky) A.sky.position.copy(A.renderer.camera.position).setY(0);
+  const me = r.player >= 0 ? r.karts[r.player] : null;
+  const view = A.camPose ? cameraBearing(A.renderer.camera, A.cam.yaw) : null;
+  A.camBearing = view;
   A.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !A.raceOpts.autoplay ? startHint() : '';
-  A.hud.update(r, tr, r.player >= 0 ? r.karts[r.player] : null, camDt);
+  A.hud.update(r, tr, me, camDt, view);
+  if (!held && A._pendingAlerts.length) {
+    const queued = A._pendingAlerts.splice(0);
+    for (const ev of queued) emitIncomingAlert(ev, r, me, view);
+  }
 }
 
 // A see-through Time Trial ghost (the player's own, or the staff par) at the race clock's pose.
