@@ -348,7 +348,8 @@ export const tests = [
     async run(t) {
       await t.waitIdle(8000);
       await t.game('act', 'menu', 'row'); await t.waitFrames(3);
-      await t.game('act', 'menu', 'teamOk'); await t.waitFrames(8);
+      await t.game('act', 'menu', 'teamOk'); await t.waitFrames(3);
+      await t.game('act', 'menu', 'cls', { id: 'soak' }); await t.waitFrames(8);
       const text = await t.page.evaluate(() => (document.querySelector('.panel.rowintro') || {}).innerText || '');
       t.expect(/Take too long and you drop an item and circle the tub/.test(text), 'rules card: ' + text.slice(0, 200));
       await shot(t, 'P-N05', 'row-rules');

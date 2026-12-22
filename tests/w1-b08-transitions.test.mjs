@@ -216,9 +216,13 @@ export const tests = [
         await checkCancel('Row', '**/assets/track-bathhouse-row.js', async () => {
           await t.page.locator('[data-act="row"]').click();
           await t.waitFrames(2);
-          await t.page.evaluate(() => { delete window.TR_PACKS['track-bathhouse-row']; });
           await t.page.locator('[data-act="teamOk"]').click();
+          await t.waitFrames(2);
+          await t.page.evaluate(() => { delete window.TR_PACKS['track-bathhouse-row']; });
+          await t.page.locator('[data-act="cls"][data-id="soak"]').click();
         }, async () => {
+          await t.page.locator('[data-back]').click();
+          await t.waitFrames(2);
           await t.page.locator('[data-back]').click();
           await t.waitFrames(2);
           await t.page.locator('[data-act="quick"]').click();

@@ -40,7 +40,7 @@ export const tests=[...[
     if(shown.some(x=>x!==expected))return;
     if(mode==='quick')await t.shot('recovered');
     await pick(t,'teamOk');
-    if(['quick','gp'].includes(mode)) await pick(t,'cls');
+    if(['quick','gp','row','battle'].includes(mode)) await pick(t,'cls');
     if(mode!=='battle')await pick(t,mode==='row'?'rowStart':mode==='gp'?'cup':'course');
     await checkGrid(t,expected,teams);
   }

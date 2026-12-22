@@ -112,6 +112,8 @@ export const tests = [
       await t.waitIdle(8000);
       await t.game('act', 'menu', 'row');
       await t.game('act', 'menu', 'teamOk');
+      await t.page.waitForSelector('.classes', { timeout: 15000 });
+      await t.game('act', 'menu', 'cls', { id: 'soak' });
       await t.page.waitForSelector('.rowintro', { timeout: 15000 });
       const txt = await t.page.locator('.rowintro').innerText();
       t.expect(!/bribe|ticket/i.test(txt), 'no bribe or ticket mention: ' + txt.match(/.*(bribe|ticket).*/i));

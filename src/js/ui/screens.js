@@ -5,7 +5,8 @@ import { fmtTime, drawItemIcon } from './hud.js';
 import { ITEMS } from '../sim/items.js';
 import { MIN_FINISH_GAL } from '../sim/water.js';
 import { POINTS } from '../sim/race.js';
-import { TEAM_BY_ID, TEAMS, DIVISIONS, CLASSES, kartStats } from '../data/teams.js';
+import { BADGE_TEAMS, TASKS } from '../sim/rules-real.js';
+import { TEAM_BY_ID, TEAMS, DIVISIONS, CLASSES, kartStats, loadedFactors } from '../data/teams.js';
 import { CUPS, CUP_BY_ID, TROPHY } from '../data/cups.js';
 import { factFor } from '../data/facts.js';
 import { MEDAL_NAMES, medalTimes } from '../sim/medals.js';
@@ -501,7 +502,7 @@ const TEMPLATES = {
   pause: (app, { fact } = {}) => `
     <div class="panel pause" role="dialog" aria-label="Paused">
       <canvas data-pixel="PAUSED" data-scale="6"></canvas>
-      <p class="sub">${app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : `Survive above 0.2 gal · ${app.battleInfo ? `${app.battleInfo.left} left · ${Math.round(app.battleInfo.gal)} gal · ` : ''}Most water at 150 seconds wins.` : 'Goal: finish first, with 10 gallons or more.'}</p>
+      <p class="sub">${app.pauseGoal || (app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : `Survive above 0.2 gal · ${app.battleInfo ? `${app.battleInfo.left} left · ${Math.round(app.battleInfo.gal)} gal · ` : ''}Most water at 150 seconds wins.` : 'Goal: finish first, with 10 gallons or more.')}</p>
       ${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
       <nav class="menu">${btn('resume', app.battle?.out ? 'Keep watching' : 'Resume', 'autofocus data-back')}${btn('restart', 'Restart race')}${btn('help', 'How to play')}${btn('settings', 'Settings')}${btn('quit', 'Quit to title')}</nav>
     </div>`,
@@ -592,7 +593,8 @@ ${rivalsHelp()}
     const cur = TEAM_BY_ID[availableTeam(app.save, sel)];
     // C4-12: a cup win opens the first team still locked, in the order of the list (the same one the trophy uses)
     const next = TEAMS.filter((x) => !x.unlocked).find((x) => !app.save.unlocked.teams.includes(x.id));
-    const st = kartStats(cur.id, app.save.lastClass || 'soak'), d = DIVISIONS[cur.div];
+    const cid = CLASSES[app.flow?.classId] ? app.flow.classId : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak';
+    const cls = CLASSES[cid], st = kartStats(cur.id, cid), lf = loadedFactors(st), d = DIVISIONS[cur.div];
     // S2-14: each bar says its value as text for a screen reader and a hover, and a caption says what a full Water bar means
     const bar = (label, v) => { const pct = Math.round(Math.max(0.08, Math.min(1, v)) * 100); return `<div class="stat" role="img" aria-label="${label}: ${pct} out of 100" title="${label}: ${pct} out of 100"><span>${label}</span><i><b style="width:${pct}%"></b></i></div>`; };
     return `
@@ -605,7 +607,7 @@ ${rivalsHelp()}
         <p><b>Captain:</b> ${cur.captain} · <b>Inspired by:</b> ${cur.archetype} (fictional team)</p>
         <p><b>${d.name} division</b>: ${d.tub}. ${d.blurb}</p>
         ${cur.sig ? `<p class="sig"><b>Signature:</b> ${cur.sig}</p>` : ''}
-        <div class="stats">${bar('Top speed', (st.vTop / 19.5 - 0.9) / 0.15)}${bar('Push', (st.push - 0.8) / 0.35)}${bar('Handling', (st.turn - 0.8) / 0.4)}${bar('Water', (st.capGal / 44) * (1.15 - (st.slosh - 0.8)))}</div>
+        <div class="stats">${bar('Top speed', (st.vTop / cls.vTop - 0.955) / 0.085)}${bar('Push', (st.push * lf.push - 0.82) / 0.38)}${bar('Handling', (st.turn * lf.turn - 0.75) / 0.52)}${bar('Water', (st.capGal / 44) * (1.02 - (st.slosh - 0.8)))}</div>
         <p class="stat-note">Water: a bigger tub holds more, but is heavier and slower to get going.</p>
       </div>
       <nav class="menu row">${btn('teamOk', 'Choose ' + cur.name.replace(/^The /, ''), 'autofocus')}${btn('back', 'Back', 'data-back')}</nav>
@@ -613,10 +615,14 @@ ${rivalsHelp()}
   },
   classes: (app) => {
     const ok = (id) => app.save.unlocked.classes.includes(id);
+    const modeNames = { gp: 'Grand Prix', quick: 'Quick Race', row: 'Rules of the Row', battle: 'Water Fight' };
+    const mode = app.flow?.mode && modeNames[app.flow.mode];
+    const team = app.flow?.team && TEAM_BY_ID[app.flow.team]?.name;
+    const lead = mode && team ? `${mode} · ${team} · Choose Water Temperature (difficulty)` : 'Speed class: game difficulty, named for bath temperatures';
     return `
     <div class="panel classes" role="dialog" aria-label="Choose a speed class">
       <canvas data-pixel="WATER TEMPERATURE" data-scale="4"></canvas>
-      <p class="sub">Speed class: game difficulty, named for bath temperatures</p>
+      <p class="sub">${lead}</p>
       <nav class="menu">${Object.values(CLASSES).map((c, i) => `<button type="button" class="mbtn" data-act="${ok(c.id) ? 'cls' : 'locked'}" data-id="${c.id}" ${i === 1 ? 'autofocus' : ''} ${ok(c.id) ? '' : `data-why="${c.unlock || 'Win a cup'} to unlock ${c.name}." aria-disabled="true"`}>${c.name}${ok(c.id) ? '' : ` (${c.unlock || 'Win a cup'})`}<small class="cls-how">${c.how} Rivals at ${Math.round(c.ai * 100)}% pace.</small></button>`).join('')}${btn('back', 'Back', 'data-back')}</nav>
     </div>`;
   },
@@ -668,23 +674,31 @@ ${rivalsHelp()}
       ${changed ? '<p class="sub" role="status">The saved cup changed in another tab. Your saved progress is intact.</p>' : ''}
       <nav class="menu row">${retry ? btn('trophy', 'Retry save') : ''}${btn('quit', 'Back to title', 'autofocus data-back')}</nav>
     </div>`,
-  rowIntro: (app, { team, bracket, choosing }) => `
+  rowIntro: (app, { team, classId, bracket, choosing }) => {
+    const cid = CLASSES[classId] ? classId : CLASSES[bracket?.classId] ? bracket.classId : CLASSES[app.flow?.classId] ? app.flow.classId : 'soak';
+    const clsName = CLASSES[cid].name;
+    const badgeTeam = BADGE_TEAMS.includes(team) ? team : 'engine-six';
+    const taskLine = (bracket.tasks || []).map((id) => TASKS[id]?.name || id).join(' → ');
+    return `
     <div class="panel rowintro" role="dialog" aria-label="Rules of the Row">
       <canvas data-pixel="RULES OF THE ROW" data-scale="4"></canvas>
-      <p class="sub">The real race's format: head-to-head heats down Central Avenue in front of Bathhouse Row</p>
+      <p class="sub">${clsName} speed · ${TEAM_BY_ID[team].name} (3 judge stops) · head-to-head heats down Central Avenue</p>
       <div class="help-cols">
         <section><h3>The rules (from the real event)</h3><ul>
           <li>Captain rides and steers; four bath attendants push, each holding a towel, bath mat, soap or loofah mitt.</li>
           <li>Stop at every <b>blue feather flag</b> and do the judges' task. Take too long and you drop an item and circle the tub.</li>
           <li>Cross the line with <b>10 gallons or more</b> and all four items, or you are <b>disqualified</b>.</li>
-          <li>The judges may give one team a head start on a whim.</li></ul></section>
-        <section><h3>${DIVISIONS[TEAM_BY_ID[team].div].name} division bracket</h3><ul class="bracket">
+          <li>In semifinals, the judges may give one team a brief head start on a whim (never in the final).</li></ul></section>
+        <section><h3>${DIVISIONS[TEAM_BY_ID[team].div].name} division bracket (${clsName})</h3><ul class="bracket">
           ${bracket.semis.map((p, i) => `<li><b>Semifinal ${i + 1}:</b> ${p.map((t) => TEAM_BY_ID[t].name + (t === team ? ' (you)' : '')).join(' vs ')}</li>`).join('')}
-          <li><b>Final:</b> the two heat winners</li></ul>
+          <li><b>Final:</b> the two heat winners</li>
+          ${taskLine ? `<li><b>Stops:</b> ${taskLine}</li>` : ''}
+          <li><b>Battle of the Badge:</b> exhibition with ${TEAM_BY_ID[badgeTeam].name} (${clsName}, no judge stops; keeps your ${TEAM_BY_ID[team].name} bracket)</li></ul>
           <p class="fineprint">Inspired by the World Championship Running of the Tubs (since 2006). Game rules; fictional teams.</p></section>
       </div>
       <nav class="menu row">${btn('rowStart', 'Start my heat', 'autofocus')}${btn('badge', 'Battle of the Badge')}${btn(choosing ? 'back' : 'quit', 'Back', 'data-back')}</nav>
-    </div>`,
+    </div>`;
+  },
   rowResult: (app, { results, title, msg, next }) => `
     <div class="panel results" role="dialog" aria-label="Heat result">
       <canvas data-pixel="${title}" data-scale="5"></canvas>

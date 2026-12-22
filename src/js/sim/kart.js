@@ -1,7 +1,7 @@
 // Tub dynamics: a 2D rigid body (x, z, yaw; forward/lateral speed) plus a separate vertical channel, queried
 // against the baked track surface. Deterministic: fixed dt, no wall-clock, no Math.random.
 // Pushing follows the real rules' spirit: four attendants push, the captain steers (rules 4–5).
-import { GAL_KG, kartStats } from '../data/teams.js';
+import { GAL_KG, REF_MASS, kartStats } from '../data/teams.js';
 import { makeWater, stepWater, jolt, addWater } from './water.js';
 import { LIMIT, TUB_R, TUB_OFF } from './track.js';
 
@@ -13,7 +13,7 @@ const A0 = 9.4;
 // how steeply thrust falls away as speed nears the cap; was 1.6
 const THRUST_EXP = 2;
 // a full Stock tub with captain
-const M0 = 85 + 80 + 38 * GAL_KG;
+const M0 = REF_MASS;
 const HOP_V = 3.4;
 // protected window after the fumble circle ends (s)
 const HIT_IMMUNE_T = 1.0;

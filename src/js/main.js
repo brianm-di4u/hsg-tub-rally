@@ -616,6 +616,24 @@ function resumeCountdown(dt) {
   if (n > 0 && n !== App.resumeN) { App.resumeN = n; fl('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
 }
 
+function pauseGoalFor(r, o) {
+  const cls = CLASSES[r.classId]?.name || CLASSES.soak.name;
+  if (r.battle) {
+    const me = r.karts[r.player];
+    if (me?.out) return `${cls} · OUT · Watch to the end for placement points.`;
+    const left = r.karts.filter((k) => !k.out).length;
+    return `${cls} · Survive above 0.2 gal · ${left} left · ${Math.round(me ? me.water.gal : 0)} gal · Most water at 150 seconds wins.`;
+  }
+  if (r.mode === 'row') {
+    if (o?.exhibition || !r.row?.stopsOn) return `Battle of the Badge · ${cls} · No judge stops · Finish first with 10+ gal and all 4 items.`;
+    return `Rules of the Row (${r.row?.label || 'Heat'}) · ${cls} · 3 judge stops · Finish first with 10+ gal and all 4 items, or DQ.`;
+  }
+  if (r.mode === 'timetrial') return `Time Trial · ${CLASSES.scald.name} · 3 laps, no items · Beat the staff ghost for Gold.`;
+  if (o?.daily) return `Daily Race (${o.daily}) · ${cls} · ${r.laps} laps · Local best by place, then time.`;
+  if (r.mode === 'gp') return `Grand Prix · ${cls} · Finish first for 10 pts (+1 Clean with 10+ gal and all 4 items).`;
+  return `Quick Race · ${cls} · ${r.laps} ${r.laps === 1 ? 'lap' : 'laps'} · Finish first with 10+ gal and all 4 items.`;
+}
+
 function togglePause(force) {
   if (App.scene !== 'race' || !App.race || App.race.phase === 'done') return;
   App.paused = force ?? !App.paused;
@@ -630,6 +648,7 @@ function togglePause(force) {
       gal: bMe ? bMe.water.gal : 0,
       secs: Math.max(0, Math.ceil(App.race.battle.secs - Math.max(0, App.race.time))),
     } : null;
+    App.screens.app.pauseGoal = pauseGoalFor(App.race, App.raceOpts);
     App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact();
     show('pause', { fact: App.pauseFact });
   } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.last = 0; App.screens.hide(); }
@@ -726,7 +745,7 @@ function persistSave(intent) {
 }
 const showSaveStatus = () => { if (curS() && !qs('[data-save-status]') && (App.saveError || sn?.s === curS())) renderSaveStatus(); };
 
-const ASYNC = /^(nextRace|cup|cupNew|course|dailyGo|rowStart|badge|rowFinal|rowRetry|restart|teamOk|controls|retryLoad)$/;
+const ASYNC = /^(nextRace|cup|cupNew|course|dailyGo|rowStart|badge|rowFinal|rowRetry|restart|teamOk|cls|controls|retryLoad)$/;
 const STAY = /^(raceOpt|raceSetup|mirror|helpAll|locked|rebind|rebindReset|set|resetSave|fanVote)$/;
 const TMSG = 'Medals unavailable until loaded. Retry or go Back.', RMSG = 'Progress intact. Retry or go Back.';
 
@@ -750,8 +769,15 @@ function ltx(under, after) {
 function teamMode(st, tx) {
   if (st.mode === 'battle') return go({ mode: 'battle', track: 'hill-wheatley', team: st.team, classId: st.classId }, { f: 'Water Fight' }, tx);
   if (st.mode === 'row') {
-    const b = makeBracket(TEAMS.find((t) => t.id === st.team).div, st.team, makeRng((Math.random() * 1e9) | 0));
-    return txGo(() => ensureTrack('bathhouse-row'), () => { App.row = { bracket: b, heats: [] }; loadCourse('bathhouse-row'); show('rowIntro', { team: st.team, bracket: b, choosing: true }); }, 'Rules of the Row', RMSG, () => teamMode(st), tx);
+    const reuse = App.row && App.row.team === st.team && !App.row.heats.length;
+    const seed = reuse ? App.row.seed : (window.__TEST__ ? 7 : (Math.random() * 1e9) | 0);
+    const b = reuse ? App.row.bracket : makeBracket(TEAMS.find((t) => t.id === st.team).div, st.team, makeRng(seed));
+    b.classId = st.classId; b.seed = seed;
+    return txGo(() => ensureTrack('bathhouse-row'), () => {
+      App.row = { team: st.team, bracket: b, heats: [], classId: st.classId, seed };
+      loadCourse('bathhouse-row');
+      show('rowIntro', { team: st.team, classId: st.classId, bracket: b, choosing: true });
+    }, 'Rules of the Row', RMSG, () => teamMode(st), tx);
   }
   if (st.mode === 'timetrial') return txGo(() => ensurePar(), () => show('courses', { list: builtCourses(), trial: true }), 'Time Trial par targets', TMSG, () => teamMode(st), tx);
   return (end(tx), Promise.resolve(null));
@@ -761,11 +787,23 @@ function onMenu(act, data = {}) {
   if (!ASYNC.test(act) && !STAY.test(act)) { cancelTx(); clrErr(); }
   const A = App;
   if (act === 'teamOk') return ltx((tx) => {
-    const F = A.flow ||= {}; persistSave({ lastTeam: F.team });
+    const F = A.flow ||= {}; A.screens.app.flow = F; persistSave({ lastTeam: F.team });
     // A sibling may have replaced this profile since the preview opened.
     if (A.save.lastTeam !== F.team) { end(tx); showTeams(A.save.lastTeam, true); return null; }
-    if (/^(battle|row|timetrial)$/.test(F.mode)) return { mode: F.mode, team: F.team, classId: F.classId };
-    end(tx); show('classes', { focus: F.choice }); return null;
+    if (F.mode === 'timetrial') return { mode: F.mode, team: F.team, classId: 'scald' };
+    end(tx); show('classes', { focus: F.choice || `[data-id="${F.classId || lastClass()}"]` }); return null;
+  }, teamMode);
+  if (act === 'cls') return ltx((tx) => {
+    const F = A.flow ||= {}, cid = data.id;
+    A.screens.app.flow = F;
+    if (!CLASSES[cid] || !A.save.unlocked.classes.includes(cid)) return (end(tx), null);
+    F.choice = `[data-id="${cid}"]`; F.classId = cid; persistSave({ lastClass: cid });
+    if (availableTeam(A.save, F.team) !== F.team) { end(tx); showTeams(A.save.lastTeam, true); return null; }
+    if (F.mode === 'battle' || F.mode === 'row') return { mode: F.mode, team: F.team, classId: F.classId };
+    end(tx);
+    if (F.mode === 'gp') show('cups', { built: builtCourses().map((c) => c.id) });
+    else show('courses', { list: builtCourses(), trial: F.mode === 'timetrial' });
+    return null;
   }, teamMode);
   if (act === 'cup' || act === 'cupNew') return ltx((tx) => {
     const F = A.flow ||= {}, cup = CUP_BY_ID[data.id];
@@ -780,7 +818,7 @@ function onMenu(act, data = {}) {
     f: TRACK_BY_ID[st.tracks[0]]?.name || st.cup.name, d: 'Saved cup intact. Retry or go Back.', retry: () => onMenu(act, data),
     commit() { A.gp = { id: cupId(), expected: st.kept, eligible: true, cup: st.cup.id, name: st.cup.name, tracks: st.tracks, round: 0, table: {} }; (A.flow ||= {}).replace = null; },
   }, tx));
-  if (/^(cls|resetSave|trophy)$/.test(act)) {
+  if (/^(resetSave|trophy)$/.test(act)) {
     const p = sr().firstElementChild, req = txQ;
     return withSaveLock(() => { if (req === txQ && p === sr().firstElementChild) selectMenu(act, data); });
   }
@@ -790,11 +828,11 @@ function selectMenu(act, data = {}) {
   const A = App, s = A.save, F = A.flow ||= {}, sa = A.screens.app, bc = builtCourses;
   switch (act) {
     case 'retryLoad': fail?.(); break;
-    case 'battle': case 'row': A.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
-    case 'rowStart': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.semis.find((p) => p.includes(F.team)), tasks: A.row.bracket.tasks, label: 'Semifinal', classId: F.classId }, { f: 'Rules of the Row' }); break;
-    case 'badge': go({ mode: 'row', track: 'bathhouse-row', team: BADGE_TEAMS.includes(F.team) ? F.team : 'engine-six', heatTeams: BADGE_TEAMS, stops: false, label: 'Battle of the Badge', exhibition: true, classId: F.classId }, { f: 'Battle of the Badge' }); break;
-    case 'rowIntroBack': show('rowIntro', { team: F.team, bracket: A.row.bracket }); break;
-    case 'rowFinal': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.final, tasks: A.row.bracket.tasks, label: 'Final', classId: F.classId }, { f: 'Rules of the Row Final' }); break;
+    case 'battle': case 'row': A.row = null; A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
+    case 'rowStart': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.semis.find((p) => p.includes(F.team)), tasks: A.row.bracket.tasks, label: 'Semifinal', classId: A.row.classId || F.classId, seed: A.row.seed }, { f: 'Rules of the Row' }); break;
+    case 'badge': go({ mode: 'row', track: 'bathhouse-row', team: BADGE_TEAMS.includes(F.team) ? F.team : 'engine-six', heatTeams: BADGE_TEAMS, stops: false, label: 'Battle of the Badge', exhibition: true, classId: A.row?.classId || F.classId }, { f: 'Battle of the Badge' }); break;
+    case 'rowIntroBack': show('rowIntro', { team: F.team, classId: A.row?.classId || F.classId, bracket: A.row.bracket, choosing: !A.row?.heats?.length }); break;
+    case 'rowFinal': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.final, tasks: A.row.bracket.tasks, label: 'Final', classId: A.row.classId || F.classId, seed: (A.row.seed ?? 7) + 23 }, { f: 'Rules of the Row Final' }); break;
     case 'rowAwards': showRowAwards(); break;
     case 'rowRetry': {
       const R = A.row, prev = A.race;
@@ -805,7 +843,7 @@ function selectMenu(act, data = {}) {
       break;
     }
     case 'fanVote': A.row.vote = data.id; showRowAwards(); qs('[data-act="fanVote"][aria-pressed="true"]')?.focus(); break;
-    case 'gp': case 'quick': case 'timetrial': A.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; sa.setupOpen = null; showTeams(s.lastTeam); break;
+    case 'gp': case 'quick': case 'timetrial': A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; sa.setupOpen = null; showTeams(s.lastTeam); break;
     case 'daily': show('daily', dailyView()); break;
     case 'dailyGo': {
       const p = A.dailyOffer;
@@ -815,12 +853,6 @@ function selectMenu(act, data = {}) {
     }
     case 'records': show('records', recordsView()); break;
     case 'team': showTeams(data.id); break;
-    case 'cls':
-      F.choice = `[data-id="${data.id}"]`; F.classId = data.id; persistSave({ lastClass: data.id });
-      if (availableTeam(s, F.team) !== F.team) { showTeams(s.lastTeam, true); break; }
-      if (F.mode === 'gp') show('cups', { built: bc().map((c) => c.id) });
-      else show('courses', { list: bc(), trial: F.mode === 'timetrial' });
-      break;
     case 'course':
       // P-N06: the Quick Race setup
       go(F.mode === 'timetrial'
@@ -872,8 +904,8 @@ function selectMenu(act, data = {}) {
     }
     case 'back':
       if (A.scene === 'race' && A.paused) show('pause', { fact: A.pauseFact });
-      else if (['classes', 'rowIntro'].includes(curS()) || (curS() === 'courses' && F.mode === 'timetrial')) showTeams(F.team, true);
-      else if (['courses', 'cups'].includes(curS())) show('classes', { focus: F.choice });
+      else if (curS() === 'classes' || (curS() === 'courses' && F.mode === 'timetrial')) showTeams(F.team, true);
+      else if (['courses', 'cups', 'rowIntro'].includes(curS())) show('classes', { focus: F.choice || `[data-id="${F.classId || lastClass()}"]` });
       else {
         // Keep my cup exits setup to Continue. Back from the roster restores its mode.
         const focus = curS() === 'teams' ? `[data-act="${F.mode}"]` : null;
@@ -886,7 +918,7 @@ function selectMenu(act, data = {}) {
       setPreview(null);
       A.gp = { ...c, expected: c, recorded: c.round, eligible: c.eligible === true && !!c.runId && !c.id.startsWith('legacy-') };
       A.raceOpts = { team: c.team, classId: c.classId, seed: c.seed };
-      A.flow = { mode: 'gp', team: c.team, classId: c.classId };
+      A.flow = sa.flow = { mode: 'gp', team: c.team, classId: c.classId };
       showStandings(); break;
     }
     case 'resume': togglePause(false); break;
@@ -913,25 +945,29 @@ function selectMenu(act, data = {}) {
 }
 
 // Rules of the Row: run an AI-only heat instantly (same sim, no rendering)
-function simulateHeat(teams, label, tasks) {
-  const h = makeHeat(App.track, { teams, human: null, seed: (Math.random() * 1e9) | 0, label, tasks });
+function simulateHeat(teams, label, tasks, classId = 'soak', seed = null) {
+  const h = makeHeat(App.track, { teams, human: null, seed: seed ?? ((Math.random() * 1e9) | 0), classId, label, tasks });
   for (let i = 0; i < 60 * 130 && h.phase !== 'done'; i++) stepRace(h, App.track, [], DT);
   return h;
 }
 function heatWinner(h) { return h.results.find(r => r.eligible)?.team || null; }
 function onHeatDone(r) {
-  if (!App.flow || App.flow.mode !== 'row') App.flow = { mode: 'row', team: App.raceOpts.team, classId: r.classId };
-  if (!App.row) App.row = { bracket: makeBracket(TEAMS.find((t) => t.id === App.flow.team).div, App.flow.team, makeRng(r.seed)), heats: [] };
-  const R = App.row, label = r.row.label;
+  if (!App.flow || App.flow.mode !== 'row') App.flow = App.screens.app.flow = { mode: 'row', team: App.raceOpts.team, classId: r.classId };
+  if (!App.row) {
+    const b = makeBracket(TEAMS.find((t) => t.id === App.flow.team).div, App.flow.team, makeRng(r.seed));
+    b.classId = r.classId; b.seed = r.seed;
+    App.row = { team: App.flow.team, bracket: b, heats: [], classId: r.classId, seed: r.seed };
+  }
+  const R = App.row, label = r.row.label, cid = R.classId || r.classId || App.flow.classId || 'soak';
   const me = r.results.find((x) => x.human);
   if (label === 'Battle of the Badge') {
-    show('rowResult', { results: r.results, title: 'BATTLE OF THE BADGE', msg: 'Exhibition heat: fire, police and sheriff teams, no judge stops.', next: { act: 'rowIntroBack', label: 'Back to the bracket' } });
+    show('rowResult', { results: r.results, title: 'BATTLE OF THE BADGE', msg: `Exhibition heat (${CLASSES[cid]?.name || 'Soak'}): fire, police and sheriff teams, no judge stops.`, next: { act: 'rowIntroBack', label: 'Back to the bracket' } });
     return;
   }
   R.heats.push(r);
   if (label === 'Semifinal') {
     const other = R.bracket.semis.find((p) => !p.includes(App.flow.team));
-    const oh = simulateHeat(other, 'Semifinal', R.bracket.tasks);
+    const oh = simulateHeat(other, 'Semifinal', R.bracket.tasks, cid, (R.seed ?? r.seed ?? 7) + 11);
     R.heats.push(oh);
     const myWin = humanWin(r);
     R.bracket.final = [heatWinner(r), heatWinner(oh)].filter(Boolean);
@@ -945,10 +981,12 @@ function onHeatDone(r) {
 }
 function teamName(id) { const t = TEAMS.find((x) => x.id === id); return t ? t.name : '–'; }
 function showRowAwards() {
-  const R = App.row;
+  const R = App.row, cid = R.classId || App.flow?.classId || 'soak';
   if (!R.bracket.champion && !R.heats.some(h => h.row.label === 'Final')) {
-    if (R.bracket.final && R.bracket.final.length === 2 && !R.bracket.final.includes(App.flow.team)) { const fh = simulateHeat(R.bracket.final, 'Final', R.bracket.tasks); R.heats.push(fh); R.bracket.champion = heatWinner(fh); }
-    else if (R.bracket.final && R.bracket.final.length === 1) R.bracket.champion = R.bracket.final[0];
+    if (R.bracket.final && R.bracket.final.length === 2 && !R.bracket.final.includes(App.flow.team)) {
+      const fh = simulateHeat(R.bracket.final, 'Final', R.bracket.tasks, cid, (R.seed ?? 7) + 23);
+      R.heats.push(fh); R.bracket.champion = heatWinner(fh);
+    } else if (R.bracket.final && R.bracket.final.length === 1) R.bracket.champion = R.bracket.final[0];
   }
   show('awards', { a: awards(R.heats, null, R.vote), champion: R.bracket.champion, division: R.bracket.division });
 }

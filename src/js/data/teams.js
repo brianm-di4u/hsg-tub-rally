@@ -6,14 +6,20 @@
 export const GAL_KG = 3.785;
 
 // Base handling per division. Mass in kg (tub + captain); capacity in gallons. Multipliers are relative to Stock.
+export const REF_MASS = 85 + 80 + 38 * GAL_KG;
 export const DIVISIONS = {
   traditional: { id: 'traditional', name: 'Traditional', tub: 'Cast-iron tub', tubKg: 150, capGal: 42,
-    push: 1.04, top: 0.99, turn: 0.9, grip: 1.03, slosh: 0.86, rim: 1.08, blurb: 'Heavy cast iron. High top speed, wins every shove, slow off the line.' },
+    push: 0.99, top: 1.0, turn: 0.9, grip: 1.03, slosh: 0.86, rim: 1.08, blurb: 'Heavy cast iron. High top speed, wins every shove, slow off the line.' },
   modified: { id: 'modified', name: 'Modified', tub: 'Fiberglass tub', tubKg: 40, capGal: 34,
-    push: 0.99, top: 0.99, turn: 1.12, grip: 0.98, slosh: 1.22, rim: 0.9, blurb: 'Light fiberglass. Jumps off the line and turns sharp, but sloshes.' },
+    push: 0.99, top: 0.974, turn: 1.12, grip: 0.98, slosh: 1.22, rim: 0.9, blurb: 'Light fiberglass. Jumps off the line and turns sharp, but sloshes.' },
   stock: { id: 'stock', name: 'Stock', tub: 'Provided tub', tubKg: 85, capGal: 38,
     push: 0.96, top: 0.99, turn: 1, grip: 1, slosh: 1, rim: 1, blurb: 'The tub the organizers hand you. Balanced in every way.' },
 };
+// Effective full-load (or given-gallon) push and turn mass factors shared by kart physics and Team Select cards.
+export function loadedFactors(st, gal = st.capGal) {
+  const mass = st.tubKg + gal * GAL_KG;
+  return { mass, push: Math.pow(REF_MASS / mass, 0.55), turn: Math.pow(REF_MASS / mass, 0.22) };
+}
 
 // Speed classes (game difficulty; named for bath temperatures). vTop in m/s for a Stock tub.
 // The classes differ in how the rivals race, not only in how fast the player's tub can go (S3-01):
