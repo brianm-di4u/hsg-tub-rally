@@ -446,7 +446,7 @@ export async function startRace(opts = {}, tx) {
   clearKarts(); setMirror(o.mirror); A.builtTier = A.tier;
   const count = o.mode === 'timetrial' ? 1 : (o.count ?? 8);
   if (o.mode === 'battle') A.race = makeBattle(track, { human: o.team, seed: o.seed, classId: o.classId, autoplay: o.autoplay, count: o.count });
-  else if (o.mode === 'row') A.race = makeHeat(track, { teams: o.heatTeams, human: o.team, seed: o.seed, stops: o.stops, tasks: o.tasks, label: o.label, exhibition: o.exhibition, autoplay: o.autoplay, classId: o.classId });
+  else if (o.mode === 'row') A.race = makeHeat(track, { teams: o.heatTeams, human: o.team, seed: o.seed, stops: o.stops, tasks: o.tasks, label: o.label, round: o.round, exhibition: o.exhibition, autoplay: o.autoplay, classId: o.classId });
   else A.race = makeRace(track, { laps: o.laps, classId: o.classId, player: o.team, seed: o.seed, mode: o.mode, noItems: o.noItems ?? o.mode === 'timetrial', count, autoplay: o.autoplay, rivals: o.rivals, order: o.order });
   // dusk and sunset courses: a fill lifts the crews off the darker road
   const dusk = /dusk|sunset/.test(track.json?.env?.time || '');
@@ -829,10 +829,10 @@ function selectMenu(act, data = {}) {
   switch (act) {
     case 'retryLoad': fail?.(); break;
     case 'battle': case 'row': A.row = null; A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
-    case 'rowStart': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.semis.find((p) => p.includes(F.team)), tasks: A.row.bracket.tasks, label: 'Semifinal', classId: A.row.classId || F.classId, seed: A.row.seed }, { f: 'Rules of the Row' }); break;
+    case 'rowStart': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.semis.find((p) => p.includes(F.team)), tasks: A.row.bracket.tasks, label: 'Semifinal', round: 'semifinal', classId: A.row.classId || F.classId, seed: A.row.seed }, { f: 'Rules of the Row' }); break;
     case 'badge': go({ mode: 'row', track: 'bathhouse-row', team: BADGE_TEAMS.includes(F.team) ? F.team : 'engine-six', heatTeams: BADGE_TEAMS, stops: false, label: 'Battle of the Badge', exhibition: true, classId: A.row?.classId || F.classId }, { f: 'Battle of the Badge' }); break;
     case 'rowIntroBack': show('rowIntro', { team: F.team, classId: A.row?.classId || F.classId, bracket: A.row.bracket, choosing: !A.row?.heats?.length }); break;
-    case 'rowFinal': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.final, tasks: A.row.bracket.tasks, label: 'Final', classId: A.row.classId || F.classId, seed: (A.row.seed ?? 7) + 23 }, { f: 'Rules of the Row Final' }); break;
+    case 'rowFinal': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.final, tasks: A.row.bracket.tasks, label: 'Final', round: 'final', classId: A.row.classId || F.classId, seed: (A.row.seed ?? 7) + 23 }, { f: 'Rules of the Row Final' }); break;
     case 'rowAwards': showRowAwards(); break;
     case 'rowRetry': {
       const R = A.row, prev = A.race;
@@ -945,8 +945,8 @@ function selectMenu(act, data = {}) {
 }
 
 // Rules of the Row: run an AI-only heat instantly (same sim, no rendering)
-function simulateHeat(teams, label, tasks, classId = 'soak', seed = null) {
-  const h = makeHeat(App.track, { teams, human: null, seed: seed ?? ((Math.random() * 1e9) | 0), classId, label, tasks });
+function simulateHeat(teams, label, tasks, classId = 'soak', seed = null, round = null) {
+  const h = makeHeat(App.track, { teams, human: null, seed: seed ?? ((Math.random() * 1e9) | 0), classId, label, round, tasks });
   for (let i = 0; i < 60 * 130 && h.phase !== 'done'; i++) stepRace(h, App.track, [], DT);
   return h;
 }
@@ -967,7 +967,7 @@ function onHeatDone(r) {
   R.heats.push(r);
   if (label === 'Semifinal') {
     const other = R.bracket.semis.find((p) => !p.includes(App.flow.team));
-    const oh = simulateHeat(other, 'Semifinal', R.bracket.tasks, cid, (R.seed ?? r.seed ?? 7) + 11);
+    const oh = simulateHeat(other, 'Semifinal', R.bracket.tasks, cid, (R.seed ?? r.seed ?? 7) + 11, 'semifinal');
     R.heats.push(oh);
     const myWin = humanWin(r);
     R.bracket.final = [heatWinner(r), heatWinner(oh)].filter(Boolean);
@@ -984,7 +984,7 @@ function showRowAwards() {
   const R = App.row, cid = R.classId || App.flow?.classId || 'soak';
   if (!R.bracket.champion && !R.heats.some(h => h.row.label === 'Final')) {
     if (R.bracket.final && R.bracket.final.length === 2 && !R.bracket.final.includes(App.flow.team)) {
-      const fh = simulateHeat(R.bracket.final, 'Final', R.bracket.tasks, cid, (R.seed ?? 7) + 23);
+      const fh = simulateHeat(R.bracket.final, 'Final', R.bracket.tasks, cid, (R.seed ?? 7) + 23, 'final');
       R.heats.push(fh); R.bracket.champion = heatWinner(fh);
     } else if (R.bracket.final && R.bracket.final.length === 1) R.bracket.champion = R.bracket.final[0];
   }

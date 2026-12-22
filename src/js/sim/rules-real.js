@@ -75,7 +75,7 @@ export function makeHeat(track, opts) {
     k.stopDone = {}; k.tasksWon = 0; k.task = null; k.prevInput = null; k.fumbleWhy = '';
   });
   // the judges' whim: sometimes one team gets a brief head start in a semifinal (rule 18; never in Finals or Badge)
-  const isFinal = /\bfinal\b/i.test(opts.label || '');
+  const isFinal = opts.round === 'final' || /\bfinal\b/i.test(opts.label || '');
   const r = race.rng.race;
   if (opts.stops !== false && !opts.exhibition && !isFinal && r.chance(0.35)) {
     const lucky = race.karts[r.int(race.karts.length)];
@@ -269,11 +269,11 @@ export function awards(heats, rng, vote) {
   const list = Object.values(all);
   const pick = (f) => list.slice().sort(f)[0]?.team;
   return {
-    bestOverall: list.filter(a => Number.isFinite(a.best)).sort((a, b) => a.best - b.best)[0]?.team,
+    bestOverall: list.filter(a => Number.isFinite(a.best)).sort((a, b) => a.best - b.best || a.team.localeCompare(b.team))[0]?.team,
     // spirit: every item kept and the most water carried to the line
-    mostSpirit: pick((a, b) => b.items - a.items || b.gal - a.gal || a.best - b.best),
+    mostSpirit: pick((a, b) => b.items - a.items || b.gal - a.gal || a.best - b.best || a.team.localeCompare(b.team)),
     mostOriginal: pick((a, b) => b.tasks - a.tasks || b.gal - a.gal || a.team.localeCompare(b.team)),
-    fanAward: list.some(a => a.team === vote) ? vote : pick((a, b) => b.refilled - a.refilled),
+    fanAward: list.some(a => a.team === vote) ? vote : pick((a, b) => b.refilled - a.refilled || a.team.localeCompare(b.team)),
     candidates: list.map(a => a.team),
   };
 }
