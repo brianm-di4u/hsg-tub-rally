@@ -66,7 +66,8 @@ export function makeRace(track, opts = {}) {
   return {
     v: 1, trackId: track.id, mode: opts.mode || 'race', classId, laps: opts.laps ?? 3, seed, time: -COUNTDOWN,
     phase: 'countdown', karts, drivers, rng, player: karts.findIndex((k) => k.human), finishOrder: [],
-    items: makeItemState(track, opts), noItems: !!opts.noItems, results: null, tick: 0, pushAtGo: {}, aiLaunch,
+    items: makeItemState(track, opts), noItems: !!opts.noItems, unitCap: !!(opts.unitCap || (opts.mode === 'timetrial' && order.length === 1)),
+    results: null, tick: 0, pushAtGo: {}, aiLaunch,
     events: [],
   };
 }
@@ -137,15 +138,17 @@ export function stepRace(race, track, inputs, dt = DT) {
     let capMul = 1;
     const drv = race.drivers[i];
     if (drv) {
-      if (!race.row) {
-        // rubber band toward the human (or the leader when there is none), fading out late in the race
-        const ref = human ? progressOf(track, human) : leaderProg;
-        const gap = ref - progressOf(track, k);
-        const fade = raceFrac > 0.7 ? Math.max(0, 1 - (raceFrac - 0.7) / 0.3) : 1;
-        capMul = 1 + Math.max(-1, Math.min(1, gap / 70)) * drv.cls.rubber * fade;
+      if (!race.unitCap) {
+        if (!race.row) {
+          // rubber band toward the human (or the leader when there is none), fading out late in the race
+          const ref = human ? progressOf(track, human) : leaderProg;
+          const gap = ref - progressOf(track, k);
+          const fade = raceFrac > 0.7 ? Math.max(0, 1 - (raceFrac - 0.7) / 0.3) : 1;
+          capMul = 1 + Math.max(-1, Math.min(1, gap / 70)) * drv.cls.rubber * fade;
+        }
+        // rivals in a harder class also get a faster top end, not only a faster line
+        capMul *= 1 + AI_CAP_SHARE * (drv.cls.ai / CLASSES.soak.ai - 1);
       }
-      // rivals in a harder class also get a faster top end, not only a faster line
-      capMul *= 1 + AI_CAP_SHARE * (drv.cls.ai / CLASSES.soak.ai - 1);
       inp = driveAI(k, drv, track, { capMul, race }, dt);
     }
     inp = inp || { steer: 0, push: 0, brake: false, hop: false };

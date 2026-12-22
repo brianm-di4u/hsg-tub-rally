@@ -9,7 +9,7 @@ import { makeRace, stepRace } from '../src/js/sim/race.js';
 import '../assets/par-ghosts.js';
 import { TRACKS } from '../src/js/data/tracks.js';
 import { unpackPar, ghostPose, PAR_STEP_MS } from '../src/js/sim/ghost.js';
-import { medalTimes, medalFor, MEDAL_SCALE, PAR_LAPS } from '../src/js/sim/medals.js';
+import { medalTimes, medalFor, MEDAL_SCALE, PAR_LAPS, PAR_TEAM } from '../src/js/sim/medals.js';
 import { TEAMS } from '../src/js/data/teams.js';
 import { createSaveWriter, DEFAULT_SAVE } from '../src/js/save.js';
 import { dateKey, dailyPlan, nextStreak, liveStreak, betterDaily, addDays, DAILY_KEEP, DAILY_LAPS } from '../src/js/daily.js';
@@ -104,7 +104,7 @@ export const tests = [
         const tr = track(id);
         let best = Infinity;
         for (let s = 0; s < 8; s++) {
-          const race = makeRace(tr, { laps: PAR_LAPS, classId: 'scald', player: 'engine-six', seed: 100 + s, mode: 'timetrial', noItems: true, count: 1, autoplay: true });
+          const race = makeRace(tr, { laps: PAR_LAPS, classId: 'scald', player: PAR_TEAM, seed: 100 + s, mode: 'timetrial', noItems: true, count: 1, autoplay: true });
           race.drivers[race.player].skill = 1.04;
           for (let i = 0; i < 60 * 400 && race.phase !== 'done'; i++) stepRace(race, tr, [], 1 / 60);
           const k = race.karts[race.player];

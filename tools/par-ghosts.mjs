@@ -5,7 +5,7 @@
 //
 //   node tools/par-ghosts.mjs [--seeds 8] [--skill 1.04] [--check]
 //
-// The run is a three-lap Time Trial on Scald with Engine Six (the reference tub), the fastest of N seeds
+// The run is a three-lap Time Trial on Scald with Steam Rangers (Stock reference tub, unit speed cap), the fastest of N seeds
 // (the seed only moves the driver's lane). The pose is sampled every PAR_STEP_MS and stored as three Int16
 // arrays (x and z in decimetres from a whole-metre origin, yaw in milliradians): about 6 KB a course.
 // --check re-runs the drivers and reports how far the stored par times have drifted, without writing.
@@ -16,15 +16,16 @@ import { Track } from '../src/js/sim/track.js';
 import { makeRace, stepRace, DT } from '../src/js/sim/race.js';
 import { TRACKS } from '../src/js/data/tracks.js';
 import { packPar, PAR_STEP_MS } from '../src/js/sim/ghost.js';
+import { PAR_TEAM, PAR_LAPS } from '../src/js/sim/medals.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i >= 0 ? process.argv[i + 1] : d; };
 const SEEDS = +arg('seeds', 8), SKILL = +arg('skill', 1.04), CHECK = process.argv.includes('--check');
-const TEAM = 'engine-six', CLASS = 'scald', LAPS = 3;
+const TEAM = PAR_TEAM, CLASS = 'scald', LAPS = PAR_LAPS;
 const STEP_TICKS = Math.round(PAR_STEP_MS / 1000 / DT);
 
 function drive(tr, seed) {
-  const race = makeRace(tr, { laps: LAPS, classId: CLASS, player: TEAM, seed, mode: 'timetrial', noItems: true, count: 1, autoplay: true });
+  const race = makeRace(tr, { laps: LAPS, classId: CLASS, player: TEAM, seed, mode: 'timetrial', noItems: true, count: 1, autoplay: true, unitCap: true });
   race.drivers[race.player].skill = SKILL;
   const k = race.karts[race.player], samples = [];
   let n = 0;
@@ -52,7 +53,9 @@ for (const t of TRACKS) {
     if (r && (!best || r.total < best.total)) best = r;
   }
   if (!best) { console.error('no finish on ' + t.id); process.exit(1); }
-  out[t.id] = packPar(best.samples, { team: TEAM, total: +best.total.toFixed(3), lap: +best.lap.toFixed(3) });
+  // Ceil to the millisecond so an exact-tick replay (k.finishT = N/60) is never rejected from Gold by sub-ms truncation
+  const total = Math.ceil((best.total - 1e-9) * 1000) / 1000;
+  out[t.id] = packPar(best.samples, { team: TEAM, total, lap: +best.lap.toFixed(3) });
   console.log(`${t.id.padEnd(20)} ${best.total.toFixed(2)} s  best lap ${best.lap.toFixed(2)}  laps ${best.laps.map((v) => v.toFixed(1)).join(' / ')}  ${best.samples.length} samples`);
 }
 if (CHECK) {
