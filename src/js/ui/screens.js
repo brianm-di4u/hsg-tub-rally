@@ -345,27 +345,27 @@ const kbdFirst = (codes) => `<kbd>${keyName((codes || [])[0] || '')}</kbd>`;
 function keyboardHelpLines(b) {
   const binds = b || getBindings();
   return [
-    `${kbdList(binds.push)} push · ${kbdList(binds.brake)} brake · ${kbdFirst(binds.left)}${kbdFirst(binds.right)} steer`,
+    `${kbdList(binds.push)} push · ${kbdList(binds.brake)} brake (hold past a stop to reverse) · ${kbdFirst(binds.left)}${kbdFirst(binds.right)} steer`,
     `${kbdList(binds.hop)} hop. Hold it while steering into a turn to <b>power slide</b>; let go for a steam boost (Warm, then Hot).`,
-    `${kbdList(binds.item)} use item (hold ${kbdFirst(binds.brake)} to aim back) · ${kbdFirst(binds.back)} look back · ${kbdFirst(binds.pause)} pause`,
+    `${kbdList(binds.item)} use item (hold ${kbdFirst(binds.brake)} to aim back with Bar of Soap or Bath Bomb; other shots go forward) · ${kbdFirst(binds.back)} look back · ${kbdFirst(binds.pause)} pause`,
   ];
 }
 const CONTROLS = {
   keyboard: { name: 'Keyboard', lines: () => keyboardHelpLines(getBindings()) },
   touch: { name: 'Touch', lines: [
     'Drag anywhere on the {side} half of the screen to steer.',
-    'Hold <b>Push</b> to run (Auto-push in Settings does it for you). Hold <b>Brake</b> to slow down.',
+    'Hold <b>Push</b> to run (Auto-push in Settings waits for SCRUB!, then does it for you). Hold <b>Brake</b> to slow down, or keep holding past a stop to reverse.',
     'Hold <b>Hop</b> while steering into a turn to <b>power slide</b>; let go for a steam boost (Warm, then Hot).',
-    'Tap <b>Item</b> to use your item. Hold <b>Brake</b> while you tap it to throw it backwards. <b>Pause</b> is above Hop.'] },
+    'Tap <b>Item</b> to use your item. Hold <b>Brake</b> while you tap it to throw it backwards (Bar of Soap and Bath Bomb only; other shots go forward). <b>Pause</b> is above Hop ({actSide} side).'] },
   gamepad: { name: 'Gamepad', lines: [
-    'Stick or D-pad steer · A or RT push · B or LT brake',
+    'Stick or D-pad steer · A or RT push · B or LT brake (hold past a stop to reverse)',
     'RB hop. Hold it while steering into a turn to <b>power slide</b>; let go for a steam boost (Warm, then Hot).',
-    'LB or X use item (hold B or LT to throw it backwards) · Y look back · Start pause'] },
+    'LB or X use item (hold B or LT to throw it backwards) — rear drop works for Bar of Soap and Bath Bomb; other shots go forward · Y look back · Start pause'] },
 };
 function driveHelp(open, lefty) {
   const first = CONTROLS[INPUT.last] ? INPUT.last : 'keyboard';
   const linesOf = (k) => (typeof CONTROLS[k].lines === 'function' ? CONTROLS[k].lines() : CONTROLS[k].lines);
-  const list = (k) => `<ul>${linesOf(k).map((l) => `<li>${l.replace('{side}', lefty ? 'right' : 'left')}</li>`).join('')}</ul>`;
+  const list = (k) => `<ul>${linesOf(k).map((l) => `<li>${l.replace('{side}', lefty ? 'right' : 'left').replace('{actSide}', lefty ? 'left' : 'right')}</li>`).join('')}</ul>`;
   const others = Object.keys(CONTROLS).filter((k) => k !== first), label = others.map((k) => CONTROLS[k].name).join(' and ') + ' controls';
   return `<section><h3>Drive: ${CONTROLS[first].name}</h3>${list(first)}
           <button type="button" class="chip help-more" data-act="helpAll" aria-expanded="${!!open}">${open ? 'Hide' : 'Show'} ${label}</button>
@@ -650,8 +650,8 @@ const TEMPLATES = {
 <div class="help-cols">
 ${driveHelp(app.helpAll, app.save.settings.lefty)}
 <section><h3>The start</h3><ul>
-<li>Press and hold <b>Push</b> in the last half second before <b>SCRUB!</b> for a GREAT START boost.</li>
-<li>Push too early, from <b>READY</b>, and it is a false start: you stumble for a moment.</li></ul></section>
+<li>Wait through <b>READY</b> and <b>SET</b>, then press and hold <b>Push</b> in the final 0.45 s before <b>SCRUB!</b> for a GREAT START boost.</li>
+<li>Push too early, from <b>READY</b>, and it is a false start: you stumble for 0.7 s. With <b>Auto-push</b> on, wait for <b>SCRUB!</b> — thrust starts automatically on go.</li></ul></section>
 <section><h3>Keep your water</h3><ul>
 <li>Your tub starts full. Hard turns, slides, landings and hits slosh water out. Crowds' water blasters, refill buckets, fountains and creek fords top you up.</li>
 <li>More water is heavier: steadier, but slower to get going.</li>

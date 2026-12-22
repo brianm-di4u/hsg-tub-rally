@@ -1258,12 +1258,13 @@ function kartEvents(k, first) {
   else if (me) for (const e of events) rivalEvent(me, k, e, r.time);
 }
 
-// S2-04: the way to a GREAT START, in the words of the device in use (Push pressed in the last half second before SCRUB!
+// S2-04: the way to a GREAT START, in the words of the device in use (Push pressed in the last 0.45 s before SCRUB!
 // and held through the line: a tap let go before it earns nothing, C4-10)
-function startHint() {
+function startHint(r) {
   if (INPUT.autoPush) return 'Auto-push takes over at SCRUB!';
   const code = (getBindings().push || ['ArrowUp'])[0] || 'ArrowUp';
   const how = INPUT.last === 'touch' ? 'Press and hold Push' : INPUT.last === 'gamepad' ? 'Press and hold A or RT' : 'Press and hold ' + keyName(code);
+  if (r && r.time >= -0.45) return `NOW! ${how} through SCRUB! for a GREAT START`;
   return `${how} just before SCRUB! for a GREAT START`;
 }
 
@@ -1305,7 +1306,7 @@ function stepOnce() {
   }
   if (me) playerFeedback(me);
   if (me && !me.out && !App.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
-  if (me && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: App.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty, wrongWay: !!App.hud.wrongWay }); }
+  if (me && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: App.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty, wrongWay: !!App.hud.wrongWay, warn: !!App.hud.lastWarnId, daily: !!App.raceOpts?.daily }); }
   for (const e of r.events) {
     if (me && e.kart === me.id && e.type === 'lap') { if (e.lap === r.laps) setIntensity(1); if (e.lap > r.laps) sfx('finish', r.finishOrder.indexOf(me.id) + 1 || me.place); else sfx(e.lap === r.laps ? 'finalLap' : 'lap'); }
     if (me && e.kart === me.id && e.type === 'lap') fl(e.lap === r.laps ? 'FINAL LAP!' : e.lap > r.laps ? 'FINISH!' : `LAP ${e.lap}`, 'lap', 1.4);
@@ -1540,7 +1541,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   const me = r.player >= 0 ? r.karts[r.player] : null;
   const view = A.camPose ? cameraBearing(A.renderer.camera, A.cam.yaw) : null;
   A.camBearing = view;
-  A.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !A.raceOpts.autoplay ? startHint() : '';
+  A.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !A.raceOpts.autoplay ? startHint(r) : '';
   A.hud.update(r, tr, me, camDt, view);
   if (!held && A._pendingAlerts.length) {
     const queued = A._pendingAlerts.splice(0);

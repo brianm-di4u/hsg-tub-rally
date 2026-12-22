@@ -11,19 +11,36 @@
   const RESERVED = new Set(['Escape', 'Tab', 'Enter', 'Backspace']);
 
   // ---- the wording of each tip, by the input in use (twelve words or fewer)
-  function say(id, dev, auto, b, lefty) {
+  function say(id, dev, auto, b, lefty, ctx) {
     const t = dev === 'touch', p = dev === 'gamepad';
     if (id === 'launch') {
       if (auto) return `Wait for SCRUB! Auto-push starts on go; drag the ${lefty ? 'right' : 'left'} side to steer.`;
+      const tm = ctx && typeof ctx.time === 'number' ? ctx.time : null;
+      if (tm != null && tm >= -0.45) {
+        if (t) return 'Now! Hold Push through SCRUB! for a GREAT START.';
+        if (p) return 'Now! Hold A or RT through SCRUB! for a GREAT START.';
+        return `Now! Hold ${first(b, 'push')} through SCRUB! for a GREAT START.`;
+      }
+      if (tm != null && tm >= -2.1) {
+        if (t) return 'Wait! Hold Push in the final 0.45 s before SCRUB! for a boost.';
+        if (p) return 'Wait! Hold A or RT in the final 0.45 s before SCRUB! for a boost.';
+        return `Wait! Hold ${first(b, 'push')} in the final 0.45 s before SCRUB! for a boost.`;
+      }
       if (t) return 'Wait for SET, then hold Push just before SCRUB! for a boost.';
       if (p) return 'Wait for SET, then hold A just before SCRUB! for a boost.';
       return `Wait for SET, then hold ${first(b, 'push')} just before SCRUB! for a boost.`;
     }
-    if (id === 'goal') return t ? `Goal: finish first. ${auto ? 'Drag' : 'Hold Push; drag'} the ${lefty ? 'right' : 'left'} side to steer.`
-      : p ? 'Goal: finish first. Hold A to push, stick to steer.' : `Goal: finish first. Hold ${first(b, 'push')} to push, ${first(b, 'left')} ${first(b, 'right')} to steer.`;
+    if (id === 'goal') {
+      const head = ctx?.mode === 'timetrial' ? 'Goal: beat the clock.' : ctx?.daily ? 'Daily: best place, then time.' : 'Goal: finish first.';
+      return t ? `${head} ${auto ? 'Drag' : 'Hold Push; drag'} the ${lefty ? 'right' : 'left'} side to steer.`
+        : p ? `${head} Hold A to push, stick to steer.` : `${head} Hold ${first(b, 'push')} to push, ${first(b, 'left')} ${first(b, 'right')} to steer.`;
+    }
     if (id === 'auto') return 'Auto-push is on. Hold Brake to stop; change it in Settings.';
     if (id === 'slide') return `Hold ${t ? 'Hop' : p ? 'RB' : first(b, 'hop')} and steer to slide; let go for a boost.`;
-    if (id === 'item') return t ? 'Tap Item to use your item.' : p ? 'Press LB to use your item.' : `Press ${first(b, 'item')} to use your item.`;
+    if (id === 'item') {
+      if (ctx?.held === 'jet3') return t ? 'Tap Item to fire Thermal Jet; space the three bursts.' : p ? 'Press LB to fire Thermal Jet; space the three bursts.' : `Press ${first(b, 'item')} to fire Thermal Jet; space the three bursts.`;
+      return t ? 'Tap Item to use your item.' : p ? 'Press LB to use your item.' : `Press ${first(b, 'item')} to use your item.`;
+    }
     if (id === 'refill') return 'Wet edge and pail ahead: steer in to refill water.';
     return 'Keep 10 gallons or more for a Clean Finish.';
   }
@@ -44,7 +61,7 @@
     { id: 'goal', go: (c) => c.race.phase !== 'countdown', end: (c) => c.race.time > 0.3 && c.me.vf > 5, max: 7 },
     { id: 'auto', go: (c) => c.race.phase !== 'countdown' && c.auto && c.dev === 'touch', end: (c) => c.brake, max: 5 },
     { id: 'slide', go: (c, T) => c.race.phase !== 'countdown' && T.steerT > 0.5 && c.race.time > 2 && c.me.vf > 8 && !c.me.drift, end: (c) => !!c.me.drift || c.hop, max: 7 },
-    { id: 'item', go: (c) => c.race.phase !== 'countdown' && !!c.me.held, end: (c) => !c.me.held, max: 6 },
+    { id: 'item', go: (c) => c.race.phase !== 'countdown' && !c.race.noItems && !!c.me.held, end: (c) => !c.me.held, max: 6 },
     { id: 'refill', go: (c) => nearRefill(c), end: (c) => (c.me.water.refillFx || 0) > 0.15, max: 6 },
     { id: 'water', go: (c) => c.race.phase !== 'countdown' && c.race.time > 4 && c.me.water.gal < 10, end: () => false, max: 5 },
   ];
@@ -59,12 +76,14 @@
     T.el.firstChild.addEventListener('click', () => { if (T.cur) finish(T.cur); });
   }
   function show(id, c) {
-    const text = say(id, c.dev, c.auto, c.binds, c.lefty);
+    const ctx = { time: c.race.time, mode: c.race.mode, daily: !!c.daily, held: c.me.held };
+    const text = say(id, c.dev, c.auto, c.binds, c.lefty, ctx);
     const skipLabel = c.dev === 'keyboard' && !hasCode(c.binds, 'KeyT') ? 'Skip tips (T)' : 'Skip tips';
+    const sayKey = id === 'launch' && !c.auto && c.race.time >= -0.45 ? 'launch:now' : id;
     if (T.shown !== text || T.el.lastChild.textContent !== skipLabel) {
       T.shown = text; T.txt.textContent = text;
       T.el.lastChild.textContent = skipLabel;
-      if (T.said !== id) { T.said = id; T.h.el.sr.textContent = text; }
+      if (T.said !== sayKey) { T.said = sayKey; T.h.el.sr.textContent = text; }
     }
     T.el.hidden = false;
   }
@@ -82,10 +101,10 @@
       Object.assign(T, { on: true, h, onSeen, onProgress: opts.onProgress || null, cur: null, said: null, shown: null, done, age: 0, gap: 0, steerT: 0 });
       dom(h); T.el.hidden = true;
     },
-    // once per sim step: c = { race, me, steer, hop, brake, dev, auto, binds, lefty, wrongWay }
+    // once per sim step: c = { race, me, steer, hop, brake, dev, auto, binds, lefty, wrongWay, warn, daily }
     tipStep(c) {
       if (!T.on) return;
-      if (c.me.task || c.me.state === 'circle' || c.me.finished || c.wrongWay) {
+      if (c.me.task || c.me.state === 'circle' || c.me.finished || c.wrongWay || c.warn) {
         T.el.hidden = true;
         return;
       }
