@@ -70,10 +70,21 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
     }
     // judge stand: a small striped booth with a podium
     case 'judge': {
-      g.obox(T(0, 1.0, 0), [1.4, 1.0, 1.0], hex('#F4F1EA'), yaw, { top: hex('#C8322A') });
+      const sup = glow?.supportAt, hs = glow?.hintS;
+      const gAt = (lx, lz) => {
+        if (!sup) return y;
+        const wp = T(lx, 0, lz);
+        return sup(wp[0], wp[2], hs);
+      };
+      const cMin = Math.min(y, gAt(-1.4, -1), gAt(1.4, -1), gAt(-1.4, 1), gAt(1.4, 1));
+      const drop = Math.max(0, y - cMin);
+      g.obox(T(0, 1.0 - drop * 0.5, 0), [1.4, 1.0 + drop * 0.5, 1.0], hex('#F4F1EA'), yaw, { top: hex('#C8322A') });
       for (const by of [0.55, 1.45]) g.obox(T(0, by, 0), [1.42, 0.14, 1.02], hex('#C8322A'), yaw, { noBottom: true });
       g.obox(T(0, 2.5, 0), [1.6, 0.12, 1.2], hex('#C8322A'), yaw);
-      for (const dx of [-1.4, 1.4]) g.cyl(T(dx, 0, 0.9), 0.06, 0.06, 2.5, 4, STEEL);
+      for (const dx of [-1.4, 1.4]) {
+        const pp = T(dx, 0, 0.9), pyP = gAt(dx, 0.9);
+        g.cyl([pp[0], pyP, pp[2]], 0.06, 0.06, Math.max(0.5, y + 2.5 - pyP), 4, STEEL);
+      }
       // a navy sign board standing on the roof across the booth (facing up and down the road, where the racers come
       // from) spelling JUDGE on both faces in white 1×1 plates (a 3×5 brick font, each row's run of plates one
       // brick), and a blue feather flag beside the booth, so the stop reads from down the road
@@ -88,10 +99,12 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
           g.obox(T(f * 0.08, 3.05 + 0.325 - r * px - px / 2, 0.2 - f * u), [0.02, px * 0.46, px * (n / 2 - 0.04)], white, yaw, { noBottom: true });
         }
       }));
-      buildProp('flag', g, T(1.95, 0, 0.7), yaw, sc);
+      const fp = T(1.95, 0, 0.7);
+      buildProp('flag', g, [fp[0], gAt(1.95, 0.7), fp[2]], yaw, sc);
       // two brick judges in striped shirts with clipboards, standing in front of the booth facing the road
       for (const dx of [-0.85, 0.85]) {
-        const J = (lx, ly, lz) => T(dx + lx, ly, 1.45 + lz), blk = hex('#2B2E33'), wht = hex('#F4F4F4'), skin = hex(dx < 0 ? '#E0AC7E' : '#8D5A3B');
+        const jy = (gAt(dx, 1.45) - y) / sc;
+        const J = (lx, ly, lz) => T(dx + lx, jy + ly, 1.45 + lz), blk = hex('#2B2E33'), wht = hex('#F4F4F4'), skin = hex(dx < 0 ? '#E0AC7E' : '#8D5A3B');
         for (const lx of [-0.09, 0.09]) g.obox(J(lx, 0.29, 0), [0.075, 0.29, 0.08], blk, yaw);
         for (let k = 0; k < 4; k++) g.obox(J(0, 0.65 + k * 0.115, 0), [0.2, 0.0575, 0.12], k % 2 ? blk : wht, yaw);
         g.obox(J(0, 1.3, 0), [0.15, 0.15, 0.14], skin, yaw);

@@ -519,7 +519,7 @@ export async function startRace(opts = {}, tx) {
   } else if (A.race.player >= 0 && A.views[A.race.player]) {
     A.views[A.race.player].showCharge();
   }
-  A.prev = A.race.karts.map(poseOf); A.fx.setRace(A.race, track); A.fx.clear(); A.frameEvents.length = 0;
+  A.prev = A.race.karts.map(poseOf); A.fx.setRace(A.race, track, A.world?.userData?.supportAt); A.fx.clear(); A.frameEvents.length = 0;
   A.hud.last.map = '';
   if (A.world) clearAround(A.world, A.fx.booths);
   // Time Trial: record this run; race the saved best as a see-through ghost

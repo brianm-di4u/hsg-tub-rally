@@ -123,6 +123,7 @@ export function buildGroundDressing(THREE, items) {
 // boards: { pine: [{x,y,z,sc}], oak, magnolia, crowd }; returns [{ mesh, count }] like the billboards did
 export function buildBrickFlora(THREE, boards, track, opts = {}) {
   const out = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+  const supportAt = opts.supportAt || ((x, z, hintS) => track.surface(x, z, hintS).h);
   // every third pine is a spruce and every third oak a maple (by position, so a course always looks the same)
   const split = (from, to) => { const keep = [], moved = []; for (const p of boards[from] || []) (hash(Math.round(p.x * 3 + p.z * 7), 41) < 0.34 ? moved : keep).push(p); return [keep, moved]; };
   const lists = { magnolia: boards.magnolia };
@@ -149,8 +150,9 @@ export function buildBrickFlora(THREE, boards, track, opts = {}) {
       const L = track.locate(p.x, p.z), c = track.at(L.s), road = track.point(L.s, 0);
       const edge = Math.hypot(p.x - road.x, p.z - road.z) - Math.max(c.wl, c.wr);
       const sxz = Math.min(sc, Math.max(0.45 * sc, (edge + 0.6) / reach));
+      const ty = opts.supportAt ? supportAt(p.x, p.z, L.s) : p.y;
       q.setFromAxisAngle(up, hash(i, 7) * Math.PI * 2);
-      m4.compose(v.set(p.x, p.y - 0.1, p.z), q, s.set(sxz, sc * (0.9 + 0.2 * hash(i, 5)), sxz));
+      m4.compose(v.set(p.x, ty - 0.1, p.z), q, s.set(sxz, sc * (0.9 + 0.2 * hash(i, 5)), sxz));
       mesh.setMatrixAt(i, m4);
       mesh.setColorAt(i, col.set(T.greens[Math.floor(hash(i, 11) * T.greens.length)]));
     });
@@ -163,29 +165,44 @@ export function buildBrickFlora(THREE, boards, track, opts = {}) {
     const per = opts.fansPerBoard || 6, fans = [], barrier = new Geo(), white = hex(PAL.white), blue = hex(PAL.blue);
     crowd.forEach((p, b) => {
       const sf = track.surface(p.x, p.z), onRail = track.isStreetRail(sf.limType, sf.verge);
-      let bx = p.x, by = p.y, bz = p.z;
+      let bx = p.x, bz = p.z;
       if (onRail) {
         const minD = sf.lim + 0.7;
         if (sf.ad < minD) {
           const q = track.point(sf.s, (Math.sign(sf.d) || 1) * minD);
           bx = q.x; bz = q.z;
         }
-        by = track.heightAt(sf.c, (Math.sign(sf.d) || 1) * sf.w) + 0.16;
       }
       const road = track.point(sf.s, 0);
       let dx = road.x - bx, dz = road.z - bz; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
       const tx = dz, tz = -dx, W = 7.5 * (p.sc || 1), yaw = Math.atan2(dx, dz);
       for (let k = 0; k < per; k++) {
         const u = (k + 0.5) / per - 0.5, back = (k % 2) * 0.55 + hash(b * 31 + k, 2) * 0.2;
-        fans.push({ x: bx + tx * u * W - dx * back, y: by, z: bz + tz * u * W - dz * back, yaw: yaw + (hash(b * 31 + k, 4) - 0.5) * 0.5, i: b * 31 + k });
+        const fx = bx + tx * u * W - dx * back, fz = bz + tz * u * W - dz * back;
+        fans.push({ x: fx, y: supportAt(fx, fz, sf.s), z: fz, yaw: yaw + (hash(b * 31 + k, 4) - 0.5) * 0.5, i: b * 31 + k });
       }
       // On curbed street-rail segments the continuous parade rail is already built by trackmesh.js at lim;
       // only emit per-board barriers on non-street-rail crowds (arena, soft-verge service roads).
       if (!onRail) {
-        const fx = bx + dx * 0.8, fz = bz + dz * 0.8;
-        barrier.obox([fx, by + 0.95, fz], [W / 2, 0.06, 0.05], white, yaw);
-        barrier.obox([fx, by + 0.55, fz], [W / 2, 0.05, 0.05], white, yaw);
-        for (let k = 0; k <= 3; k++) { const u = k / 3 - 0.5; barrier.obox([fx + tx * u * W, by + 0.5, fz + tz * u * W], [0.06, 0.5, 0.06], blue, yaw); }
+        const fx = bx + dx * 0.8, fz = bz + dz * 0.8, posts = [];
+        for (let k = 0; k <= 3; k++) {
+          const u = k / 3 - 0.5, px = fx + tx * u * W, pz = fz + tz * u * W, py = supportAt(px, pz, sf.s);
+          posts.push([px, py, pz]);
+          barrier.obox([px, py + 0.5, pz], [0.06, 0.5, 0.06], blue, yaw);
+        }
+        const nx = dx * 0.05, nz = dz * 0.05;
+        for (let k = 0; k < 3; k++) {
+          const A = posts[k], B = posts[k + 1];
+          for (const [ry, rh] of [[0.5, 0.1], [0.89, 0.12]]) {
+            const a0 = [A[0] + nx, A[1] + ry, A[2] + nz], b0 = [B[0] + nx, B[1] + ry, B[2] + nz];
+            const a1 = [A[0] + nx, A[1] + ry + rh, A[2] + nz], b1 = [B[0] + nx, B[1] + ry + rh, B[2] + nz];
+            const c0 = [A[0] - nx, A[1] + ry, A[2] - nz], d0 = [B[0] - nx, B[1] + ry, B[2] - nz];
+            const c1 = [A[0] - nx, A[1] + ry + rh, A[2] - nz], d1 = [B[0] - nx, B[1] + ry + rh, B[2] - nz];
+            barrier.quad(a0, b0, b1, a1, white);
+            barrier.quad(d0, c0, c1, d1, white);
+            barrier.quad(a1, b1, d1, c1, white);
+          }
+        }
       }
     });
     const geo = fanGeo(THREE), n = fans.length;

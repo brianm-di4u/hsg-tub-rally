@@ -49,13 +49,14 @@ export function checkerSForRace(race, track) {
   if (!race || !track || race.battle || track.json?.arena || track.json?.env?.noStartLine) return null;
   return race.row ? race.row.s1 : 0;
 }
-export function rowFinishCones(track, s1) {
+export function rowFinishCones(track, s1, supportAt = null) {
   const cones = [];
   for (const ds of [0, 1.8]) {
     const s = track.wrapS(s1 + ds), c = track.at(s), yaw = Math.atan2(c.tx, c.tz);
     for (const side of [-1, 1]) {
       const w = side > 0 ? c.wr : c.wl, onRail = track.isStreetRail(side > 0 ? track.a.tr[c.i] : track.a.tl[c.i], side > 0 ? track.a.vr[c.i] : track.a.vl[c.i]);
-      const d = side * (w + (onRail ? 0.45 : 0.35)), q = track.point(s, d), y = onRail ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, d);
+      const d = side * (w + (onRail ? 0.45 : 0.35)), q = track.point(s, d);
+      const y = supportAt ? supportAt(q.x, q.z, s) : (onRail ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, d));
       cones.push({ s, d, side, x: q.x, y, z: q.z, yaw });
     }
   }
@@ -314,7 +315,7 @@ export class Fx {
     this.booths = []; this.ticketLanes = []; this.featherCount = 0; this.checkerS = null; this.finishCones = [];
   }
   // instanced billboards for pickups and tickets (positions fixed; visibility per frame via size)
-  setRace(race, track) {
+  setRace(race, track, supportAt = null) {
     this.clearRace();
     this.checkerS = checkerSForRace(race, track);
     // seeded spray so review captures repeat exactly (a fresh sequence per race)
@@ -347,12 +348,13 @@ export class Fx {
       const c = track.at(s), w = side > 0 ? c.wr : c.wl;
       const onR = track.isStreetRail(side > 0 ? track.a.tr[c.i] : track.a.tl[c.i], side > 0 ? track.a.vr[c.i] : track.a.vl[c.i]);
       const off = onR ? (side > 0 ? c.limR : c.limL) + rOff : w + fOff, p = track.point(s, side * off);
-      return [p.x, onR ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, side * (curbY ? w : off)), p.z];
+      const y = supportAt ? supportAt(p.x, p.z, s) : (onR ? track.heightAt(c, side * w) + 0.16 : track.heightAt(c, side * (curbY ? w : off)));
+      return [p.x, y, p.z];
     };
     for (const j of S.judges) {
       const c = track.at(j.s), side = j.side, yaw = Math.atan2(c.tx, c.tz), p = sidePt(j.s, side, 1.75, 3.2);
       this.booths.push([p[0], p[2]]);
-      buildProp('judge', g, p, yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2), 1);
+      buildProp('judge', g, p, yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2), 1, supportAt ? { supportAt, hintS: j.s } : null);
       buildProp('flag', g, sidePt(j.s + j.len / 2, side, 0.2, 0.4, 1), yaw, 1);
       this.featherCount += 2;
       this.ticketLanes.push(addTicketLane(g, track, j, sidePt));
@@ -372,12 +374,12 @@ export class Fx {
       }
       const pj = sidePt(st.s, -1, 1.75, 3.4);
       this.booths.push([pj[0], pj[2]]);
-      buildProp('judge', g, pj, yaw - Math.PI / 2, 1);
+      buildProp('judge', g, pj, yaw - Math.PI / 2, 1, supportAt ? { supportAt, hintS: st.s } : null);
       this.featherCount++;
     }
     // Rules of the Row & Badge finish: side cones flank the Exchange Street checker so the travel lane stays open
     if (race.row) {
-      for (const cn of rowFinishCones(track, race.row.s1)) {
+      for (const cn of rowFinishCones(track, race.row.s1, supportAt)) {
         this.finishCones.push(cn);
         buildProp('cone', g, [cn.x, cn.y, cn.z], cn.yaw, 1);
       }

@@ -82,12 +82,62 @@ export function bendChevrons(track) {
   return out;
 }
 
+// Construction-time support lookup against actual rendered deck triangles (sidewalk, terrain, road).
+// Indexed in a 2D XZ grid so props, fans, trunks, rails, and judge booths ground to rendered geometry in O(1).
+function createSupportLookup(track) {
+  const CELL = 8, grid = new Map(), tris = [];
+  const addTri = (a, b, c, layer) => {
+    const ux = b[0] - a[0], uz = b[2] - a[2], vx = c[0] - a[0], vz = c[2] - a[2];
+    const den = ux * vz - uz * vx;
+    if (Math.abs(den) < 1e-8) return;
+    const id = tris.length;
+    tris.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], layer, 1 / den);
+    const x0 = Math.floor(Math.min(a[0], b[0], c[0]) / CELL), x1 = Math.floor(Math.max(a[0], b[0], c[0]) / CELL);
+    const z0 = Math.floor(Math.min(a[2], b[2], c[2]) / CELL), z1 = Math.floor(Math.max(a[2], b[2], c[2]) / CELL);
+    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+      const k = `${gx},${gz}`;
+      let list = grid.get(k);
+      if (!list) { list = []; grid.set(k, list); }
+      list.push(id);
+    }
+  };
+  const addQuad = (a, b, c, d, layer) => { addTri(a, b, c, layer); addTri(a, c, d, layer); };
+  const query = (x, z, hintS) => {
+    const sf = track.surface(x, z, hintS);
+    const refY = sf.verge === VERGE.CURB && sf.ad <= sf.w + 4.7
+      ? track.heightAt(sf.c, (Math.sign(sf.d) || 1) * sf.w) + 0.16
+      : sf.h;
+    const list = grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
+    if (!list) return refY;
+    let bestSw = null, bestSwD = Infinity, bestOther = null, bestOtherD = Infinity, bestAny = null, bestAnyD = Infinity;
+    const EPS = 1e-3;
+    for (let m = 0; m < list.length; m++) {
+      const o = list[m];
+      const ax = tris[o], ay = tris[o + 1], az = tris[o + 2];
+      const bx = tris[o + 3], by = tris[o + 4], bz = tris[o + 5];
+      const cx = tris[o + 6], cy = tris[o + 7], cz = tris[o + 8];
+      const dx = x - ax, dz = z - az, v0x = bx - ax, v0z = bz - az, v1x = cx - ax, v1z = cz - az, inv = tris[o + 10];
+      const u = (dx * v1z - dz * v1x) * inv;
+      if (u < -EPS || u > 1 + EPS) continue;
+      const v = (v0x * dz - v0z * dx) * inv;
+      if (v < -EPS || u + v > 1 + EPS) continue;
+      const y = ay + u * (by - ay) + v * (cy - ay), dy = Math.abs(y - refY), layer = tris[o + 9];
+      if (layer === 0 && dy < 4 && dy < bestSwD) { bestSwD = dy; bestSw = y; }
+      else if (layer !== 0 && dy < 4 && dy < bestOtherD) { bestOtherD = dy; bestOther = y; }
+      if (dy < 8 && dy < bestAnyD) { bestAnyD = dy; bestAny = y; }
+    }
+    return bestSw !== null ? bestSw : bestOther !== null ? bestOther : bestAny !== null ? bestAny : refY;
+  };
+  return { addQuad, query };
+}
+
 export function buildTrackWorld(THREE, track, env = {}) {
   const group = new THREE.Group();
   group.name = 'world';
   const n = track.n, step = track.step, a = track.a;
   const nChunks = Math.ceil(n / CHUNK);
   const fords = (track.zones || []).filter((z) => z.type === 'ford');
+  const support = createSupportLookup(track), supportAt = support.query;
   // material buckets: key → { mat, geos[chunk] }
   const buckets = {};
   const bucket = (key, makeMat) => {
@@ -147,9 +197,11 @@ export function buildTrackWorld(THREE, track, env = {}) {
     const ds0 = [-c0.wl, -c0.wl / 2, 0, c0.wr / 2, c0.wr], ds1 = [-c1.wl, -c1.wl / 2, 0, c1.wr / 2, c1.wr];
     for (let k = 0; k < 4; k++) {
       const v = () => [rc[0] * tint[0], rc[1] * tint[1], rc[2] * tint[2]];
-      road.quad(P(c0, ds0[k]), P(c0, ds0[k + 1]), P(c1, ds1[k + 1]), P(c1, ds1[k]), null,
+      const q0 = P(c0, ds0[k]), q1 = P(c0, ds0[k + 1]), q2 = P(c1, ds1[k + 1]), q3 = P(c1, ds1[k]);
+      road.quad(q0, q1, q2, q3, null,
         [[ds0[k] / uScale, s0 / uScale], [ds0[k + 1] / uScale, s0 / uScale], [ds1[k + 1] / uScale, s1 / uScale], [ds1[k] / uScale, s1 / uScale]],
         [v(1), v(2), v(3), v(4)]);
+      support.addQuad(q0, q1, q2, q3, 2);
     }
     // --- lane paint on asphalt: dashed centre, solid edges
     if (sf === 0 && c0.wl + c0.wr > 9) {
@@ -179,8 +231,10 @@ export function buildTrackWorld(THREE, track, env = {}) {
         ord(PF(c0, side * w0, yr0), PF(c0, side * w0, yr0 + 0.16), PF(c1, side * w1, yr1 + 0.16), PF(c1, side * w1, yr1), curbCol);
         geo = geoFor('sidewalk', () => mat({ pattern: 'tiles', uvScale: 2.5, tile: 0.56, gloss: 0.25 }), ch);
         const sw = env.noStartLine && side < 0 ? Math.min(4.5, Math.max(1.2, lim0 - w0 + 0.65)) : 4.5;
-        ord(PF(c0, side * w0, yr0 + 0.16), PF(c0, side * (w0 + sw), yr0 + 0.16), PF(c1, side * (w1 + sw), yr1 + 0.16), PF(c1, side * w1, yr1 + 0.16), null,
+        const sA = PF(c0, side * w0, yr0 + 0.16), sB = PF(c0, side * (w0 + sw), yr0 + 0.16), sC = PF(c1, side * (w1 + sw), yr1 + 0.16), sD = PF(c1, side * w1, yr1 + 0.16);
+        ord(sA, sB, sC, sD, null,
           [[0, s0 / 2.5], [sw / 2.5, s0 / 2.5], [sw / 2.5, s1 / 2.5], [0, s1 / 2.5]], [sideCol, sideCol, sideCol, sideCol]);
+        if (side > 0) support.addQuad(sA, sB, sC, sD, 0); else support.addQuad(sB, sA, sD, sC, 0);
         edge0 = w0 + sw; edge1 = w1 + sw;
       }
       // terrain from the edge out to 60 m along the cross-section offsets (omit inside the plaza's central jug basin)
@@ -208,8 +262,10 @@ export function buildTrackWorld(THREE, track, env = {}) {
           // whole-plate colour patches (no per-vertex noise: toy plates are one colour)
           const base = steep > 0.7 ? rockCol : hash(Math.floor(i / 6), m) < 0.22 ? grassDark : grassCol;
           const cA = base, cB = base;
-          ord(PF(c0, dA0, yA0), PF(c0, dB0, yB0), PF(c1, dB1, yB1), PF(c1, dA1, yA1), null,
+          const tA = PF(c0, dA0, yA0), tB = PF(c0, dB0, yB0), tC = PF(c1, dB1, yB1), tD = PF(c1, dA1, yA1);
+          ord(tA, tB, tC, tD, null,
             [[dA0 / 8, s0 / 8], [dB0 / 8, s0 / 8], [dB1 / 8, s1 / 8], [dA1 / 8, s1 / 8]], [cA, cA, cB, cB]);
+          if (side > 0) support.addQuad(tA, tB, tC, tD, 1); else support.addQuad(tB, tA, tD, tC, 1);
         }
       }
       if (track.isStreetRail(limType, verge) && !env.noWalls) {
@@ -270,16 +326,16 @@ export function buildTrackWorld(THREE, track, env = {}) {
     const kind = PROP_KIND[p.type] || 'mesh';
     const sp = track.locate(p.x, p.z, p.s);
     const sf = track.surface(p.x, p.z, sp.s);
-    let px = p.x, pz = p.z, py = p.type === 'jug' && env.noStartLine ? ringYMid + 0.16 : sf.h, legBot = null;
-    if (p.type === 'bench') { const bf = benchFit(track, px, pz, p.yaw, p.sc || 1, sp.s); py = bf.py; legBot = bf.legBot; }
+    let px = p.x, pz = p.z, legBot = null;
     if (p.type === 'lamp' && track.isStreetRail(sf.limType, sf.verge)) {
       const minD = sf.lim + 0.35;
       if (sf.ad < minD) {
         const q = track.point(sf.s, (Math.sign(sf.d) || 1) * minD);
         px = q.x; pz = q.z;
       }
-      py = track.heightAt(sf.c, (Math.sign(sf.d) || 1) * sf.w) + 0.16;
     }
+    let py = p.type === 'jug' && env.noStartLine ? ringYMid + 0.16 : supportAt(px, pz, sp.s);
+    if (p.type === 'bench') { const bf = benchFit(track, px, pz, p.yaw, p.sc || 1, sp.s); py = bf.py; legBot = bf.legBot; }
     if (kind === 'board') {
       // Low tier thins the billboards
       if ((env.boards ?? 1) < 1 && hash(Math.round(px * 7 + pz * 3), 9) > env.boards) continue;
@@ -411,15 +467,15 @@ export function buildTrackWorld(THREE, track, env = {}) {
           const w = sd > 0 ? cm.wr : cm.wl, lim = sd > 0 ? cm.limR : cm.limL;
           const onR = track.isStreetRail(sd > 0 ? a.tr[cm.i] : a.tl[cm.i], sd > 0 ? a.vr[cm.i] : a.vl[cm.i]);
           const dP = sd * (onR ? lim + 0.4 : w + 0.95);
-          const yP = onR ? track.heightAt(cm, sd * w) + 0.16 : track.heightAt(cm, dP);
-          buildProp('pailMark', propG, [cm.x - cm.tz * dP, yP, cm.z + cm.tx * dP], yaw, 1);
+          const xP = cm.x - cm.tz * dP, zP = cm.z + cm.tx * dP;
+          buildProp('pailMark', propG, [xP, supportAt(xP, zP, markS), zP], yaw, 1);
         }
       }
     }
     // empirically calibrated outer-rail directional chevrons on severe bends (existing props batch, zero extra city draws)
     for (const cv of bendChevrons(track)) {
       const ch = Math.min(nChunks - 1, Math.floor(cv.s / step / CHUNK));
-      buildProp('chevron', geoFor('props', () => mat({ gloss: 0.65, nearFade: true }), ch), [cv.x, cv.y, cv.z], cv.yaw, 1, { dir: cv.dir });
+      buildProp('chevron', geoFor('props', () => mat({ gloss: 0.65, nearFade: true }), ch), [cv.x, supportAt(cv.x, cv.z, cv.s), cv.z], cv.yaw, 1, { dir: cv.dir });
     }
   }
   // upload
@@ -440,12 +496,12 @@ export function buildTrackWorld(THREE, track, env = {}) {
   }
   if (pools.length) { const m = lightPools(THREE, pools, track); group.add(m); draws++; tris += pools.length * 2; }
   // trees and crowds: brick-built and instanced (the painted billboards remain only for kinds without a model)
-  const flora = buildBrickFlora(THREE, boards, track, { fansPerBoard: env.boards < 1 ? 4 : 6 }).concat(buildGroundDressing(THREE, dress));
+  const flora = buildBrickFlora(THREE, boards, track, { fansPerBoard: env.boards < 1 ? 4 : 6, supportAt }).concat(buildGroundDressing(THREE, dress));
   flora.forEach((m) => { tagOwner(m.mesh.geometry, OWNERS.SCENE); tagOwner(m.mesh.material, OWNERS.SCENE); group.add(m.mesh); tris += m.tris; draws++; });
   const rest = Object.fromEntries(Object.entries(boards).filter(([k]) => !['oak', 'magnolia', 'pine', 'crowd'].includes(k)));
   const bb = buildBillboards(THREE, rest);
   bb.forEach((m) => { tagOwner(m.mesh.geometry, OWNERS.SCENE); tagOwner(m.mesh.material, OWNERS.SCENE); group.add(m.mesh); tris += m.count * 2; draws++; });
-  group.userData = { tris, draws, chunks: nChunks };
+  group.userData = { tris, draws, chunks: nChunks, supportAt };
   return group;
 }
 
