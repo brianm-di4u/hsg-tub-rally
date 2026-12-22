@@ -1474,11 +1474,12 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
       const t = Math.max(0, Math.min(1, ((pose.x - cam.x) * ax + (pose.z - cam.z) * az) / l2)), off = Math.hypot(pose.x - cam.x - ax * t, pose.z - cam.z - az * t);
       const fade = !A.camOverride && t > 0.02 && t < 0.9 && off < 2.4 ? Math.min(1, (2.4 - off) / 0.5) : 0;
       view.mat.uniforms.uFade.value = fade; view.shadow.visible = fade < 0.5;
+      if (fade > 0) view.shadow.material.uniforms.uBlobA.value *= Math.max(0, 1 - fade * 2);
     }
     else if (watching) { view.mat.uniforms.uFade.value = 0; view.shadow.visible = true; }
     if (i === follow || (r.player < 0 && i === 0)) { A.camPose = { k, pose }; setFocus(pose.x, pose.y, pose.z); }
   }
-  A.footBlobs.set(r.battle ? A.views.filter((v, i) => !r.karts[i].out) : A.views);
+  A.footBlobs.set(A.views);
   // the player's marker waits out the countdown (READY sits where it floats)
   const pv = A.views[r.player];
   if (pv && pv.marker) pv.marker.visible = r.phase !== 'countdown';
@@ -1556,7 +1557,7 @@ function drawAttract(dt) {
     const pose = { x: pp.x, y: pp.y, z: pp.z, yaw: Math.atan2(pc.tx, pc.tz) + Math.PI - .74 + (reduce ? 0 : App.decoTime * .7), groundY: pp.y };
     App.preview.k.runPhase = App.motionTime * 3;
     App.preview.pose = pose;
-    App.preview.view.update(App.preview.k, pose, dt, App.motionTime, App.reducedMotion);
+    App.preview.view.update(App.preview.k, pose, dt, App.motionTime, App.reducedMotion, tr);
     App.footBlobs.set([App.preview.view]);
     // Frame the entire group, including the pennant, in the panel's free rectangle.
     // Shift the optical centre, keeping verticals upright even on narrow phones.

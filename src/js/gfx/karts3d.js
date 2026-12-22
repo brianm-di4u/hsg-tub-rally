@@ -355,101 +355,90 @@ function syncCargo(geo, items) {
   }
 }
 
-let blobTex = null;
-function blob(THREE) {
-  if (blobTex) return blobTex;
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-  blobTex = new THREE.CanvasTexture(c); blobTex.colorSpace = THREE.NoColorSpace;
-  return blobTex;
-}
-
-// soft contact shadows under every pusher, for all tubs in one instanced draw: the sun shadow alone barely darkens
-// the road at their toes, and Low has no sun shadow
+// soft contact shadows under each pusher's supporting foot, for all tubs in one instanced draw
 export class FootBlobs {
   constructor(THREE, max = 64) {
     const g = new THREE.PlaneGeometry(0.66, 0.66); g.rotateX(-Math.PI / 2);
-    this.mesh = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: blob(THREE), color: 0x000000, transparent: true, opacity: 0.36, depthWrite: false }), max);
+    this.alphaArr = new Float32Array(max);
+    this.alphaAttr = new THREE.InstancedBufferAttribute(this.alphaArr, 1);
+    g.setAttribute('aAlpha', this.alphaAttr);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uBaseA: { value: 0.42 } },
+      vertexShader: 'attribute float aAlpha;varying vec2 vP;varying float vA;void main(){vP=position.xz*3.0303;vA=aAlpha;vec4 mv=vec4(position,1.0);#ifdef USE_INSTANCING\nmv=instanceMatrix*mv;\n#endif\ngl_Position=projectionMatrix*modelViewMatrix*mv;}',
+      fragmentShader: 'uniform float uBaseA;varying vec2 vP;varying float vA;void main(){float r=length(vP);if(r>1.0)discard;float t=clamp((r-0.0625)/0.9375,0.0,1.0);float a=(t<0.55?mix(1.0,0.75,t/0.55):mix(0.75,0.0,(t-0.55)/0.45))*vA*uBaseA;if(a<0.004)discard;gl_FragColor=vec4(0.0,0.0,0.0,a);}',
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    });
+    this.mesh = new THREE.InstancedMesh(g, mat, max);
     this.mesh.renderOrder = 1; this.mesh.frustumCulled = false; this.mesh.count = 0;
-    this.m = new THREE.Matrix4(); this.max = max;
+    this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.p = new THREE.Vector3();
+    this.s = new THREE.Vector3(); this.nv = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
+    this.prev = new Float64Array(max * 8); this.max = max;
   }
-  // views: KartViews whose feet were placed this frame
   set(views) {
-    const arr = this.mesh.instanceMatrix.array;
-    let n = 0, dirty = false;
+    this.mesh.material.uniforms.uBaseA.value = shadowsOn() ? 0.3 : 0.44;
+    const pr = this.prev, al = this.alphaArr, oc = this.mesh.count;
+    let n = 0, md = false, ad = false;
     for (let vi = 0; vi < views.length; vi++) {
-      const f = views[vi].feet;
+      const v = views[vi];
+      if (!v || !v.mesh?.visible || !v.shadow?.visible) continue;
+      const fd = v.mat?.uniforms?.uFade?.value ?? 0;
+      if (fd >= 0.5) continue;
+      const vf = Math.max(0, 1 - fd * 2), f = v.feet, fm = v.footMeta;
       for (let i = 0; i < 4 && n < this.max; i++) {
-        const x = f[i * 3], y = f[i * 3 + 1], z = f[i * 3 + 2], o = n * 16;
-        if (n >= this.mesh.count || arr[o + 12] !== x || arr[o + 13] !== y || arr[o + 14] !== z || arr[o] !== 1) {
-          this.m.makeTranslation(x, y, z);
+        const mo = i * 4, st = fm ? fm[mo + 3] : 1, a = st * vf;
+        if (a <= 0.02) continue;
+        const nx = fm ? fm[mo] : 0, ny = fm ? fm[mo + 1] : 1, nz = fm ? fm[mo + 2] : 0;
+        const x = f[i * 3] + nx * 0.012, y = f[i * 3 + 1], z = f[i * 3 + 2] + nz * 0.012, sc = 0.88 + (1 - st) * 0.24, o = n * 8;
+        if (n >= oc || pr[o] !== x || pr[o + 1] !== y || pr[o + 2] !== z || pr[o + 3] !== nx || pr[o + 4] !== ny || pr[o + 5] !== nz || pr[o + 6] !== sc) {
+          this.q.setFromUnitVectors(this.up, this.nv.set(nx, ny, nz));
+          this.m.compose(this.p.set(x, y, z), this.q, this.s.set(sc, 1, sc));
           this.mesh.setMatrixAt(n, this.m);
-          dirty = true;
+          pr[o] = x; pr[o + 1] = y; pr[o + 2] = z; pr[o + 3] = nx; pr[o + 4] = ny; pr[o + 5] = nz; pr[o + 6] = sc;
+          md = true;
         }
+        if (n >= oc || pr[o + 7] !== a) { al[n] = a; pr[o + 7] = a; ad = true; }
         n++;
       }
     }
-    if (n !== this.mesh.count) { this.mesh.count = n; dirty = true; }
-    if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
+    if (n !== oc) { this.mesh.count = n; md = ad = true; }
+    if (md) this.mesh.instanceMatrix.needsUpdate = true;
+    if (ad) this.alphaAttr.needsUpdate = true;
   }
 }
 
-// Zero-allocation sole/ground helpers for KartView.update (W3-S5-06 / W4-S1-01)
-const SOLE_L = { minY: 0, cx: 0, cz: 0, lowX: 0, lowZ: 0 }, SOLE_R = { minY: 0, cx: 0, cz: 0, lowX: 0, lowZ: 0 };
-const ORBIT_RX = 1.45, ORBIT_RZ = 1.65, STANCE_C = 0.30;
-const smooth01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+const SL = { minY: 0, cx: 0, cz: 0, lowX: 0, lowZ: 0 }, SR = { minY: 0, cx: 0, cz: 0, lowX: 0, lowZ: 0 };
+const ORX = 1.45, ORZ = 1.65, STC = 0.30, s01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-// World-space lowest sole height, its corner (lowX, lowZ), and footprint centre for one leg part.
-function sampleSole(e, hx, hy, hz, rx, ry, rz, boot, sideSign, out) {
+function sampleSole(e, hx, hy, hz, rx, ry, rz, b, s, o) {
   const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
-  const r00 = cy * cz + sy * sx * sz, r01 = -cy * sz + sy * sx * cz, r02 = sy * cx;
-  const r10 = cx * sz, r11 = cx * cz, r12 = -sx;
+  const r00 = cy * cz + sy * sx * sz, r01 = -cy * sz + sy * sx * cz, r02 = sy * cx, r10 = cx * sz, r11 = cx * cz, r12 = -sx;
   const r20 = -sy * cz + cy * sx * sz, r21 = sy * sz + cy * sx * cz, r22 = cy * cx;
-  const ly = boot.soleY, x0 = sideSign * boot.footIn, x1 = sideSign * boot.footOut, z0 = boot.heelZ, z1 = boot.toeZ;
-  let minY = Infinity, lowX = 0, lowZ = 0, sumX = 0, sumZ = 0;
-  for (let a = 0; a < 2; a++) {
-    const lx = a ? x1 : x0;
-    for (let b = 0; b < 2; b++) {
-      const lz = b ? z1 : z0;
-      const bx = hx + r00 * lx + r01 * ly + r02 * lz;
-      const by = hy + r10 * lx + r11 * ly + r12 * lz;
-      const bz = hz + r20 * lx + r21 * ly + r22 * lz;
-      const wx = e[0] * bx + e[4] * by + e[8] * bz + e[12];
-      const wy = e[1] * bx + e[5] * by + e[9] * bz + e[13];
-      const wz = e[2] * bx + e[6] * by + e[10] * bz + e[14];
-      if (wy < minY) { minY = wy; lowX = wx; lowZ = wz; }
-      sumX += wx; sumZ += wz;
-    }
+  const ly = b.soleY, x0 = s * b.footIn, x1 = s * b.footOut, z0 = b.heelZ, z1 = b.toeZ;
+  let mn = Infinity, lx0 = 0, lz0 = 0, tx = 0, tz = 0;
+  for (let a = 0; a < 2; a++) for (let k = 0; k < 2; k++) {
+    const lx = a ? x1 : x0, lz = k ? z1 : z0;
+    const bx = hx + r00 * lx + r01 * ly + r02 * lz, by = hy + r10 * lx + r11 * ly + r12 * lz, bz = hz + r20 * lx + r21 * ly + r22 * lz;
+    const wx = e[0] * bx + e[4] * by + e[8] * bz + e[12], wy = e[1] * bx + e[5] * by + e[9] * bz + e[13], wz = e[2] * bx + e[6] * by + e[10] * bz + e[14];
+    if (wy < mn) { mn = wy; lx0 = wx; lz0 = wz; }
+    tx += wx; tz += wz;
   }
-  out.minY = minY; out.lowX = lowX; out.lowZ = lowZ; out.cx = sumX * 0.25; out.cz = sumZ * 0.25;
-  return out;
+  o.minY = mn; o.lowX = lx0; o.lowZ = lz0; o.cx = tx * 0.25; o.cz = tz * 0.25;
 }
 
-// Local road height and normal under a foot at world (wx, wz), cached per foot so held frames do zero track queries.
-function sampleFootGround(track, cache, pose, k, wx, wz) {
-  const gn = pose.gn, ny = gn ? (gn[1] || 1) : 1;
-  const hp = gn ? pose.groundY - (gn[0] * (wx - pose.x) + gn[2] * (wz - pose.z)) / ny : pose.groundY;
-  if (!track) {
-    cache.h = hp; cache.nx = gn ? gn[0] : 0; cache.ny = ny; cache.nz = gn ? gn[2] : 0;
-    return cache;
-  }
+function sampleFootGround(tr, c, p, k, wx, wz) {
+  const gn = p.gn, ny = gn ? (gn[1] || 1) : 1, hp = gn ? p.groundY - (gn[0] * (wx - p.x) + gn[2] * (wz - p.z)) / ny : p.groundY;
+  if (!tr) { c.h = hp; c.nx = gn ? gn[0] : 0; c.ny = ny; c.nz = gn ? gn[2] : 0; return c; }
   const ks = k.s ?? 0;
-  if (cache.tr === track && Math.abs(cache.x - wx) < 0.005 && Math.abs(cache.z - wz) < 0.005 && Math.abs(cache.s - ks) < 0.05) {
-    return cache;
-  }
-  const h = track.heightOnly(wx, wz, ks, 8), hs = track._sd[0];
-  cache.tr = track; cache.x = wx; cache.z = wz; cache.s = ks; cache.h = h;
+  if (c.tr === tr && Math.abs(c.x - wx) < 0.005 && Math.abs(c.z - wz) < 0.005 && Math.abs(c.s - ks) < 0.05) return c;
+  const h = tr.heightOnly(wx, wz, ks, 8), hs = tr._sd[0];
+  c.tr = tr; c.x = wx; c.z = wz; c.s = ks; c.h = h;
   if (Math.abs(h - hp) > 0.025) {
-    const hx = track.heightOnly(wx + 0.35, wz, hs, 6) - track.heightOnly(wx - 0.35, wz, hs, 6);
-    const hz = track.heightOnly(wx, wz + 0.35, hs, 6) - track.heightOnly(wx, wz - 0.35, hs, 6);
+    const hx = tr.heightOnly(wx + 0.35, wz, hs, 6) - tr.heightOnly(wx - 0.35, wz, hs, 6);
+    const hz = tr.heightOnly(wx, wz + 0.35, hs, 6) - tr.heightOnly(wx, wz - 0.35, hs, 6);
     const gl = Math.hypot(hx, 0.7, hz) || 1;
-    cache.nx = -hx / gl; cache.ny = 0.7 / gl; cache.nz = -hz / gl;
-  } else {
-    cache.nx = gn ? gn[0] : 0; cache.ny = ny; cache.nz = gn ? gn[2] : 0;
-  }
-  return cache;
+    c.nx = -hx / gl; c.ny = 0.7 / gl; c.nz = -hz / gl;
+  } else { c.nx = gn ? gn[0] : 0; c.ny = ny; c.nz = gn ? gn[2] : 0; }
+  return c;
 }
 
 export class KartView {
@@ -713,100 +702,77 @@ export class KartView {
         nearRail = Math.abs(k.d) + (circling ? 2.1 : 1.75) > Math.min(track.a.limL[i0], track.a.limR[i0]) - 0.35;
       }
     }
-    const orbitEnv = circling ? smooth01(orbitU / 0.14) * smooth01((1 - orbitU) / 0.14) : 0;
+    const oEnv = circling ? s01(orbitU / 0.14) * s01((1 - orbitU) / 0.14) : 0;
     for (let i = 0; i < ATT.length; i++) {
-      const parts = ATT[i];
-      const [ax0, hip0, az0, face0] = P.att[i];
+      const parts = ATT[i], [ax0, hip0, az0, face0] = P.att[i];
       let ax = ax0, az = az0, face = face0;
       if (circling) {
-        // Continuous orbit seeded from each runner's own grip hip: eases out onto the clear oval and returns cleanly
-        const a0 = Math.atan2(ax0 / ORBIT_RX, az0 / ORBIT_RZ);
-        const r0 = Math.hypot(ax0 / ORBIT_RX, az0 / ORBIT_RZ);
-        const rad = r0 + (1 - r0) * orbitEnv;
-        const a = a0 + this.circleA;
-        ax = Math.sin(a) * ORBIT_RX * rad;
-        az = Math.cos(a) * ORBIT_RZ * rad;
-        const tanYaw = Math.atan2(ORBIT_RX * Math.cos(a), -ORBIT_RZ * Math.sin(a));
-        const df = Math.atan2(Math.sin(tanYaw - face0), Math.cos(tanYaw - face0));
-        face = face0 + df * orbitEnv;
+        const a0 = Math.atan2(ax0 / ORX, az0 / ORZ), r0 = Math.hypot(ax0 / ORX, az0 / ORZ), rad = r0 + (1 - r0) * oEnv, a = a0 + this.circleA;
+        ax = Math.sin(a) * ORX * rad; az = Math.cos(a) * ORZ * rad;
+        const ty = Math.atan2(ORX * Math.cos(a), -ORZ * Math.sin(a));
+        face = face0 + Math.atan2(Math.sin(ty - face0), Math.cos(ty - face0)) * oEnv;
       }
       if (nearRail) {
-        const wx = e[0] * ax + e[8] * az + e[12], wz = e[2] * ax + e[10] * az + e[14];
-        const sf = track.surface(wx, wz, k.s);
+        const wx = e[0] * ax + e[8] * az + e[12], wz = e[2] * ax + e[10] * az + e[14], sf = track.surface(wx, wz, k.s);
         if (sf.limType !== 2 && sf.ad > sf.lim - 0.35) {
-          const q = track.point(sf.s, (Math.sign(sf.d) || 1) * (sf.lim - 0.35));
-          const dx = q.x - e[12], dz = q.z - e[14];
+          const q = track.point(sf.s, (Math.sign(sf.d) || 1) * (sf.lim - 0.35)), dx = q.x - e[12], dz = q.z - e[14];
           ax = e[0] * dx + e[2] * dz; az = e[8] * dx + e[10] * dz;
         }
       }
-      const cF = Math.cos(face), sF = Math.sin(face), legRz = -this.roll * cF * 0.85, legRxComp = -this.pitch * cF + this.roll * sF * 0.45;
-      const fc = this.footCache[i];
+      const cF = Math.cos(face), sF = Math.sin(face), legRz = -this.roll * cF * 0.85, legRxC = -this.pitch * cF + this.roll * sF * 0.45, fc = this.footCache[i];
       let hx = ax, hy = hip0, hz = az, hxL = ax, hyL = hip0, hzL = az, hxR = ax, hyR = hip0, hzR = az;
       let leanF = 0, torsoRz = legRz * 0.55, rxL = 0, rxR = 0, rzL = legRz, rzR = legRz;
-      let fwx = e[0] * ax + e[8] * az + e[12], fwz = e[2] * ax + e[10] * az + e[14], fwy = pose.groundY, strength = 1;
+      let fwx = e[0] * ax + e[8] * az + e[12], fwz = e[2] * ax + e[10] * az + e[14], fwy = pose.groundY, st = 1;
       let fnx = pose.gn ? pose.gn[0] : 0, fny = pose.gn ? pose.gn[1] : 1, fnz = pose.gn ? pose.gn[2] : 0;
-      const plantBoth = (baseY, lift, minOnly = false) => {
-        sampleSole(e, ax, baseY, az, rxL, face, rzL, boot, 1, SOLE_L);
-        sampleSole(e, ax, baseY, az, rxR, face, rzR, boot, -1, SOLE_R);
-        const cx = (SOLE_L.cx + SOLE_R.cx) * 0.5, cz = (SOLE_L.cz + SOLE_R.cz) * 0.5;
-        const fg = sampleFootGround(track, fc, pose, k, cx, cz), mn = Math.min(SOLE_L.minY, SOLE_R.minY);
-        const dh = minOnly ? (mn < fg.h + lift ? fg.h + lift - mn : 0) : fg.h + lift - mn;
-        hx = hxL = hxR = ax + e[1] * dh; hy = hyL = hyR = baseY + e[5] * dh; hz = hzL = hzR = az + e[9] * dh;
+      const plantBoth = (bY, lf, mOnly = false) => {
+        sampleSole(e, ax, bY, az, rxL, face, rzL, boot, 1, SL);
+        sampleSole(e, ax, bY, az, rxR, face, rzR, boot, -1, SR);
+        const cx = (SL.cx + SR.cx) * 0.5, cz = (SL.cz + SR.cz) * 0.5, fg = sampleFootGround(track, fc, pose, k, cx, cz), mn = Math.min(SL.minY, SR.minY);
+        const dh = mOnly ? (mn < fg.h + lf ? fg.h + lf - mn : 0) : fg.h + lf - mn;
+        hx = hxL = hxR = ax + e[1] * dh; hy = hyL = hyR = bY + e[5] * dh; hz = hzL = hzR = az + e[9] * dh;
         fwx = cx; fwz = cz; fwy = fg.h; fnx = fg.nx; fny = fg.ny; fnz = fg.nz;
         return { fg, gap: Math.max(0, mn + dh - fg.h) };
       };
       if (pushups) {
         rxL = rxR = 1.32 - actPulse * 0.27;
         torsoRz = -this.roll * cF + (task.last || 0) * 0.025 * actPulse;
-        const { fg } = plantBoth(hip0, 0);
-        const hipWY = e[1] * hx + e[5] * hy + e[9] * hz + e[13];
-        const pwx = e[0] * (hx + sF * 0.5) + e[4] * hy + e[8] * (hz + cF * 0.5) + e[12];
-        const pwz = e[2] * (hx + sF * 0.5) + e[6] * hy + e[10] * (hz + cF * 0.5) + e[14];
-        const pRoad = fg.ny ? fg.h - (fg.nx * (pwx - fwx) + fg.nz * (pwz - fwz)) / fg.ny : fg.h;
-        const pR = Math.hypot(palm.y, palm.z), pPhi = Math.atan2(palm.z, palm.y);
-        leanF = Math.max(1.05, Math.min(1.65, Math.acos(Math.max(-0.96, Math.min(0.96, (pRoad + 0.012 - hipWY) / pR))) - pPhi - this.pitch * cF + this.roll * sF));
-        fwx = (fwx + pwx) * 0.5; fwz = (fwz + pwz) * 0.5; fwy = (fg.h + pRoad) * 0.5; strength = 0.95;
+        const { fg } = plantBoth(hip0, 0), hWY = e[1] * hx + e[5] * hy + e[9] * hz + e[13];
+        const pwx = e[0] * (hx + sF * 0.5) + e[4] * hy + e[8] * (hz + cF * 0.5) + e[12], pwz = e[2] * (hx + sF * 0.5) + e[6] * hy + e[10] * (hz + cF * 0.5) + e[14];
+        const pR = fg.ny ? fg.h - (fg.nx * (pwx - fwx) + fg.nz * (pwz - fwz)) / fg.ny : fg.h;
+        leanF = Math.max(1.05, Math.min(1.65, Math.acos(Math.max(-0.96, Math.min(0.96, (pR + 0.012 - hWY) / Math.hypot(palm.y, palm.z)))) - Math.atan2(palm.z, palm.y) - this.pitch * cF + this.roll * sF));
+        fwx = (fwx + pwx) * 0.5; fwz = (fwz + pwz) * 0.5; fwy = (fg.h + pR) * 0.5; st = 0.95;
       } else if (jacks) {
-        const lift = actPulse * 0.28, splay = actPulse * 0.35;
-        rzL = legRz - splay; rzR = legRz + splay;
-        plantBoth(hip0, lift);
-        strength = Math.max(0.15, 1 - lift * 2.4);
+        const lf = actPulse * 0.28, sp = actPulse * 0.35;
+        rzL = legRz - sp; rzR = legRz + sp; plantBoth(hip0, lf); st = Math.max(0.15, 1 - lf * 2.4);
       } else if (task && !ring) {
         plantBoth(hip0, 0);
       } else if (k.air) {
-        const apex = Math.max(0, 1 - Math.abs(k.vy || 0) / 3.4);
-        leanF = Math.min(0.45, 0.12 + dp.leanBias * 0.6 + apex * 0.14);
-        rxL = -0.25 - 0.26 * apex + legRxComp; rxR = 0.22 + 0.22 * apex + legRxComp;
-        const { gap } = plantBoth(hip0 + 0.04 * apex, tubLift > 0.02 ? 0.04 : 0, true);
-        strength = Math.max(0.08, 1 - gap * 1.4);
+        const ap = Math.max(0, 1 - Math.abs(k.vy || 0) / 3.4);
+        leanF = Math.min(0.45, 0.12 + dp.leanBias * 0.6 + ap * 0.14);
+        rxL = -0.25 - 0.26 * ap + legRxC; rxR = 0.22 + 0.22 * ap + legRxC;
+        st = Math.max(0.08, 1 - plantBoth(hip0 + 0.04 * ap, tubLift > 0.02 ? 0.04 : 0, true).gap * 1.4);
       } else {
-        const loadBrace = circling ? 0 : dp.leanBias + fill * 0.11;
-        leanF = circling ? 0.22 : Math.min(0.58, 0.12 + loadBrace + Math.abs(v) * 0.018 + Math.max(-0.12, Math.min(0.24, this.acc * 0.03)) + (k.boostT > 0 ? 0.11 : 0) + landDip * 2.2);
-        const rp = ring ? tt * 9 : ph, runAmt = circling ? 1 : Math.max(0, Math.min(1, (Math.abs(v) - 0.5) / 2.5));
-        if (runAmt <= 0.01) {
-          rxL = rxR = legRxComp;
-          plantBoth(hip0, 0);
-        } else {
-          const sp = rp * 2 + i * 1.7, cosP = Math.cos(sp), sinP = Math.sin(sp);
-          const swingAmp = (0.55 + (k.boostT > 0 ? 0.14 : 0)) * runAmt;
-          rxL = swingAmp * sinP + legRxComp; rxR = -swingAmp * sinP + legRxComp;
-          if (Math.abs(cosP) > STANCE_C) {
-            sampleSole(e, ax, hip0, az, rxL, face, rzL, boot, 1, SOLE_L);
-            sampleSole(e, ax, hip0, az, rxR, face, rzR, boot, -1, SOLE_R);
-            const left = cosP > 0, st = left ? SOLE_L : SOLE_R, sw = left ? SOLE_R : SOLE_L;
-            const fg = sampleFootGround(track, fc, pose, k, st.lowX, st.lowZ), dh = fg.h - st.minY;
+        leanF = circling ? 0.22 : Math.min(0.58, 0.12 + dp.leanBias + fill * 0.11 + Math.abs(v) * 0.018 + Math.max(-0.12, Math.min(0.24, this.acc * 0.03)) + (k.boostT > 0 ? 0.11 : 0) + landDip * 2.2);
+        const rp = ring ? tt * 9 : ph, runA = circling ? 1 : Math.max(0, Math.min(1, (Math.abs(v) - 0.5) / 2.5));
+        if (runA <= 0.01) { rxL = rxR = legRxC; plantBoth(hip0, 0); }
+        else {
+          const sp = rp * 2 + i * 1.7, cP = Math.cos(sp), sP = Math.sin(sp), amp = (0.55 + (k.boostT > 0 ? 0.14 : 0)) * runA;
+          rxL = amp * sP + legRxC; rxR = -amp * sP + legRxC;
+          if (Math.abs(cP) > STC) {
+            sampleSole(e, ax, hip0, az, rxL, face, rzL, boot, 1, SL); sampleSole(e, ax, hip0, az, rxR, face, rzR, boot, -1, SR);
+            const lf = cP > 0, sa = lf ? SL : SR, sw = lf ? SR : SL;
+            const fg = sampleFootGround(track, fc, pose, k, sa.lowX, sa.lowZ), dh = fg.h - sa.minY;
             hx = ax + e[1] * dh; hy = hip0 + e[5] * dh; hz = az + e[9] * dh;
-            const swG = fg.ny ? fg.h - (fg.nx * (sw.lowX - st.lowX) + fg.nz * (sw.lowZ - st.lowZ)) / fg.ny : fg.h;
-            const wantC = 0.045 * runAmt * Math.min(1, (Math.abs(cosP) - STANCE_C) / 0.35 + 0.35);
-            const dhS = sw.minY + dh < swG + wantC ? Math.min(0.08, swG + wantC - sw.minY - dh) : 0;
-            hxL = hx + (left ? 0 : e[1] * dhS); hyL = hy + (left ? 0 : e[5] * dhS); hzL = hz + (left ? 0 : e[9] * dhS);
-            hxR = hx + (left ? e[1] * dhS : 0); hyR = hy + (left ? e[5] * dhS : 0); hzR = hz + (left ? e[9] * dhS : 0);
-            fwx = st.cx; fwz = st.cz; fwy = fg.ny ? fg.h - (fg.nx * (st.cx - st.lowX) + fg.nz * (st.cz - st.lowZ)) / fg.ny : fg.h;
-            fnx = fg.nx; fny = fg.ny; fnz = fg.nz; strength = 1;
+            const swG = fg.ny ? fg.h - (fg.nx * (sw.lowX - sa.lowX) + fg.nz * (sw.lowZ - sa.lowZ)) / fg.ny : fg.h;
+            const wC = 0.045 * runA * Math.min(1, (Math.abs(cP) - STC) / 0.35 + 0.35);
+            const dS = sw.minY + dh < swG + wC ? Math.min(0.08, swG + wC - sw.minY - dh) : 0;
+            hxL = hx + (lf ? 0 : e[1] * dS); hyL = hy + (lf ? 0 : e[5] * dS); hzL = hz + (lf ? 0 : e[9] * dS);
+            hxR = hx + (lf ? e[1] * dS : 0); hyR = hy + (lf ? e[5] * dS : 0); hzR = hz + (lf ? e[9] * dS : 0);
+            fwx = sa.cx; fwz = sa.cz; fwy = fg.ny ? fg.h - (fg.nx * (sa.cx - sa.lowX) + fg.nz * (sa.cz - sa.lowZ)) / fg.ny : fg.h;
+            fnx = fg.nx; fny = fg.ny; fnz = fg.nz;
           } else {
-            const lift = (0.055 + (k.boostT > 0 ? 0.025 : 0)) * dp.flightMul * runAmt * Math.sin((1 - Math.abs(cosP) / STANCE_C) * Math.PI * 0.5);
-            plantBoth(hip0, lift);
-            strength = Math.max(0.25, 1 - lift * 7.5);
+            const lf = (0.055 + (k.boostT > 0 ? 0.025 : 0)) * dp.flightMul * runA * Math.sin((1 - Math.abs(cP) / STC) * Math.PI * 0.5);
+            plantBoth(hip0, lf); st = Math.max(0.25, 1 - lf * 7.5);
           }
         }
       }
@@ -815,7 +781,7 @@ export class KartView {
       this.setPart(parts[2], hxR, hyR, hzR, rxR, face, rzR);
       this.feet[i * 3] = fwx; this.feet[i * 3 + 1] = fwy + 0.035; this.feet[i * 3 + 2] = fwz;
       const mo = i * 4;
-      this.footMeta[mo] = fnx; this.footMeta[mo + 1] = fny; this.footMeta[mo + 2] = fnz; this.footMeta[mo + 3] = strength;
+      this.footMeta[mo] = fnx; this.footMeta[mo + 1] = fny; this.footMeta[mo + 2] = fnz; this.footMeta[mo + 3] = st;
     }
     // water surface: height from fill, tilt from the slosh state
     const wy = 0.5 + P.water * fill;
