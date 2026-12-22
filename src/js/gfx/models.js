@@ -3,11 +3,23 @@
 // here. Re-skinned with the N64 materials: Gouraud-lit vertex colours, and the `wall` slot takes a painted facade
 // texture when one exists. Conventions (art-src/blender/README.md): metres, Y-up, origin at the front-centre at
 // grade, facade faces +Z.
-import { litMat, isLite } from './brickmat.js';
+import { litMat, isLite, matVariantKey } from './brickmat.js';
 import { tex, hasArt } from './textures.js';
 import { decodeBase64, unpackModelPack } from './modelpack.js';
 
 const built = {};
+
+export function modelCacheKey(name, opts = {}) {
+  const f = opts.facades
+    ? Object.keys(opts.facades).sort().map((s) => {
+      const v = opts.facades[s];
+      return v && hasArt(v) ? `${s}=${v}` : '';
+    }).filter(Boolean).join(',')
+    : '';
+  const tint = opts.wallTint || '';
+  return `${name}|${matVariantKey()}|f:${f}|t:${tint}`;
+}
+export function modelCacheKeys() { return Object.keys(built); }
 
 function dec(v, T) {
   if (v instanceof T) return v;
@@ -54,7 +66,7 @@ function mergeGeos(THREE, list) {
 // in close views); every other painted facade paints its ground-floor openings too, and keeps no upright panes
 const KEEP_GROUND_PANES = new Set(['fordyce', 'superior', 'ozark', 'buckstaff']);
 export function loadModel(name, opts = {}) {
-  const lite = isLite(), key = lite ? name + ':l' : name;
+  const lite = isLite(), key = modelCacheKey(name, opts);
   if (built[key]) return Promise.resolve(built[key]);
   const THREE = window.THREE;
   if (!hasModel(name)) return Promise.reject(new Error('model not packed: ' + name));

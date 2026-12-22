@@ -6,6 +6,7 @@ import { makeRng } from './rng.js';
 import { bestFor } from './save.js';
 import { audioList, audioRender } from './ui/audio.js';
 import { clearDriveEdges } from './ui/input.js';
+import { matFlags } from './gfx/brickmat.js';
 
 export function installHooks(App, api) {
   const summary = () => {
@@ -13,7 +14,7 @@ export function installHooks(App, api) {
     const out = {
       scene: App.scene, screen: App.screens.cur, screenMs: App.screens.cur ? Math.round(performance.now() - App.screens.shownAt) : null, paused: App.paused || App.testPaused, glLost: !!App.glLost, hostHold: !!App.hostHold, ready: App.ready,
       track: App.track ? { id: App.track.id, name: App.track.name, length: +App.track.length.toFixed(1), n: App.track.n } : null,
-      render: { drawn: App.drawn, throttled: App.throttled, w: App.renderer.size.w, h: App.renderer.size.h, sceneW: App.renderer.sceneSize.w, sceneH: App.renderer.sceneSize.h, mode: App.renderer.mode, draws: App.renderer.info.draws, tris: App.renderer.info.tris, tier: App.tier, builtTier: App.builtTier || App.tier, shadowSoft: App.renderer.shadowSoft },
+      render: { drawn: App.drawn, throttled: App.throttled, w: App.renderer.size.w, h: App.renderer.size.h, sceneW: App.renderer.sceneSize.w, sceneH: App.renderer.sceneSize.h, mode: App.renderer.mode, draws: App.renderer.info.draws, tris: App.renderer.info.tris, passes: App.renderer.info.passes, blit: !!App.renderer.info.blit, tier: App.tier, builtTier: App.builtTier || App.tier, shadowSoft: App.renderer.shadowSoft, hasMSAA: !!App.renderer.hasMSAA, samples: App.renderer.samples || 0, isWebGL2: !!App.renderer.isWebGL2, ssao: !!App.renderer.ssao, matFlags: matFlags() },
       world: App.world ? App.world.userData : null,
       settings: App.save.settings, steps: App.steps, resumeHold: +(App.resumeT > 0 ? App.resumeT : 0).toFixed(2),
       clocks: { time: +App.time.toFixed(4), deco: +(App.decoTime || 0).toFixed(4), motion: +App.motionTime.toFixed(4) },
@@ -154,8 +155,8 @@ export function installHooks(App, api) {
         case 'gfx': {
           const gl = App.renderer.gl.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
           const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-          return { calls: App.renderer.info.draws, tris: App.renderer.info.tris, cpuMs: App.cpuMs != null ? +App.cpuMs.toFixed(2) : null, tier: App.tier, mode: App.renderer.mode,
-            w: App.renderer.size.w, h: App.renderer.size.h, renderer, software: /swiftshader|llvmpipe|software|basic render/i.test(renderer) };
+          return { calls: App.renderer.info.draws, tris: App.renderer.info.tris, passes: App.renderer.info.passes, blit: !!App.renderer.info.blit, cpuMs: App.cpuMs != null ? +App.cpuMs.toFixed(2) : null, tier: App.tier, builtTier: App.builtTier || App.tier, mode: App.renderer.mode,
+            w: App.renderer.size.w, h: App.renderer.size.h, sceneW: App.renderer.sceneSize.w, sceneH: App.renderer.sceneSize.h, hasMSAA: !!App.renderer.hasMSAA, samples: App.renderer.samples || 0, isWebGL2: !!App.renderer.isWebGL2, ssao: !!App.renderer.ssao, matFlags: matFlags(), renderer, software: /swiftshader|llvmpipe|software|basic render/i.test(renderer) };
         }
         // transparent or fading meshes whose bounds come within a.r m of the camera
         case 'seeThroughNear': {

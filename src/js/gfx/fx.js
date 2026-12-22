@@ -3,7 +3,7 @@
 // globe, and a pooled particle system for splashes, steam sparks (Warm/Hot slides), boosts and sprays.
 import { Geo, hex, mul } from './geom.js';
 import { billboardMat, sharedUniforms } from './n64mat.js';
-import { worldMat, litMat } from './brickmat.js';
+import { worldMat, litMat, matVariantKey } from './brickmat.js';
 import { tex, PROC } from './textures.js';
 import { texFromCanvas } from './n64mat.js';
 import { buildProp } from './props.js';
@@ -211,6 +211,7 @@ export class Fx {
     this.bubbleTex = texFromCanvas(PROC.bubble(), { repeat: false, mips: false });
     this.ticketTex = texFromCanvas(ticketCanvas(), { repeat: false, mips: false });
     this.pool = {};
+    this._litKey = matVariantKey();
     this.mats = {
       lit: litMat({}),
       bubble: billboardMat({ map: this.bubbleTex, alphaTest: 0.2, side: THREE.DoubleSide }),
@@ -221,6 +222,15 @@ export class Fx {
     this.geos = this.buildGeos();
     this._initBatches();
     this.pickupMesh = null; this.ticketMesh = null; this.static = null;
+  }
+  syncTier() {
+    const key = matVariantKey();
+    if (this._litKey === key) return;
+    const old = this.mats.lit;
+    this.mats.lit = litMat({});
+    this._litKey = key;
+    if (this.litMesh) this.litMesh.material = this.mats.lit;
+    if (old && old.dispose) old.dispose();
   }
   _initBatches() {
     const T = this.T;

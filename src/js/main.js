@@ -11,7 +11,7 @@ import { TIERS, pickTier, Governor } from './gfx/tiers.js';
 import { ChaseCam } from './gfx/camera.js';
 import { SunShadow } from './gfx/shadows.js';
 import { loadCrew } from './gfx/crew3d.js';
-import { setShadowDefault, setLite, setAlphaCoverage, setBevel, setFocus } from './gfx/brickmat.js';
+import { setShadowDefault, setLite, setAlphaCoverage, setBevel, setFocus, matVariantKey } from './gfx/brickmat.js';
 import { labKartGeo, labCrowd, labStats } from './gfx/perflab.js';
 import { loadPackTextures } from './gfx/textures.js';
 import { loadModel, cloneModel, hasModel, decodeModelPack } from './gfx/models.js';
@@ -143,12 +143,10 @@ async function boot() {
   A.governor = new Governor(A.tier, (A.save.settings.quality || 'auto') === 'auto');
   const TT = TIERS[A.tier];
   A.renderer = new Renderer($('#gl'), { mode: A.save.settings.res, antialias: TT.aa, dprCap: TT.dprCap, sceneScale: TT.sceneScale, ao: !!TT.ao });
-  // sun shadows on the tiers that afford them: every brick material made from here on samples the map
-  setShadowDefault(!!TT.shadow); setLite(A.tier === 'low'); setAlphaCoverage(!!TT.aa); setBevel(A.tier !== 'low');
   if (TT.shadow) A.renderer.shadow = A.shadow = new SunShadow(T, TT.shadow, TT.shadowR);
-  A.renderer.resize(true);
+  // Set effective tier, context capabilities, material flags, shadow state and sizing before constructing views, FX or world.
+  applyTier(A.tier, true);
   A.cam = new ChaseCam(A.renderer.camera);
-  setCrewDetail(A.tier, A.renderer.camera);
   A.footBlobs = new FootBlobs(T);
   A.renderer.scene.add(A.footBlobs.mesh);
   SHADOW_DIR = new T.Vector3();
@@ -179,6 +177,7 @@ async function boot() {
     if (A.hud?.last) A.hud.last.map = '';
     applyMotion();
     A.renderer.onContextRestored();
+    applyTier(A.tier, true);
     setAudioHold('gl', false);
     showGlNotice('');
   });
@@ -356,7 +355,9 @@ function errUI(f, d, retry) {
 
 export function loadCourse(id) {
   const A = App;
-  if (A.track && A.track.id === id && A.worldTier === A.tier) return A.track;
+  applyTier(A.tier);
+  const variant = matVariantKey();
+  if (A.track && A.track.id === id && A.worldTier === A.tier && A.world?.userData?.variant === variant) return A.track;
   const json = trackData(id);
   if (!json) throw new Error('track data missing: ' + id);
   const T = window.THREE, sc = A.renderer.scene;
@@ -365,7 +366,8 @@ export function loadCourse(id) {
   A.track = new Track(json);
   const tr = TIERS[A.tier], env = { ...(json.env || {}), boards: tr.boards, kit: A.tier !== 'low' };
   if (env.fog) env.fog = [Math.min(env.fog[0], tr.fogFar * 0.4), Math.min(env.fog[1], tr.fogFar)];
-  A.renderer.setEnv(env); A.world = buildTrackWorld(T, A.track, env); A.worldTier = A.tier;
+  A.renderer.setEnv(env); A.world = buildTrackWorld(T, A.track, env); A.worldTier = A.tier; A.builtTier = A.tier;
+  A.world.userData.tier = A.tier; A.world.userData.variant = variant;
   // Hot Springs Mountain rises right behind Bathhouse Row: a peak in the ridge ring toward the Row's bathhouses
   const row = (json.landmarks || []).filter((l) => /fordyce|quapaw|buckstaff|maurice|hale|superior|lamar|ozark/.test(l.id));
   if (row.length >= 3) {
@@ -389,7 +391,7 @@ function placeLandmarks(track, world) {
   for (const lm of track.json.landmarks || []) {
     if (!hasModel(lm.model)) continue;
     App.loading++;
-    loadModel(lm.model, { facades: MODELLED_WINDOWS.has(lm.model) ? null : lm.facades }).then((tpl) => {
+    loadModel(lm.model, { facades: MODELLED_WINDOWS.has(lm.model) ? null : lm.facades, wallTint: lm.wallTint }).then((tpl) => {
       if (App.world !== world) return;
       // how far the model reaches behind its front wall and in front of it (stairs, an arcaded base)
       if (tpl.userData.depth == null) { const bb = new window.THREE.Box3().setFromObject(tpl); tpl.userData.depth = Math.max(0, -bb.min.z); tpl.userData.fwd = Math.max(0, bb.max.z); }
@@ -424,30 +426,37 @@ function setMirror(on) {
 const lastClass = () => (CLASSES[App.save.lastClass] && App.save.unlocked.classes.includes(App.save.lastClass) ? App.save.lastClass : 'soak');
 // opts: { track, team, classId, laps, seed, mode, noItems, paused, autoplay }
 // The governor found the frames slow: what a lower tier takes away goes at once, the rest from the next race.
-function applyTier(tier) {
-  App.tier = tier;
-  const TT = TIERS[tier];
-  App.renderer.dprCap = TT.dprCap;
-  App.renderer.sceneScale = TT.sceneScale;
-  App.renderer.resize();
-  setCrewDetail(tier, App.renderer.camera);
-  setLite(tier === 'low');
-  setBevel(tier !== 'low');
+function applyTier(tier, forceResize = false) {
+  const A = App;
+  A.tier = TIERS[tier] ? tier : 'medium';
+  const TT = TIERS[A.tier];
+  if (!TT.ao && A.renderer?.ssao) { A.renderer.ssao.dispose(); A.renderer.ssao = null; }
+  if (A.renderer) {
+    A.renderer.dprCap = TT.dprCap;
+    A.renderer.sceneScale = TT.sceneScale;
+    A.renderer.resize(forceResize);
+  }
+  const hasMSAA = !!A.renderer?.hasMSAA;
+  setLite(A.tier === 'low');
+  setBevel(A.tier !== 'low');
+  setAlphaCoverage(!!(TT.aa && hasMSAA));
   const on = !!TT.shadow;
   setShadowDefault(on);
-  if (App.shadow) { App.shadow.setEnabled(on); App.shadow.skip = TT.shadowCrowd ? null : /^crowd$/; }
+  if (A.shadow) {
+    if (on && A.shadow.setConfig) A.shadow.setConfig(TT.shadow, TT.shadowR);
+    A.shadow.setEnabled(on);
+    A.shadow.skip = TT.shadowCrowd ? null : /^crowd$/;
+  }
+  if (A.renderer) setCrewDetail(A.tier, A.renderer.camera);
+  if (A.fx && A.fx.syncTier) A.fx.syncTier();
 }
 
 function stepTierDown(down) {
-  App.tier = down;
-  const TT = TIERS[down];
-  if (App.renderer.ssao) { App.renderer.ssao.dispose(); App.renderer.ssao = null; }
-  App.renderer.dprCap = TT.dprCap;
-  App.renderer.sceneScale = TT.sceneScale;
-  App.renderer.resize();
-  if (down === 'low' && App.shadow) App.shadow.setEnabled(false);
-  const env = App.track.json.env || {};
+  applyTier(down);
+  const TT = TIERS[App.tier];
+  const env = App.track?.json?.env || {};
   App.renderer.setEnv({ ...env, fog: env.fog ? [Math.min(env.fog[0], TT.fogFar * 0.4), Math.min(env.fog[1], TT.fogFar)] : undefined });
+  if (App.sky) App.sky.scale.setScalar(Math.min(1, (App.renderer.camera.far - 15) / 400));
 }
 
 // The governor stepped down in a race; the scene about to be built goes back up to a tier this visit already had.
@@ -1506,7 +1515,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
     const o = A.camOverride, cam = A.renderer.camera;
     cam.position.set(o.pos[0], o.pos[1], o.pos[2]); cam.lookAt(o.target[0], o.target[1], o.target[2]);
   }
-  A.fx.setScale(A.renderer.size.h);
+  A.fx.setScale(A.renderer.sceneSize.h || A.renderer.size.h);
   // effects hold still while paused, except when a review capture steps the frozen clock (motion strips)
   A.fx.update(r, tr, dt, A.motionTime, A.reducedMotion, held ? [] : A.frameEvents, A.renderer.camera);
   if (!held) A.frameEvents.length = 0;

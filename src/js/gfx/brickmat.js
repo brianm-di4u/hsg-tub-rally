@@ -38,17 +38,21 @@ export function snapPal(h) {
   return best;
 }
 
-const S = { hemiSky: null, hemiGround: null, shadow: null, shadowsDefault: false };
+const S = { hemiSky: null, hemiGround: null, shadow: null, shadowsDefault: false, lite: false, a2c: false, bevel: false };
 // materials created after this receive sun shadows unless they opt out (set once per tier at boot)
 export function setShadowDefault(on) { S.shadowsDefault = !!on; }
-export const shadowsOn = () => S.shadowsDefault;
+export const shadowsOn = () => !!S.shadowsDefault;
 // Low tier: a cheaper plastic (fixed-power specular, no sky reflection); patterns stay, they carry the look
 export function setLite(on) { S.lite = !!on; }
 export const isLite = () => !!S.lite;
 // with MSAA on (Medium, High), see-through fades resolve through alpha to coverage; without it they dither
 export function setAlphaCoverage(on) { S.a2c = !!on; }
+export const isAlphaCoverage = () => !!S.a2c;
 // Medium and High: box faces round off at their edges (BEVEL)
 export function setBevel(on) { S.bevel = !!on; }
+export const isBevel = () => !!S.bevel;
+export function matFlags() { return { lite: !!S.lite, shadows: !!S.shadowsDefault, bevel: !!S.bevel, a2c: !!S.a2c }; }
+export function matVariantKey() { return `l${S.lite ? 1 : 0}s${S.shadowsDefault ? 1 : 0}b${S.bevel ? 1 : 0}a${S.a2c ? 1 : 0}`; }
 function shared() {
   const THREE = T(), u = sharedUniforms();
   if (!S.hemiSky) {

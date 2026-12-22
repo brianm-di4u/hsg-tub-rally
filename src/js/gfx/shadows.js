@@ -59,6 +59,14 @@ export class SunShadow {
     this.hidden = []; this.swapped = [];
   }
   setEnabled(on) { this.u.uShadowOn.value = on ? 1 : 0; this.on = on; }
+  setConfig(size, radius) {
+    if (!size || !radius) return;
+    if (size === this.size && radius === this.radius) return;
+    this.size = size; this.radius = radius;
+    this.cam.left = -radius; this.cam.right = radius; this.cam.top = radius; this.cam.bottom = -radius;
+    this.cam.updateProjectionMatrix();
+    this.rebuild();
+  }
   rebuild() {
     const THREE = this.THREE;
     if (this.rt) this.rt.dispose();

@@ -32,16 +32,27 @@ export class Renderer {
     this.sunDir = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
     this.size = { w: 0, h: 0 };
     this.sceneSize = { w: 0, h: 0 };
-    this.info = { draws: 0, tris: 0 };
+    this.lastDpr = window.devicePixelRatio || 1;
+    this.info = { draws: 0, tris: 0, passes: 0, blit: false };
     this.lowRT = null;
     this.lowBlit = null;
-    // ambient occlusion (High): the scene goes through a multisampled target and the AO composite (native mode only)
-    this.ssao = opts.ao && this.gl.capabilities?.isWebGL2 ? new SSAO(THREE, { samples: this.aa ? 4 : 0, strength: 0.85 }) : null;
+    this._readCapabilities();
+    // ambient occlusion (High): requires WebGL2; uses actual context MSAA samples when available (native mode only)
+    this.ssao = opts.ao && this.isWebGL2 ? new SSAO(THREE, { samples: this.hasMSAA ? Math.min(4, this.samples) : 0, strength: 0.85 }) : null;
     this._clearColor = null;
+  }
+  _readCapabilities() {
+    const raw = this.gl.getContext ? this.gl.getContext() : null;
+    const attrs = raw && raw.getContextAttributes ? raw.getContextAttributes() : null;
+    const samples = raw && raw.getParameter ? (raw.getParameter(raw.SAMPLES) || 0) : 0;
+    this.isWebGL2 = !!(this.gl.capabilities && this.gl.capabilities.isWebGL2);
+    this.samples = samples;
+    this.hasMSAA = !!(this.aa && attrs && attrs.antialias && samples > 1);
   }
   setMode(mode) { this.mode = RES_MODES[mode] != null ? mode : 'native'; this.resize(true); }
   onContextRestored() {
     if (this.gl.resetState) this.gl.resetState();
+    this._readCapabilities();
     if (this._clearColor) this.gl.setClearColor(this._clearColor, 1);
     if (this.lowRT) { this.lowRT.dispose(); this.lowRT = null; }
     if (this.ssao) { this.ssao.w = 0; this.ssao.h = 0; }
@@ -62,18 +73,20 @@ export class Renderer {
     const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false;
     scene.add(mesh);
-    return (this.lowBlit = { scene, cam, mat });
+    return (this.lowBlit = { scene, cam, geo, mat, mesh });
   }
   resize(force = false) {
     const cw = this.canvas.clientWidth || window.innerWidth, ch = this.canvas.clientHeight || window.innerHeight;
+    const winDpr = window.devicePixelRatio || 1;
     const short = RES_MODES[this.mode];
     let w, h;
-    if (!short) { const dpr = Math.min(this.dprCap, window.devicePixelRatio || 1); w = Math.round(cw * dpr); h = Math.round(ch * dpr); }
+    if (!short) { const dpr = Math.min(this.dprCap, winDpr); w = Math.max(1, Math.round(cw * dpr)); h = Math.max(1, Math.round(ch * dpr)); }
     else if (cw >= ch) { h = short; w = Math.round((short * cw) / ch); }
     else { w = short; h = Math.round((short * ch) / cw); }
     const scaled = !short && !this.ssao && this.sceneScale > 0 && this.sceneScale < 0.999;
-    const sw = scaled ? Math.max(1, Math.round(w * this.sceneScale)) : w;
-    const sh = scaled ? Math.max(1, Math.round(h * this.sceneScale)) : h;
+    const sw = scaled ? Math.max(1, Math.min(Math.ceil(cw * this.sceneScale), Math.round(w * this.sceneScale))) : w;
+    const sh = scaled ? Math.max(1, Math.min(Math.ceil(ch * this.sceneScale), Math.round(h * this.sceneScale))) : h;
+    this.lastDpr = winDpr;
     if (!force && w === this.size.w && h === this.size.h && sw === this.sceneSize.w && sh === this.sceneSize.h) return false;
     this.size = { w, h };
     this.sceneSize = { w: sw, h: sh };
@@ -117,19 +130,30 @@ export class Renderer {
     this.camera.updateProjectionMatrix();
   }
   render(time) {
+    if ((window.devicePixelRatio || 1) !== this.lastDpr) this.resize();
     setTime(time);
     this.gl.info.reset();
-    if (this.shadow && this.shadowFocus) this.shadow.render(this.gl, this.scene, this.shadowFocus, this.sunDir);
-    if (this.ssao && !RES_MODES[this.mode]) this.ssao.render(this.gl, this.scene, this.camera);
-    else if (this.lowRT && !RES_MODES[this.mode]) {
+    let passes = 0, blitUsed = false;
+    if (this.shadow && this.shadowFocus && this.shadow.on !== false) {
+      this.shadow.render(this.gl, this.scene, this.shadowFocus, this.sunDir);
+      passes++;
+    }
+    if (this.ssao && !RES_MODES[this.mode]) {
+      this.ssao.render(this.gl, this.scene, this.camera);
+      passes += 3;
+    } else if (this.lowRT && !RES_MODES[this.mode]) {
       const blit = this._ensureLowBlit();
       this.gl.setRenderTarget(this.lowRT);
       this.gl.render(this.scene, this.camera);
       this.gl.setRenderTarget(null);
       blit.mat.uniforms.tScene.value = this.lowRT.texture;
       this.gl.render(blit.scene, blit.cam);
-    } else this.gl.render(this.scene, this.camera);
+      passes += 2; blitUsed = true;
+    } else {
+      this.gl.render(this.scene, this.camera);
+      passes += 1;
+    }
     const r = this.gl.info.render;
-    this.info.draws = r.calls; this.info.tris = r.triangles;
+    this.info.draws = r.calls; this.info.tris = r.triangles; this.info.passes = passes; this.info.blit = blitUsed;
   }
 }
