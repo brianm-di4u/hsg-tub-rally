@@ -422,8 +422,9 @@ function cupCard(rows, final, round) {
   const i = rows.findIndex(r => r.human), h = rows[i];
   if (!h) return '';
   const tied = rows[1] && rows[1].points === rows[0].points && h.points === rows[0].points;
+  const cmp = i > 0 ? h : rows[1];
   const status = final ? i === 0 ? 'Cup winner' : i < 3 ? 'Faucet trophy' : 'Outside the top three' : 'After race ' + round;
-  const rule = tied ? (rows[0].bribes || 0) === (rows[1].bribes || 0) ? ' · points and tickets tied' : ' · tickets decide the tie' : '';
+  const rule = tied ? (rows[0].bribes || 0) === (cmp?.bribes || 0) ? ' · points and tickets tied' : ' · tickets decide the tie' : '';
   return finishCard('You #' + (i + 1) + ' · ' + pts(h.points), status + rule);
 }
 
@@ -432,7 +433,8 @@ function cupStanding(rows, round, rounds) {
   if (me < 0 || !left) return '';
   const gap = rows[0].points - rows[me].points;
   const tied = !gap && rows[1] && rows[1].points === rows[0].points;
-  const by = (rows[0].bribes || 0) > (rows[1]?.bribes || 0) ? ' on tickets' : ' in grid order';
+  const cmp = me > 0 ? rows[me] : rows[1];
+  const by = (rows[0].bribes || 0) > (cmp?.bribes || 0) ? ' on tickets' : ' in grid order';
   const state = tied ? 'Tied on points. ' + TEAM_BY_ID[rows[0].team].name + ' lead' + by + '.'
     : me === 0 ? (rows[1] ? `You lead by ${pts(rows[0].points - rows[1].points)}.` : 'You lead.') : `You are ${pts(gap)} behind the leader.`;
   const podium = me > 2 && rows[2] ? ` Third place has ${rows[2].points}.` : '';

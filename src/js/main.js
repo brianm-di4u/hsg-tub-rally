@@ -1259,6 +1259,7 @@ function frameStep(t) {
     if (!A.hostHold) {
       if (A.skipped && r.mode === 'gp' && r.phase === 'race' && !held) {
         advanceFinish(r, A.track);
+        A.prev = r.karts.map(poseOf);
         if (r.phase === 'done') settleRace(r);
       } else if (!A.paused && !A.testPaused && A.resumeT > 0) resumeCountdown(dt);
       else if (!A.paused && !A.testPaused) {
