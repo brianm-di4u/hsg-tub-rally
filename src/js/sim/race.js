@@ -2,7 +2,7 @@
 // Pure sim (no DOM, no three.js). One serializable object; `stepRace` advances it one fixed tick.
 import { makeKart, stepKart, applyZones, collideKarts, retired } from './kart.js';
 import { makeDriver, driveAI } from './ai.js';
-import { makeStreams } from '../rng.js';
+import { makeStreams, makeRng } from '../rng.js';
 import { TEAMS, CLASSES } from '../data/teams.js';
 import { MIN_FINISH_GAL } from './water.js';
 import { stepItems, makeItemState } from './items.js';
@@ -14,6 +14,14 @@ const AI_CAP_SHARE = 0.6;
 export const COUNTDOWN = 3.2;
 // Maximum head-start boost the judges may hand out on a whim in a semifinal (rule 18)
 export const WHIM_BOOST_T = 0.55;
+// Deterministic class-aware rival launch bands (W1-S3-07):
+// u < falseStart -> stumble (swap 0.7 s), u >= 1 - boost -> start boost, middle -> clean launch.
+export const AI_LAUNCH = {
+  splash: { falseStart: 0.24, boost: 0.04 },
+  soak:   { falseStart: 0.12, boost: 0.14 },
+  scald:  { falseStart: 0.06, boost: 0.26 },
+  boil:   { falseStart: 0.02, boost: 0.38 },
+};
 
 export function gridPoses(track, n) {
   const out = [];
@@ -52,10 +60,13 @@ export function makeRace(track, opts = {}) {
   const poses = gridPoses(track, order.length);
   const karts = order.map((id, i) => makeKart(i, id, classId, poses[i], { human: id === opts.player }));
   const drivers = karts.map((k) => (k.human && !opts.autoplay ? null : makeDriver(k, classId, rng.ai, k.human ? 1.02 : 0.94 + rng.ai.next() * 0.1)));
+  // Dedicated deterministic launch stream so rival starts are independent of countdown tick cadence and rng.ai
+  const launchRng = makeRng((seed >>> 0) ^ 0x1a04c);
+  const aiLaunch = karts.map(() => launchRng.next());
   return {
     v: 1, trackId: track.id, mode: opts.mode || 'race', classId, laps: opts.laps ?? 3, seed, time: -COUNTDOWN,
     phase: 'countdown', karts, drivers, rng, player: karts.findIndex((k) => k.human), finishOrder: [],
-    items: makeItemState(track, opts), noItems: !!opts.noItems, results: null, tick: 0, pushAtGo: {},
+    items: makeItemState(track, opts), noItems: !!opts.noItems, results: null, tick: 0, pushAtGo: {}, aiLaunch,
     events: [],
   };
 }
@@ -80,22 +91,35 @@ export function stepRace(race, track, inputs, dt = DT) {
     race.time += dt;
     // a push held from READY is a false start; a press in the last moment before SCRUB! is a start boost
     race.karts.forEach((k, i) => {
-      const inp = k.human ? inputs[i] || {} : null;
-      const pushing = inp ? inp.push > 0.5 : race.drivers[i] && race.rng.ai.next() < 0.02;
+      if (!k.human) return;
+      const inp = inputs[i] || {};
+      const pushing = inp.push > 0.5;
       const t = race.time;
       if (pushing && race.pushAtGo[i] == null) race.pushAtGo[i] = t;
-      if (!pushing && inp) race.pushAtGo[i] = null;
+      if (!pushing) race.pushAtGo[i] = null;
     });
     if (race.time >= 0) {
       race.phase = 'race';
       race.time = 0;
       race.karts.forEach((k, i) => {
         const t0 = race.pushAtGo[i];
-        if (t0 != null && t0 > -0.45) { k.boostT = 0.9 * (k.stats.startBoost ?? 1); k.boostKind = 'start'; k.events.push({ type: 'boost', kind: 'start' }); }
-        // S2-04: pushing from READY costs 0.7 s of slow going, and the player is told
-        else if (t0 != null && t0 < -1.6) { k.state = 'swap'; k.stateT = 0.7; if (k.human) k.events.push({ type: 'falsestart' }); }
+        if (k.human) {
+          if (t0 != null && t0 > -0.45) { k.boostT = 0.9 * (k.stats.startBoost ?? 1); k.boostKind = 'start'; k.events.push({ type: 'boost', kind: 'start' }); }
+          // S2-04: pushing from READY costs 0.7 s of slow going, and the player is told
+          else if (t0 != null && t0 < -1.6) { k.state = 'swap'; k.stateT = 0.7; k.events.push({ type: 'falsestart' }); }
+          else if (k.whim) { k.boostT = WHIM_BOOST_T; k.boostKind = 'whim'; k.events.push({ type: 'boost', kind: 'whim' }); }
+          return;
+        }
+        const drv = race.drivers[i];
+        if (!drv) {
+          if (k.whim) { k.boostT = WHIM_BOOST_T; k.boostKind = 'whim'; k.events.push({ type: 'boost', kind: 'whim' }); }
+          return;
+        }
+        const band = AI_LAUNCH[drv.cls?.id] || AI_LAUNCH.soak;
+        const u = race.aiLaunch ? race.aiLaunch[i] : 0.5;
+        if (u < band.falseStart) { k.state = 'swap'; k.stateT = 0.7; }
+        else if (u >= 1 - band.boost) { k.boostT = 0.7 * (k.stats.startBoost ?? 1); k.boostKind = 'start'; k.events.push({ type: 'boost', kind: 'start' }); }
         else if (k.whim) { k.boostT = WHIM_BOOST_T; k.boostKind = 'whim'; k.events.push({ type: 'boost', kind: 'whim' }); }
-        else if (!k.human && race.drivers[i] && race.rng.ai.next() < 0.45 * race.drivers[i].cls.aggro) { k.boostT = 0.7 * (k.stats.startBoost ?? 1); k.boostKind = 'start'; }
       });
     }
     return;
