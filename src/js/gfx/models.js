@@ -3,7 +3,7 @@
 // here. Re-skinned with the N64 materials: Gouraud-lit vertex colours, and the `wall` slot takes a painted facade
 // texture when one exists. Conventions (art-src/blender/README.md): metres, Y-up, origin at the front-centre at
 // grade, facade faces +Z.
-import { litMat } from './brickmat.js';
+import { litMat, isLite } from './brickmat.js';
 import { tex, hasArt } from './textures.js';
 import { decodeBase64, unpackModelPack } from './modelpack.js';
 
@@ -26,15 +26,39 @@ export function decodeModelPack(pack) {
 
 export function hasModel(name) { return !!(window.TR_MODELS2 && window.TR_MODELS2[name]); }
 
+function mergeGeos(THREE, list) {
+  let n = 0;
+  for (const g of list) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3);
+  let o = 0;
+  for (const g of list) {
+    const c = g.attributes.position.count;
+    pos.set(g.attributes.position.array, o * 3);
+    nor.set(g.attributes.normal.array, o * 3);
+    uv.set(g.attributes.uv.array, o * 2);
+    col.set(g.attributes.color.array, o * 3);
+    g.dispose();
+    o += c;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  out.computeBoundingSphere();
+  return out;
+}
+
 // Resolves to a template Group; cloneModel() places copies (geometry is shared).
 // painted-facade landmarks whose art leaves the ground floor plain, so their modelled shop windows line up (checked
 // in close views); every other painted facade paints its ground-floor openings too, and keeps no upright panes
 const KEEP_GROUND_PANES = new Set(['fordyce', 'superior', 'ozark', 'buckstaff']);
 export function loadModel(name, opts = {}) {
-  if (built[name]) return Promise.resolve(built[name]);
+  const lite = isLite(), key = lite ? name + ':l' : name;
+  if (built[key]) return Promise.resolve(built[key]);
   const THREE = window.THREE;
   if (!hasModel(name)) return Promise.reject(new Error('model not packed: ' + name));
-  const M = window.TR_MODELS2[name], root = new THREE.Group();
+  const M = window.TR_MODELS2[name], root = new THREE.Group(), mergedRoofTrim = [];
   for (const [slot, d] of Object.entries(M)) {
     const P = dec(d.p, Int16Array), UV = dec(d.uv, Int16Array), C = dec(d.c, Uint8Array), n = d.n;
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3);
@@ -69,6 +93,11 @@ export function loadModel(name, opts = {}) {
     }
     g.computeBoundingSphere();
     const facade = opts.facades && opts.facades[slot];
+    // On Low tier, merge non-textured roof + trim slots into one landmark draw without dropping triangles.
+    if (lite && name !== 'goat-rock' && (slot === 'roof' || slot === 'trim') && !(facade && hasArt(facade))) {
+      mergedRoofTrim.push(g);
+      continue;
+    }
     // brick courses on walls (1 uv unit = 4 m), studs on flat roofs and ledges
     const pat = name === 'goat-rock' ? { pattern: ['bricks', 'studs'], uvScale: 4, tile: 4.48, patAmt: 0.6 } : slot === 'wall' ? { pattern: 'bricks', uvScale: 4, tile: 1.12, patAmt: 0.8 } : slot === 'roof' || slot === 'trim' ? { pattern: ['bricks', 'studs'], uvScale: 4, tile: 1.12, patAmt: 0.7, roof: slot === 'roof' } : {};
     const mat = facade && hasArt(facade) ? litMat({ map: tex(facade), flatTint: true, tint: opts.wallTint || '#ffffff', ...pat, patAmt: 0.55, footAO: true }) : litMat({ ...pat, gloss: slot === 'glass' ? 0.9 : 0.5, footAO: true, glass: slot === 'glass' });
@@ -77,7 +106,15 @@ export function loadModel(name, opts = {}) {
     mesh.userData.caster = true;
     root.add(mesh);
   }
-  built[name] = root;
+  if (mergedRoofTrim.length) {
+    const g = mergedRoofTrim.length === 1 ? mergedRoofTrim[0] : mergeGeos(THREE, mergedRoofTrim);
+    const mat = litMat({ pattern: ['bricks', 'studs'], uvScale: 4, tile: 1.12, patAmt: 0.7, roof: true, gloss: 0.5, footAO: true });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.name = 'roof-trim'; mesh.matrixAutoUpdate = false; mesh.updateMatrix();
+    mesh.userData.caster = true;
+    root.add(mesh);
+  }
+  built[key] = root;
   return Promise.resolve(root);
 }
 

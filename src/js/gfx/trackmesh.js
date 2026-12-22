@@ -120,9 +120,9 @@ export function buildTrackWorld(THREE, track, env = {}) {
       let geo;
       let edge0 = w0, edge1 = w1;
       if (verge === VERGE.CURB) {
-        // curb face then a flat sidewalk band 4.5 m wide (in the plaza center, stop cleanly at the inner wall so sidewalk stays out of the jug basin)
+        // curb face shares the per-chunk non-casting paint bucket (same flat vertex-coloured plastic) to save 4 street draws
         const yr0 = track.heightAt(c0, side * w0), yr1 = track.heightAt(c1, side * w1);
-        geo = geoFor('curb', () => mat({ gloss: 0.5 }), ch);
+        geo = geoFor('paint', () => mat({ gloss: 0.6 }), ch);
         ord(PF(c0, side * w0, yr0), PF(c0, side * w0, yr0 + 0.16), PF(c1, side * w1, yr1 + 0.16), PF(c1, side * w1, yr1), curbCol);
         geo = geoFor('sidewalk', () => mat({ pattern: 'tiles', uvScale: 2.5, tile: 0.56, gloss: 0.25 }), ch);
         const sw = env.noStartLine && side < 0 ? Math.min(4.5, Math.max(1.2, lim0 - w0 + 0.65)) : 4.5;

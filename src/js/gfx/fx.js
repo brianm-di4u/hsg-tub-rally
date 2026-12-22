@@ -9,7 +9,10 @@ import { texFromCanvas } from './n64mat.js';
 import { buildProp } from './props.js';
 import { makeRng } from '../rng.js';
 
-const MAXP = 600;
+const MAXP = 600, MAX_LIT_ITEMS = 64, MAX_LIT_VERTS = 8192, MAX_SLICKS = 32, MAX_GLOBES = 12;
+const LIT_KINDS = ['loofah', 'soap', 'duck', 'bomb'];
+const LIT_RAD = { loofah: 1.2, soap: 1.2, duck: 1.4, bomb: 1.2 };
+const LIT_CY = { loofah: 0.2, soap: 0.08, duck: 0.35, bomb: 0.25 };
 
 function ticketCanvas() {
   const c = document.createElement('canvas'); c.width = 32; c.height = 20;
@@ -78,10 +81,10 @@ export class Fx {
         gl_FragColor = vec4(c + vec3(0.12) * smoothstep(0.6, 1.0, r2), mix(0.82, 0.95, smoothstep(0.5, 1.0, r2))); }`,
       transparent: true, depthWrite: false,
     });
-    this.points = new THREE.Points(g, pm); this.points.frustumCulled = false;
+    this.points = new THREE.Points(g, pm); this.points.name = 'fx-points'; this.points.frustumCulled = false; this.points.visible = false;
     this.group.add(this.points);
     this.next = 0;
-    // shared meshes
+    // shared meshes & batched dynamic effects
     this.bubbleTex = texFromCanvas(PROC.bubble(), { repeat: false, mips: false });
     this.ticketTex = texFromCanvas(ticketCanvas(), { repeat: false, mips: false });
     this.pool = {};
@@ -93,7 +96,53 @@ export class Fx {
       slick: new THREE.MeshBasicMaterial({ color: 0x9b4dca, transparent: true, opacity: 0.75, depthWrite: false }),
     };
     this.geos = this.buildGeos();
+    this._initBatches();
     this.pickupMesh = null; this.ticketMesh = null; this.static = null;
+  }
+  _initBatches() {
+    const T = this.T;
+    this.litTpl = {};
+    for (let ki = 0; ki < LIT_KINDS.length; ki++) {
+      const k = LIT_KINDS[ki], g = this.geos[k], p = g.attributes.position.array;
+      this.litTpl[k] = {
+        id: ki, n: p.length / 3, pos: p, nor: g.attributes.normal.array,
+        col: g.attributes.color.array, uv: g.attributes.uv.array,
+        edge: g.attributes.aEdge ? g.attributes.aEdge.array : null,
+        rad: LIT_RAD[k], cy: LIT_CY[k],
+      };
+    }
+    const lg = new T.BufferGeometry();
+    this._litPos = new Float32Array(MAX_LIT_VERTS * 3);
+    this._litNor = new Float32Array(MAX_LIT_VERTS * 3);
+    this._litCol = new Float32Array(MAX_LIT_VERTS * 3);
+    this._litUv = new Float32Array(MAX_LIT_VERTS * 2);
+    this._litEdge = new Float32Array(MAX_LIT_VERTS * 4);
+    lg.setAttribute('position', new T.BufferAttribute(this._litPos, 3).setUsage(T.DynamicDrawUsage));
+    lg.setAttribute('normal', new T.BufferAttribute(this._litNor, 3).setUsage(T.DynamicDrawUsage));
+    lg.setAttribute('color', new T.BufferAttribute(this._litCol, 3).setUsage(T.DynamicDrawUsage));
+    lg.setAttribute('uv', new T.BufferAttribute(this._litUv, 2).setUsage(T.DynamicDrawUsage));
+    lg.setAttribute('aEdge', new T.BufferAttribute(this._litEdge, 4).setUsage(T.DynamicDrawUsage));
+    lg.setDrawRange(0, 0);
+    lg.boundingSphere = new T.Sphere(new T.Vector3(), 1);
+    this.litMesh = new T.Mesh(lg, this.mats.lit);
+    this.litMesh.name = 'fx-lit'; this.litMesh.visible = false; this.litMesh.frustumCulled = true;
+    this.group.add(this.litMesh);
+
+    this.slickMesh = new T.InstancedMesh(this.geos.slick, this.mats.slick, MAX_SLICKS);
+    this.slickMesh.name = 'fx-slick'; this.slickMesh.visible = false; this.slickMesh.count = 0;
+    this.slickMesh.frustumCulled = true; this.slickMesh.boundingSphere = new T.Sphere(new T.Vector3(), 1);
+    this.group.add(this.slickMesh);
+
+    this.globeMesh = new T.InstancedMesh(this.geos.globe, this.mats.globe, MAX_GLOBES);
+    this.globeMesh.name = 'fx-globe'; this.globeMesh.visible = false; this.globeMesh.count = 0;
+    this.globeMesh.frustumCulled = true; this.globeMesh.boundingSphere = new T.Sphere(new T.Vector3(), 1);
+    this.group.add(this.globeMesh);
+
+    this._frustum = new T.Frustum(); this._proj = new T.Matrix4(); this._sphere = new T.Sphere();
+    this._m4 = new T.Matrix4(); this._v3 = new T.Vector3(); this._q = new T.Quaternion(); this._s3 = new T.Vector3(1, 1, 1);
+    this._litVis = []; this._slickVis = []; this._globeVis = [];
+    this._litPrev = new Float64Array(MAX_LIT_ITEMS * 5); this._litPrevN = 0;
+    this.stats = { litActive: 0, litSubmitted: 0, slickActive: 0, slickSubmitted: 0, globeActive: 0, globeSubmitted: 0 };
   }
   buildGeos() {
     const T = this.T, G = (fn) => { const g = new Geo(); fn(g); return g.build(T); };
@@ -106,11 +155,11 @@ export class Fx {
       globe: new T.SphereGeometry(1.8, 10, 8),
     };
   }
+  // Lightweight pooled state descriptors (never added as separate scene meshes); GPU draws use fx-lit, fx-slick, fx-globe.
   mesh(kind, i) {
     const list = (this.pool[kind] ||= []);
     if (!list[i]) {
-      const m = kind === 'slick' ? new this.T.Mesh(this.geos.slick, this.mats.slick) : kind === 'globe' ? new this.T.Mesh(this.geos.globe, this.mats.globe) : new this.T.Mesh(this.geos[kind], this.mats.lit);
-      m.frustumCulled = false; this.group.add(m); list[i] = m;
+      list[i] = { visible: false, culled: false, position: new this.T.Vector3(), rotation: new this.T.Euler(), scale: new this.T.Vector3(1, 1, 1) };
     }
     return list[i];
   }
@@ -142,7 +191,9 @@ export class Fx {
     };
     const S = race.items;
     this.pickupMesh = S.bubbles.length ? mk(S.bubbles, this.mats.bubble, 1.6, 1.6) : null;
+    if (this.pickupMesh) this.pickupMesh.name = 'fx-pickups';
     this.ticketMesh = S.tickets.length ? mk(S.tickets, this.mats.ticket, 1.1, 0.7) : null;
+    if (this.ticketMesh) this.ticketMesh.name = 'fx-tickets';
     // judge stands and their blue feather flags (seated behind the continuous street rail on curbed avenues)
     const g = new Geo();
     if (this.checkerS !== null) addChecker(g, track, this.checkerS);
@@ -181,7 +232,7 @@ export class Fx {
         buildProp('cone', g, [cn.x, cn.y, cn.z], cn.yaw, 1);
       }
     }
-    if (g.count) { this.static = new T.Mesh(g.build(T), worldMat({ pattern: 'studs', gloss: 0.6 })); this.static.userData.caster = true; this.group.add(this.static); }
+    if (g.count) { this.static = new T.Mesh(g.build(T), worldMat({ pattern: 'studs', gloss: 0.6 })); this.static.name = 'fx-static'; this.static.userData.caster = true; this.group.add(this.static); }
     this.bobT = 0;
     this.emitAcc = 0;
   }
@@ -207,7 +258,164 @@ export class Fx {
     }
     if (n > 0) { this.pAlive = true; this.pDirty = true; }
   }
-  update(race, track, dt, time, reduced, events = []) {
+  _flushBatches(camera, me) {
+    const cam = camera || null;
+    let hasFrustum = false, cx = 0, cy = 0, cz = 0;
+    if (cam && cam.projectionMatrix && cam.matrixWorldInverse) {
+      if (cam.updateMatrixWorld) cam.updateMatrixWorld();
+      this._proj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      this._frustum.setFromProjectionMatrix(this._proj);
+      hasFrustum = true;
+      cx = cam.position.x; cy = cam.position.y; cz = cam.position.z;
+    } else if (me) {
+      cx = me.x; cy = me.y; cz = me.z;
+    }
+    const px = me ? me.x : cx, pz = me ? me.z : cz;
+    const inView = (x, y, z, r) => !hasFrustum || this._frustum.intersectsSphere(this._sphere.set(this._v3.set(x, y, z), r));
+    const prio = (x, y, z, nearHero) => {
+      const dc = (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
+      const dp = (x - px) ** 2 + (z - pz) ** 2;
+      // Near player threats/guards always sort ahead of distant rival clutter
+      return (nearHero || dp < 625 ? 0 : 1e8) + Math.min(dc, dp);
+    };
+
+    // 1. Compatible lit items (loofah shields & throws, soap, duck, bomb) -> one dynamic mesh
+    const litVis = this._litVis;
+    litVis.length = 0;
+    let litActive = 0, totalVerts = 0;
+    for (let ki = 0; ki < LIT_KINDS.length; ki++) {
+      const kind = LIT_KINDS[ki], list = this.pool[kind];
+      if (!list) continue;
+      const tpl = this.litTpl[kind];
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        if (!m.visible) continue;
+        litActive++;
+        const x = m.position.x, y = m.position.y, z = m.position.z;
+        const vis = inView(x, y + tpl.cy, z, tpl.rad);
+        m.culled = !vis;
+        if (!vis) continue;
+        litVis.push({ tpl, m, ry: m.rotation.y, pr: prio(x, y, z, m._hero) });
+        totalVerts += tpl.n;
+      }
+    }
+    if (litVis.length > MAX_LIT_ITEMS || totalVerts > MAX_LIT_VERTS) {
+      litVis.sort((a, b) => a.pr - b.pr);
+    }
+    // Bound subset to MAX_LIT_ITEMS / MAX_LIT_VERTS while preserving nearest threats
+    let keep = 0, vSum = 0;
+    for (let i = 0; i < litVis.length && keep < MAX_LIT_ITEMS; i++) {
+      const n = litVis[i].tpl.n;
+      if (vSum + n > MAX_LIT_VERTS) break;
+      litVis[keep++] = litVis[i];
+      vSum += n;
+    }
+    this.stats.litActive = litActive;
+    this.stats.litSubmitted = keep;
+    if (keep === 0) {
+      if (this._litPrevN !== 0) {
+        this._litPrevN = 0;
+        this.litMesh.geometry.setDrawRange(0, 0);
+      }
+      this.litMesh.visible = false;
+    } else {
+      let same = keep === this._litPrevN;
+      const prev = this._litPrev;
+      if (same) {
+        for (let i = 0; i < keep; i++) {
+          const it = litVis[i], p = it.m.position, o = i * 5;
+          if (prev[o] !== it.tpl.id || prev[o + 1] !== p.x || prev[o + 2] !== p.y || prev[o + 3] !== p.z || prev[o + 4] !== it.ry) { same = false; break; }
+        }
+      }
+      if (!same) {
+        const dstP = this._litPos, dstN = this._litNor, dstC = this._litCol, dstU = this._litUv, dstE = this._litEdge;
+        let vOff = 0, minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (let i = 0; i < keep; i++) {
+          const it = litVis[i], tpl = it.tpl, p = it.m.position, tx = p.x, ty = p.y, tz = p.z, ry = it.ry;
+          const o = i * 5;
+          prev[o] = tpl.id; prev[o + 1] = tx; prev[o + 2] = ty; prev[o + 3] = tz; prev[o + 4] = ry;
+          const cs = Math.cos(ry), sn = Math.sin(ry), vn = tpl.n;
+          const sp = tpl.pos, snor = tpl.nor, sc = tpl.col, su = tpl.uv, se = tpl.edge;
+          for (let j = 0; j < vn; j++) {
+            const j3 = j * 3, d3 = (vOff + j) * 3;
+            const px0 = sp[j3], py0 = sp[j3 + 1], pz0 = sp[j3 + 2];
+            const wx = px0 * cs + pz0 * sn + tx, wy = py0 + ty, wz = -px0 * sn + pz0 * cs + tz;
+            dstP[d3] = wx; dstP[d3 + 1] = wy; dstP[d3 + 2] = wz;
+            if (wx < minX) minX = wx; if (wx > maxX) maxX = wx;
+            if (wy < minY) minY = wy; if (wy > maxY) maxY = wy;
+            if (wz < minZ) minZ = wz; if (wz > maxZ) maxZ = wz;
+            const nx0 = snor[j3], ny0 = snor[j3 + 1], nz0 = snor[j3 + 2];
+            dstN[d3] = nx0 * cs + nz0 * sn; dstN[d3 + 1] = ny0; dstN[d3 + 2] = -nx0 * sn + nz0 * cs;
+            dstC[d3] = sc[j3]; dstC[d3 + 1] = sc[j3 + 1]; dstC[d3 + 2] = sc[j3 + 2];
+          }
+          dstU.set(su, vOff * 2);
+          if (se) dstE.set(se, vOff * 4); else dstE.fill(0, vOff * 4, (vOff + vn) * 4);
+          vOff += vn;
+        }
+        this._litPrevN = keep;
+        const geo = this.litMesh.geometry;
+        geo.setDrawRange(0, vOff);
+        geo.attributes.position.needsUpdate = true;
+        geo.attributes.normal.needsUpdate = true;
+        geo.attributes.color.needsUpdate = true;
+        geo.attributes.uv.needsUpdate = true;
+        geo.attributes.aEdge.needsUpdate = true;
+        const bcx = (minX + maxX) * 0.5, bcy = (minY + maxY) * 0.5, bcz = (minZ + maxZ) * 0.5;
+        geo.boundingSphere.center.set(bcx, bcy, bcz);
+        geo.boundingSphere.radius = Math.hypot(maxX - bcx, maxY - bcy, maxZ - bcz) + 0.8;
+      }
+      this.litMesh.visible = true;
+    }
+
+    // 2. Transparent slicks & globes -> per-kind frustum-culled InstancedMeshes
+    const packInst = (kind, mesh, max, rad, buf) => {
+      const list = this.pool[kind];
+      buf.length = 0;
+      let active = 0;
+      if (list) {
+        for (let i = 0; i < list.length; i++) {
+          const m = list[i];
+          if (!m.visible) continue;
+          active++;
+          const x = m.position.x, y = m.position.y, z = m.position.z;
+          const vis = inView(x, y, z, rad);
+          m.culled = !vis;
+          if (!vis) continue;
+          buf.push({ m, pr: prio(x, y, z, m._hero) });
+        }
+      }
+      if (buf.length > max) buf.sort((a, b) => a.pr - b.pr);
+      const n = Math.min(buf.length, max);
+      if (n === 0) {
+        mesh.count = 0; mesh.visible = false;
+        return [active, 0];
+      }
+      const arr = mesh.instanceMatrix.array;
+      let dirty = n !== mesh.count;
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const m = buf[i].m, p = m.position, sc = m.scale.x, o = i * 16;
+        if (arr[o] !== sc || arr[o + 5] !== sc || arr[o + 10] !== sc || arr[o + 12] !== p.x || arr[o + 13] !== p.y || arr[o + 14] !== p.z) {
+          this._m4.compose(p, this._q, this._s3.setScalar(sc));
+          mesh.setMatrixAt(i, this._m4);
+          dirty = true;
+        }
+        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+        if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+      }
+      mesh.count = n;
+      if (dirty) mesh.instanceMatrix.needsUpdate = true;
+      const bcx = (minX + maxX) * 0.5, bcy = (minY + maxY) * 0.5, bcz = (minZ + maxZ) * 0.5;
+      mesh.boundingSphere.center.set(bcx, bcy, bcz);
+      mesh.boundingSphere.radius = Math.hypot(maxX - bcx, maxY - bcy, maxZ - bcz) + rad;
+      mesh.visible = true;
+      return [active, n];
+    };
+    [this.stats.slickActive, this.stats.slickSubmitted] = packInst('slick', this.slickMesh, MAX_SLICKS, 2.5, this._slickVis);
+    [this.stats.globeActive, this.stats.globeSubmitted] = packInst('globe', this.globeMesh, MAX_GLOBES, 2.4, this._globeVis);
+  }
+  update(race, track, dt, time, reduced, events = [], camera = null) {
     if (!race) return;
     if (!reduced) this.bobT += dt;
     // continuous emitters only run while time moves (paused or frozen frames stay identical)
@@ -241,12 +449,14 @@ export class Fx {
       if (sizeDirty) a.needsUpdate = true;
     }
     // thrown items
+    const me = race.player >= 0 ? race.karts[race.player] : null;
     const used = { duck: 0, soap: 0, loofah: 0, bomb: 0, slick: 0, globe: 0 };
     for (const o of S.live) {
       let kind = o.type === 'soap' ? (o.loofah ? 'loofah' : 'soap') : o.type === 'bombArc' ? 'bomb' : o.type;
       if (!(kind in used)) continue;
       const m = this.mesh(kind, used[kind]++);
-      m.visible = true;
+      m.visible = true; m.rotation.y = 0; m.scale.setScalar(1);
+      m._hero = !!me && (o.owner === me.id || o.target === me.id);
       m.position.set(o.x, o.y + (kind === 'slick' ? 0.04 : 0), o.z);
       if (kind === 'duck') { const c = track.at(o.s); m.rotation.y = Math.atan2(c.tx, c.tz); if (!reduced) m.position.y += Math.abs(Math.sin(o.t * 12)) * 0.12; }
       if (kind === 'soap' || kind === 'loofah') m.rotation.y = Math.atan2(o.vx, o.vz);
@@ -255,11 +465,11 @@ export class Fx {
     // shields and globes around tubs
     for (const k of race.karts) {
       if (k.shield > 0) for (let s = 0; s < k.shield; s++) {
-        const m = this.mesh('loofah', used.loofah++); m.visible = true;
+        const m = this.mesh('loofah', used.loofah++); m.visible = true; m.rotation.y = 0; m.scale.setScalar(1); m._hero = k === me;
         const a = (reduced ? 0 : time * 4) + (s * Math.PI * 2) / 3;
         m.position.set(k.x + Math.sin(a) * 1.5, k.y + 0.6, k.z + Math.cos(a) * 1.5);
       }
-      if (k.bubbleT > 0) { const m = this.mesh('globe', used.globe++); m.visible = true; m.position.set(k.x, k.y + 0.9, k.z); }
+      if (k.bubbleT > 0) { const m = this.mesh('globe', used.globe++); m.visible = true; m.rotation.y = 0; m.scale.setScalar(1); m._hero = k === me; m.position.set(k.x, k.y + 0.9, k.z); }
       // particles from the tub
       const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
       for (let rr = 0; rr < reps; rr++) {
@@ -299,7 +509,8 @@ export class Fx {
       if (e.type === 'land') this.burst(k.x, k.y + 0.2, k.z, 8, [0.75, 0.72, 0.66], { speed: 3, up: 1.5, size: 0.22, life: 0.5 });
       if (e.type === 'wall') this.burst(k.x, k.y + 0.6, k.z, 6, [0.9, 0.9, 0.85], { speed: 2.5, up: 2, size: 0.15, life: 0.4 });
     }
-    for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m, i) => { if (i >= used[kind]) m.visible = false; });
+    for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m, i) => { if (i >= used[kind]) { m.visible = false; m.culled = false; } });
+    this._flushBatches(camera, me);
     // integrate particles only when live or dirty, avoiding unchanged GPU uploads
     let pDirty = !!this.pDirty;
     if (this.pAlive || pDirty) {
@@ -353,11 +564,21 @@ export class Fx {
       this.reducedMin = 0;
     }
     this.pDirty = false;
+    this.points.visible = !!(this.pAlive || this.reducedMin);
     if (pDirty) {
       const geo = this.points.geometry;
       geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.attributes.aSize.needsUpdate = true;
     }
   }
   setScale(h) { this.points.material.uniforms.uScale.value = h * 1.2; }
-  clear() { this.life.fill(0); this.ps.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0; }
+  clear() {
+    this.life.fill(0); this.ps.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0;
+    this.points.visible = false;
+    for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m) => { m.visible = false; m.culled = false; });
+    this._litPrevN = 0;
+    this.litMesh.geometry.setDrawRange(0, 0); this.litMesh.visible = false;
+    this.slickMesh.count = 0; this.slickMesh.visible = false;
+    this.globeMesh.count = 0; this.globeMesh.visible = false;
+    this.stats.litActive = this.stats.litSubmitted = this.stats.slickActive = this.stats.slickSubmitted = this.stats.globeActive = this.stats.globeSubmitted = 0;
+  }
 }

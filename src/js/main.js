@@ -1368,7 +1368,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   }
   A.fx.setScale(A.renderer.size.h);
   // effects hold still while paused, except when a review capture steps the frozen clock (motion strips)
-  A.fx.update(r, tr, dt, A.motionTime, A.reducedMotion, held ? [] : A.frameEvents);
+  A.fx.update(r, tr, dt, A.motionTime, A.reducedMotion, held ? [] : A.frameEvents, A.renderer.camera);
   if (!held) A.frameEvents.length = 0;
   if (A.sky) A.sky.position.copy(A.renderer.camera.position).setY(0);
   A.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !A.raceOpts.autoplay ? startHint() : '';

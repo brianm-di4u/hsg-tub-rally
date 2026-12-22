@@ -425,7 +425,13 @@ export class KartView {
     this.water.renderOrder = 3;
     this.mesh.add(this.water);
     // callers dispose `geo` when the tub leaves the scene
-    this.geo = { dispose: () => { this.near.dispose(); this.farGeo.dispose(); this.water.geometry.dispose(); } };
+    this.geo = {
+      dispose: () => {
+        this.near.dispose(); this.farGeo.dispose(); this.water.geometry.dispose();
+        this.shadow.geometry.dispose(); this.shadow.material.dispose();
+        if (this.charge) { this.charge.geometry.dispose(); this.charge.material.dispose(); }
+      },
+    };
     if (!opts.ghost) { this.mesh.userData.caster = true; this.mesh.userData.depthMat = partDepthMat(THREE, this.mat.uniforms.uParts, MAX_PARTS); this.mesh.userData.depthGeo = this.farGeo; }
     this.wheelA = 0; this.roll = 0; this.pitch = 0; this.circleA = 0;
     this.cargoMask = -1;
@@ -434,17 +440,54 @@ export class KartView {
     // world position under each pusher, for FootBlobs
     this.feet = new Float32Array(12);
     this.tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), v: new THREE.Vector3(), s: new THREE.Vector3(1, 1, 1), body: new THREE.Quaternion(), spin: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) };
-    // soft contact shadow under the tub and its crew
+    // soft contact shadow + team/player ground ring (and player outline) combined in one anti-aliased quad draw
     const sg = new THREE.PlaneGeometry(2, 2);
     sg.rotateX(-Math.PI / 2);
-    this.shadow = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: blob(THREE), color: 0x000000, transparent: true, opacity: 0.4, depthWrite: false }));
+    const sm = new THREE.ShaderMaterial({
+      uniforms: {
+        uBlobA: { value: 0.4 },
+        uRingCol: { value: new THREE.Color(PLAYER_GOLD) },
+        uRingA: { value: 0 },
+        uRingR: { value: new THREE.Vector2(0, 0) },
+        uOutA: { value: 0 },
+        uOutR: { value: new THREE.Vector2(0.8, 0.98) },
+      },
+      vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec2 vP;
+        uniform float uBlobA; uniform vec3 uRingCol; uniform float uRingA; uniform vec2 uRingR; uniform float uOutA; uniform vec2 uOutR;
+        void main() {
+          float r = length(vP);
+          if (r > 1.02) discard;
+          float t = clamp((r - 0.0625) / 0.9375, 0.0, 1.0);
+          float ba = t < 0.55 ? mix(1.0, 0.75, t / 0.55) : mix(0.75, 0.0, (t - 0.55) / 0.45);
+          vec3 col = vec3(0.0);
+          float a = ba * uBlobA;
+          float aa = max(fwidth(r), 0.005);
+          if (uOutA > 0.0) {
+            float oa = smoothstep(uOutR.x - aa, uOutR.x + aa, r) * (1.0 - smoothstep(uOutR.y - aa, uOutR.y + aa, r)) * uOutA;
+            float na = oa + a * (1.0 - oa);
+            col = na > 1e-4 ? (vec3(0.1176, 0.1059, 0.0941) * oa + col * a * (1.0 - oa)) / na : col;
+            a = na;
+          }
+          if (uRingA > 0.0) {
+            float ra = smoothstep(uRingR.x - aa, uRingR.x + aa, r) * (1.0 - smoothstep(uRingR.y - aa, uRingR.y + aa, r)) * uRingA;
+            float na = ra + a * (1.0 - ra);
+            col = na > 1e-4 ? (uRingCol * ra + col * a * (1.0 - ra)) / na : col;
+            a = na;
+          }
+          if (a < 0.003) discard;
+          gl_FragColor = vec4(col, a);
+        }`,
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    });
+    this.shadow = new THREE.Mesh(sg, sm);
     this.shadow.scale.set(1.3, 1, 1.9);
-    this.shadow.renderOrder = 1;
+    this.shadow.renderOrder = 2;
   }
   // the player's tub in a pack: a team-colour ring on the road around it (outlined in black), and a small marker
   // just over the captain's hat (a marker any higher lands on the rival ahead in the chase view)
   showMarker(teamId) {
-    const THREE = this.THREE, C = TEAM_BY_ID[teamId].colors;
+    const THREE = this.THREE;
     const g = new THREE.ConeGeometry(0.17, 0.28, 4); g.rotateX(Math.PI); g.rotateY(Math.PI / 4);
     // the player's arrow and ring are one fixed gold whatever the team, so no rival's ring can outshine them
     this.marker = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(PLAYER_GOLD), fog: false }));
@@ -457,14 +500,13 @@ export class KartView {
   // a team-colour ring on the contact-shadow plane (an ellipse through its 1.3 × 1.9 m scale): bold and outlined for
   // the player; rivals get a slim, fainter one so their tubs read through the crews ahead in a pack
   showRing(teamId, rival = false, bright = false) {
-    const THREE = this.THREE, C = TEAM_BY_ID[teamId].colors;
-    const ringMat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const THREE = this.THREE, C = TEAM_BY_ID[teamId].colors, u = this.shadow.material.uniforms;
     // (a rival's ring is its flag colour washed 40% toward grey, so no rival ring outshines the player's)
     const rc = new THREE.Color(rival ? C.flag : PLAYER_GOLD); if (rival) rc.lerp(new THREE.Color(0x8a8f96), 0.4);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(rival ? (bright ? 0.85 : 0.87) : 0.82, rival ? (bright ? 0.91 : 0.9) : 0.96, 48).rotateX(-Math.PI / 2), ringMat(rc, rival ? (bright ? 0.85 : 0.55) : 0.97));
-    ring.position.y = 0.01; ring.renderOrder = 3;
-    if (!rival) { const outline = new THREE.Mesh(new THREE.RingGeometry(0.8, 0.98, 48).rotateX(-Math.PI / 2), ringMat(0x1e1b18, 0.55)); outline.position.y = 0.01; outline.renderOrder = 2; this.shadow.add(outline); }
-    this.shadow.add(ring);
+    u.uRingCol.value.copy(rc);
+    u.uRingA.value = rival ? (bright ? 0.85 : 0.55) : 0.97;
+    u.uRingR.value.set(rival ? (bright ? 0.85 : 0.87) : 0.82, rival ? (bright ? 0.91 : 0.9) : 0.96);
+    u.uOutA.value = rival ? 0 : 0.55;
     // the player's slide charge: an arc outside the ring that fills from the tail toward the nose on both sides as
     // the charge builds, water blue warming to white steam (warm tier) and hot orange (hot tier)
     if (!rival) {
@@ -517,7 +559,7 @@ export class KartView {
     if (pose.gn) { this.tmp.q.setFromUnitVectors(this.tmp.up, this.tmp.v.set(pose.gn[0], pose.gn[1], pose.gn[2])); this.tmp.spin.setFromAxisAngle(this.tmp.up, yaw); this.shadow.quaternion.multiplyQuaternions(this.tmp.q, this.tmp.spin); }
     else this.shadow.rotation.y = yaw;
     // with sun shadows on, the blob is only a soft contact shadow under the tub
-    this.shadow.material.opacity = (k.air ? 0.2 : 0.42) * (shadowsOn() ? 0.6 : 1);
+    this.shadow.material.uniforms.uBlobA.value = (k.air ? 0.2 : 0.42) * (shadowsOn() ? 0.6 : 1);
     // parts
     const P = this.pv;
     this.setPart(BODY, 0, 0, 0);

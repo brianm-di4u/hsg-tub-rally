@@ -44,6 +44,7 @@ export function setShadowDefault(on) { S.shadowsDefault = !!on; }
 export const shadowsOn = () => S.shadowsDefault;
 // Low tier: a cheaper plastic (fixed-power specular, no sky reflection); patterns stay, they carry the look
 export function setLite(on) { S.lite = !!on; }
+export const isLite = () => !!S.lite;
 // with MSAA on (Medium, High), see-through fades resolve through alpha to coverage; without it they dither
 export function setAlphaCoverage(on) { S.a2c = !!on; }
 // Medium and High: box faces round off at their edges (BEVEL)
