@@ -34,9 +34,14 @@ function normalizeZone(z, length, closed) {
     return zn;
   }
   const wrap = (s) => ((s % length) + length) % length;
-  // Preserve exact end-of-loop sentinels [s0, L]
+  // Preserve exact end-of-loop sentinels [s0, L] (including negative-start spans ending at 0)
   if (zn.s0 >= 0 && zn.s1 >= zn.s0 && zn.s1 <= length + 1e-3) {
     if (zn.s1 > length) zn.s1 = length;
+    return zn;
+  }
+  if (zn.s0 < 0 && Math.abs(zn.s1) <= 1e-6) {
+    zn.s0 = wrap(zn.s0);
+    zn.s1 = length;
     return zn;
   }
   zn.s0 = wrap(zn.s0);
@@ -249,7 +254,10 @@ export class Track {
   zoneSpans(zn) {
     if (zn.full) return [[0, this.length]];
     if (zn.s0 <= zn.s1) return [[zn.s0, zn.s1]];
-    return [[zn.s0, this.length], [0, zn.s1]];
+    const out = [];
+    if (this.length - zn.s0 > 1e-6) out.push([zn.s0, this.length]);
+    if (zn.s1 > 1e-6) out.push([0, zn.s1]);
+    return out;
   }
   zoneClearance(zn, s, d) {
     const sw = this.wrapS(s);
