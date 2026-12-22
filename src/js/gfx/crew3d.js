@@ -92,7 +92,7 @@ export function buildCrewGeo(THREE, teamId, lod) {
         const a = m.N[i * 3] / 127, b = m.N[i * 3 + 1] / 127, c = m.N[i * 3 + 2] / 127;
         const nx = M[0] * a + M[3] * b + M[6] * c, ny = M[1] * a + M[4] * b + M[7] * c, nz = M[2] * a + M[5] * b + M[8] * c, nl = Math.hypot(nx, ny, nz) || 1;
         nrm[o] = nx / nl; nrm[o + 1] = ny / nl; nrm[o + 2] = nz / nl;
-        const printFace = lod2Print && y >= 0.075 && y <= 0.625 && ((z > 0.115 && c > 0.8) || (z < -0.115 && c < -0.8));
+        const printFace = lod2Print && ((z > 0.115 && c > 0.8) || (z < -0.115 && c < -0.8));
         if (printFace && baseLin) {
           for (let k = 0; k < 3; k++) col[o + k] = l2s(baseLin[k]);
         } else if (m.kind) {

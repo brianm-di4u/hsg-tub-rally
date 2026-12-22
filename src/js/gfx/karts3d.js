@@ -364,7 +364,7 @@ export class FootBlobs {
     g.setAttribute('aAlpha', this.alphaAttr);
     const mat = new THREE.ShaderMaterial({
       uniforms: { uBaseA: { value: 0.42 } },
-      vertexShader: 'attribute float aAlpha;varying vec2 vP;varying float vA;void main(){vP=position.xz*3.0303;vA=aAlpha;vec4 mv=vec4(position,1.0);#ifdef USE_INSTANCING\nmv=instanceMatrix*mv;\n#endif\ngl_Position=projectionMatrix*modelViewMatrix*mv;}',
+      vertexShader: 'attribute float aAlpha;varying vec2 vP;varying float vA;void main(){vP=position.xz*3.0303;vA=aAlpha;vec4 mv=vec4(position,1.0);\n#ifdef USE_INSTANCING\nmv=instanceMatrix*mv;\n#endif\ngl_Position=projectionMatrix*modelViewMatrix*mv;}',
       fragmentShader: 'uniform float uBaseA;varying vec2 vP;varying float vA;void main(){float r=length(vP);if(r>1.0)discard;float t=clamp((r-0.0625)/0.9375,0.0,1.0);float a=(t<0.55?mix(1.0,0.75,t/0.55):mix(0.75,0.0,(t-0.55)/0.45))*vA*uBaseA;if(a<0.004)discard;gl_FragColor=vec4(0.0,0.0,0.0,a);}',
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
     });
