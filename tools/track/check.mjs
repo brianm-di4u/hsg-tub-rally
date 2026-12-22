@@ -15,6 +15,7 @@ import { Track } from '../../src/js/sim/track.js';
 import { makeRace, stepRace, DT } from '../../src/js/sim/race.js';
 import { landmarkPose } from '../../src/js/sim/landmarks.js';
 import { unpackModelPack } from '../../src/js/gfx/modelpack.js';
+import { TRACK_BY_ID } from '../../src/js/data/tracks.js';
 import { segX } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -23,14 +24,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 // reach behind and in front of the origin that the game's placement uses
 const CELL = 0.5;
 const cellKey = (x, z) => Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
-let PLANS = null;
-function modelPlans() {
-  if (PLANS) return PLANS;
-  const win = {}, dir = path.join(ROOT, 'assets');
-  for (const f of fs.readdirSync(dir).filter((f) => /^models-.*\.js$/.test(f))) new Function('window', fs.readFileSync(path.join(dir, f), 'utf8'))(win);
-  const allModels = { ...(win.TR_MODELS2 || {}) };
-  for (const b64 of Object.values(win.TR_MODEL_PACKS || {})) Object.assign(allModels, unpackModelPack(b64));
-  PLANS = {};
+const PACK_PLANS_CACHE = new Map();
+
+function buildPlansFromModels(allModels) {
+  const out = {};
   for (const [name, M] of Object.entries(allModels)) {
     const cells = new Set();
     let z0 = Infinity, z1 = -Infinity;
@@ -44,14 +41,50 @@ function modelPlans() {
         for (let i = 0; i <= N; i++) for (let j = 0; j <= N - i; j++) { const u = i / N, v = j / N, w = 1 - u - v; cells.add(cellKey(ax * w + bx * u + cx * v, az * w + bz * u + cz * v)); }
       }
     }
-    PLANS[name] = { cells, box: { depth: Math.max(0, -z0), fwd: Math.max(0, z1) } };
+    out[name] = { cells, box: { depth: Math.max(0, -z0), fwd: Math.max(0, z1) } };
   }
-  return PLANS;
+  return out;
 }
 
-export function checkTrack(id, { quick = false } = {}) {
-  const json = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'tracks', id + '.json'), 'utf8'));
-  const specFile = path.join(ROOT, 'tracks', id + '.spec.json');
+function loadPackPlans(root, packName) {
+  const file = path.join(root, 'assets', `models-${packName}.js`);
+  const useCache = root === ROOT;
+  if (useCache && PACK_PLANS_CACHE.has(packName)) return PACK_PLANS_CACHE.get(packName);
+  if (!fs.existsSync(file)) return { error: `missing pack assets/models-${packName}.js`, plans: {} };
+  try {
+    const win = {};
+    new Function('window', fs.readFileSync(file, 'utf8'))(win);
+    const allModels = { ...(win.TR_MODELS2 || {}) };
+    if (win.TR_MODEL_PACKS && win.TR_MODEL_PACKS[packName]) {
+      Object.assign(allModels, unpackModelPack(win.TR_MODEL_PACKS[packName]));
+    } else if (!Object.keys(allModels).length) {
+      return { error: `pack assets/models-${packName}.js missing TR_MODEL_PACKS[${packName}]`, plans: {} };
+    }
+    const res = { error: null, plans: buildPlansFromModels(allModels) };
+    if (useCache) PACK_PLANS_CACHE.set(packName, res);
+    return res;
+  } catch (e) {
+    return { error: `corrupt pack assets/models-${packName}.js: ${e.message}`, plans: {} };
+  }
+}
+
+function courseModelPlans(root, id) {
+  const meta = TRACK_BY_ID[id];
+  const declared = meta ? [].concat(meta.models || []) : null;
+  const dir = path.join(root, 'assets');
+  const packNames = declared || (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^models-.*\.js$/.test(f)).map((f) => f.slice(7, -3)) : []);
+  const plans = {}, errors = [];
+  for (const p of packNames) {
+    const loaded = loadPackPlans(root, p);
+    if (loaded.error) errors.push(loaded.error);
+    Object.assign(plans, loaded.plans);
+  }
+  return { plans, packNames, errors };
+}
+
+export function checkTrack(id, { quick = false, root = ROOT } = {}) {
+  const json = JSON.parse(fs.readFileSync(path.join(root, 'data', 'tracks', id + '.json'), 'utf8'));
+  const specFile = path.join(root, 'tracks', id + '.spec.json');
   const spec = fs.existsSync(specFile) ? JSON.parse(fs.readFileSync(specFile, 'utf8')) : {};
   const tr = new Track(json);
   const a = tr.a, n = tr.n, st = tr.step;
@@ -119,7 +152,7 @@ export function checkTrack(id, { quick = false } = {}) {
   ok('no building over the road', bOnRoad === 0, `${bOnRoad} of ${(json.buildings || []).length} buildings touch the road`);
   // tubs are held in by the limit walls, not by buildings: no landmark model may stand inside the drivable band (out
   // to 0.5 m beyond the walls) anywhere on the course, including legs other than the one it is placed beside
-  const plans = modelPlans(), lmHits = [], lmMissing = [];
+  const { plans, packNames, errors: packErrors } = courseModelPlans(root, id), lmHits = [], lmMissing = [];
   let lmCount = 0;
   for (const lm of json.landmarks || []) {
     if (!lm.model) continue;
@@ -138,7 +171,8 @@ export function checkTrack(id, { quick = false } = {}) {
     for (const s of hit) { const r = runs[runs.length - 1]; if (r && s - r[1] <= 2 * st) r[1] = s; else runs.push([s, s]); }
     if (runs.length) lmHits.push(`${lm.id} at s ${runs.map(([a, b]) => (a === b ? a.toFixed(0) : `${a.toFixed(0)}–${b.toFixed(0)}`)).join(', ')}`);
   }
-  ok('all landmark models packed', lmMissing.length === 0, lmMissing.length ? `missing: ${lmMissing.join(', ')}` : `${lmCount} landmark models resolved`);
+  const packFail = [...packErrors, ...(lmMissing.length ? [`missing in packs [${packNames.join(', ')}]: ${lmMissing.join(', ')}`] : [])];
+  ok('all landmark models packed', packFail.length === 0, packFail.length ? packFail.join('; ') : `${lmCount} landmark models resolved from [${packNames.join(', ')}]`);
   ok('no landmark in the drivable band', lmHits.length === 0, lmHits.length ? lmHits.join('; ') : `${lmCount} landmark models clear of the limit walls`);
   // AI race
   const target = spec.lapTarget || [42, 62];

@@ -9,6 +9,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { unpackModelPack } from '../src/js/gfx/modelpack.js';
+import { TRACKS } from '../src/js/data/tracks.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const spec = JSON.parse(fs.readFileSync(path.join(ROOT, 'art-src', 'models.json'), 'utf8'));
@@ -106,17 +107,49 @@ function verifyPack(pack, models, b64) {
   }
 }
 
-export function buildModelPacks(root = ROOT, manifest = spec) {
-  const seen = new Set(), errors = [], packs = {};
-  for (const it of manifest.items || []) {
-    if (!it.name || !it.pack || !it.src) { errors.push(`invalid item: ${JSON.stringify(it)}`); continue; }
-    if (seen.has(it.name)) { errors.push(`duplicate model id: ${it.name}`); continue; }
-    seen.add(it.name);
-    const file = path.join(root, 'art-src', it.src);
-    if (!fs.existsSync(file)) { errors.push(`missing ${it.src}`); continue; }
-    try { (packs[it.pack] ||= {})[it.name] = compact(file); } catch (e) { errors.push(`${it.src}: ${e.message}`); }
+function validateTrackReferences(root, itemsByName, errors, tracksDir) {
+  const dir = tracksDir || path.join(root, 'data', 'tracks');
+  if (!fs.existsSync(dir)) return;
+  const referenced = new Set();
+  for (const t of TRACKS) {
+    const tf = path.join(dir, t.id + '.json');
+    if (!fs.existsSync(tf)) continue;
+    let json;
+    try { json = JSON.parse(fs.readFileSync(tf, 'utf8')); } catch (e) { errors.push(`${path.relative(root, tf)}: ${e.message}`); continue; }
+    const allowedPacks = new Set([].concat(t.models || []));
+    for (const lm of json.landmarks || []) {
+      if (!lm.model) continue;
+      referenced.add(lm.model);
+      const entry = itemsByName.get(lm.model);
+      if (!entry) {
+        errors.push(`${path.relative(root, tf)}: landmark ${lm.id} references missing model "${lm.model}"`);
+      } else if (!allowedPacks.has(entry.pack)) {
+        errors.push(`${path.relative(root, tf)}: landmark ${lm.id} model "${lm.model}" is in pack "${entry.pack}", not in course packs [${[...allowedPacks].join(', ')}]`);
+      }
+    }
   }
+  for (const [name, entry] of itemsByName.entries()) {
+    if (!referenced.has(name) && !entry.optional) {
+      errors.push(`art-src/models.json: orphan model "${name}" (${entry.src}) is not referenced by any course and not marked optional`);
+    }
+  }
+}
+
+export function buildModelPacks(root = ROOT, manifest = spec, opts = {}) {
+  const items = manifest && Array.isArray(manifest.items) ? manifest.items : null;
+  if (!items || !items.length) throw new Error('art-src/models.json: manifest has no items');
+  const itemsByName = new Map(), errors = [], packs = {};
+  for (const it of items) {
+    if (!it.name || !it.pack || !it.src) { errors.push(`art-src/models.json: invalid item ${JSON.stringify(it)}`); continue; }
+    if (itemsByName.has(it.name)) { errors.push(`art-src/models.json: duplicate model id "${it.name}" (${it.src})`); continue; }
+    itemsByName.set(it.name, it);
+    const file = path.join(root, 'art-src', it.src);
+    if (!fs.existsSync(file)) { errors.push(`missing art-src/${it.src} (model "${it.name}")`); continue; }
+    try { (packs[it.pack] ||= {})[it.name] = compact(file); } catch (e) { errors.push(`art-src/${it.src}: ${e.message}`); }
+  }
+  validateTrackReferences(root, itemsByName, errors, opts.tracksDir);
   if (errors.length) throw new Error(errors.join('; '));
+
   const staged = [];
   for (const [pack, models] of Object.entries(packs)) {
     const b64 = encodeModelPack(models);
@@ -126,16 +159,35 @@ export function buildModelPacks(root = ROOT, manifest = spec) {
     staged.push({ pack, models, out, content });
   }
   fs.mkdirSync(path.join(root, 'assets'), { recursive: true });
-  const tmps = [];
+  const renameFn = opts.rename || fs.renameSync;
+  const tmps = [], backups = [], promoted = [];
   try {
     for (const s of staged) {
       const tmp = `${s.out}.tmp-${process.pid}`;
       fs.writeFileSync(tmp, s.content);
-      tmps.push({ tmp, out: s.out });
+      const existed = fs.existsSync(s.out);
+      const bak = existed ? `${s.out}.bak-${process.pid}` : null;
+      if (bak) fs.copyFileSync(s.out, bak);
+      tmps.push({ tmp, out: s.out, bak, existed, pack: s.pack });
+      if (bak) backups.push(bak);
     }
-    for (const t of tmps) fs.renameSync(t.tmp, t.out);
+    for (const t of tmps) {
+      renameFn(t.tmp, t.out, t.pack);
+      promoted.push(t);
+    }
+    for (const b of backups) try { if (fs.existsSync(b)) fs.unlinkSync(b); } catch { /* ignore */ }
   } catch (e) {
-    for (const t of tmps) try { if (fs.existsSync(t.tmp)) fs.unlinkSync(t.tmp); } catch { /* ignore */ }
+    // Transactional rollback: restore every promoted pack back to its prior bytes
+    for (const t of promoted) {
+      try {
+        if (t.existed && t.bak && fs.existsSync(t.bak)) fs.renameSync(t.bak, t.out);
+        else if (!t.existed && fs.existsSync(t.out)) fs.unlinkSync(t.out);
+      } catch { /* ignore */ }
+    }
+    for (const t of tmps) {
+      try { if (fs.existsSync(t.tmp)) fs.unlinkSync(t.tmp); } catch { /* ignore */ }
+      try { if (t.bak && fs.existsSync(t.bak)) fs.unlinkSync(t.bak); } catch { /* ignore */ }
+    }
     throw e;
   }
   return staged;
