@@ -218,8 +218,12 @@ body:not(.touch-on) .set-row.touch-only { display: none; }
 .ccard em { font-style: normal; color: var(--mist); font-weight: 700; font-size: 13px; }
 .ccard.postcard { background: linear-gradient(180deg, #F1E6C8 0%, #E3D2A6 100%); color: var(--ink); border-color: #7a5a35; box-shadow: inset 0 0 0 6px #F7F0DC; }
 .ccard.postcard b { color: #7E2F1F; }
-.pc-pic { position: relative; display: block; height: 54px; margin: -2px -2px 2px; border: 2px solid #7a5a35; border-radius: 6px; overflow: hidden; --g: color-mix(in srgb, var(--b) 35%, #20402c); background: radial-gradient(90px 34px at 22% 112%, var(--g) 98%, transparent), radial-gradient(120px 40px at 78% 118%, var(--g) 98%, transparent), linear-gradient(180deg, var(--a), var(--b)); }
-.pc-pic::after { content: ''; position: absolute; right: 6px; top: 5px; width: 26px; height: 26px; border: 2px dashed rgba(60,40,25,0.7); border-radius: 50%; transform: rotate(-12deg); }
+.pc-pic { position: relative; display: block; height: 54px; margin: -2px -2px 2px; border: 2px solid #7a5a35; border-radius: 6px; overflow: hidden; background: linear-gradient(180deg, var(--a), var(--b)); }
+.pc-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pc-svg .i { fill: #182734; } .pc-svg .h { fill: #284438; } .pc-svg .l { fill: #F4F1EA; } .pc-svg .g { fill: #FFF6C8; } .pc-svg .o { stroke: #F4F1EA; stroke-width: 1; }
+.pc-svg .d { fill: none; stroke: #142332; stroke-width: 4.6; stroke-linejoin: round; stroke-linecap: round; }
+.pc-svg .s { fill: none; stroke: #F4F1EA; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
+.pc-pic::after { content: ''; position: absolute; right: 6px; top: 5px; width: 26px; height: 26px; border: 2px dashed rgba(60,40,25,0.7); border-radius: 50%; transform: rotate(-12deg); z-index: 2; }
 .ccard.postcard em { color: #5A4C38; }
 .ccard[data-act="locked"] { opacity: 0.55; }
 .medal { display: inline-block; padding: 1px 8px 1px 6px; border-radius: 10px; border: 2px solid var(--ink); font: 800 12px/1.4 var(--font-ui); color: var(--ink); }

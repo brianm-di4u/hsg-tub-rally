@@ -470,8 +470,64 @@ function raceOptsRow(app) {
   return `<div class="set-row race-setup">${head}<div id="race-opts" class="race-opts" ${open ? '' : 'hidden'}>${grp('Laps', RACE_LAPS.map((n) => chip('raceLaps', n, n, s.raceLaps === n)).join(''))}${grp('Items', chip('raceItems', 'true', 'On', s.raceItems !== false) + chip('raceItems', 'false', 'Off', s.raceItems === false))}${grp('Rivals', RACE_RIVALS.map((n) => chip('raceRivals', n, n, s.raceRivals === n)).join(''))}</div></div>`;
 }
 
-// S4-05: a postcard's picture is its course's own sky (the colours the race uses), a ridge and a postmark, drawn in CSS
+// S4-05 / W2-S5-06: each course postcard shows its own sky, actual closed route silhouette, authorized local landmark/maneuver motif, and postmark
 const SKY = { 'bathhouse-row': ['#79B3E2', '#DCEEF6'], 'park-avenue': ['#2B2350', '#E8875A'], 'whittington-valley': ['#86B8DE', '#E2EEE8'], 'bridge-street': ['#6FA9DC', '#E4EEF2'], 'hs-mountain': ['#6FA8DC', '#DDEFF5'], 'goat-rock-gulpha': ['#6FA8DC', '#DDEFF5'], 'west-mountain': ['#6AA6D8', '#E3F0F4'], 'hill-wheatley': ['#79B3E2', '#DCEEF6'], 'sunset-ridge': ['#5B4A8A', '#F7B267'] };
+export const COURSE_MOTIFS = {
+  'bathhouse-row': {
+    motif: 'dome',
+    route: '27,25 27,32 26,43 32,43 33,33 34,22 38,14 35,10 29,14 28,21',
+    start: [27, 25],
+    art: '<rect x="-90" y="45" width="400" height="10" fill="#293845"/><line x1="-90" y1="45" x2="310" y2="45" class="o"/><rect x="70" y="25" width="112" height="20" class="i"/><path d="M108 25L126 17L144 25Z" fill="#2A4256" class="o"/><path d="M113 21A13 13 0 0 1 139 21Z" class="i o"/><rect x="124" y="5" width="4" height="5" class="l"/><path d="M77 45V34A4 4 0 0 1 85 34V45M91 45V34A4 4 0 0 1 99 34V45M105 45V34A4 4 0 0 1 113 34V45M122 45V32A4 4 0 0 1 130 32V45M139 45V34A4 4 0 0 1 147 34V45M153 45V34A4 4 0 0 1 161 34V45M167 45V34A4 4 0 0 1 175 34V45" class="l"/><path d="M64 45V26M60 28H68M187 45V26M183 28H191" stroke="#182734" stroke-width="1.6"/><circle cx="64" cy="24" r="2.2" class="g"/><circle cx="187" cy="24" r="2.2" class="g"/>',
+  },
+  'park-avenue': {
+    motif: 'neon-canopy',
+    route: '44,26 48,13 40,13 31,11 17,14 17,18 23,25 31,37 38,44 40,36',
+    start: [44, 26],
+    art: '<rect x="-90" y="44" width="400" height="11" fill="#141B2B"/><line x1="66" y1="49" x2="188" y2="49" class="s" stroke-dasharray="6 4"/><rect x="72" y="18" width="32" height="26" class="i"/><rect x="108" y="11" width="54" height="33" fill="#141C2E"/><rect x="166" y="21" width="24" height="23" class="i"/><rect x="100" y="23" width="70" height="9" fill="#0E1522" class="o"/><rect x="104" y="26" width="62" height="3" class="g"/><path d="M104 32H166" stroke="#FF8A3D" stroke-width="2" stroke-dasharray="4 3"/><path d="M77 24H83M89 24H95M77 31H83M89 31H95M115 16H123M131 16H139M147 16H155M172 28H182" stroke="#FFF6C8" stroke-width="2.2"/><circle cx="80" cy="10" r="1.4" class="g"/><circle cx="98" cy="7" r="1.2" class="g"/><path d="M178 9A5 5 0 1 0 183 14A3.8 3.8 0 1 1 178 9Z" class="g"/>',
+  },
+  'whittington-valley': {
+    motif: 'valley-bend',
+    route: '37,29 54,26 47,23 34,24 22,26 10,27 16,31 29,31',
+    start: [37, 29],
+    art: '<path d="M-90 54V36L86 20L128 38L168 18L310 34V54Z" class="h"/><path d="M126 37Q103 42 132 46Q158 50 116 54" class="d"/><path d="M126 37Q103 42 132 46Q158 50 116 54" class="s"/><path d="M78 36L84 18L90 36ZM92 37L98 22L104 37ZM104 39L109 27L114 39ZM144 38L150 23L156 38ZM158 35L165 15L172 35ZM173 36L179 20L185 36Z" fill="#172D24" stroke="#DCEEF6" stroke-width=".6"/>',
+  },
+  'bridge-street': {
+    motif: 'street-corner',
+    route: '35,23 35,28 48,35 45,43 32,36 18,36 14,33 18,24 27,18 31,10 35,17',
+    start: [35, 23],
+    art: '<rect x="-90" y="42" width="400" height="13" fill="#242E38"/><path d="M74 53L102 45H182" class="s" stroke-dasharray="6 4"/><path d="M70 42V15H84V11H104V15H118V42ZM124 42V19H142V13H164V19H184V42Z" class="i o"/><path d="M76 42V32H86V42M94 42V32H104V42M132 42V32H144V42M154 42V32H166V42" class="l"/><path d="M78 21H84M96 21H102M134 24H142M156 24H164" stroke="#FFF6C8" stroke-width="2"/><path d="M84 19Q128 31 174 18" fill="none" stroke="#142332" stroke-width="1.3"/><path d="M92 22L97 29L102 23ZM110 25L115 32L120 26ZM128 26L133 33L138 26ZM146 24L151 31L156 23ZM162 21L167 28L171 20Z" fill="#F2C230" stroke="#142332" stroke-width=".8"/>',
+  },
+  'hs-mountain': {
+    motif: 'tower-switchback',
+    route: '15,33 11,43 19,40 31,37 43,30 54,16 52,11 38,18 27,19 19,29',
+    start: [15, 33],
+    art: '<path d="M-90 54V43L82 41L136 24L176 21L310 38V54Z" class="h"/><path d="M72 51L120 43L94 37L138 30L116 26L146 22" class="d"/><path d="M72 51L120 43L94 37L138 30L116 26L146 22" class="s"/><path d="M148 23L151 7H155L158 23Z" class="i o"/><rect x="141" y="9" width="24" height="5" class="i o"/><line x1="144" y1="11.5" x2="162" y2="11.5" stroke="#FFF6C8" stroke-width="1.6"/><line x1="153" y1="3" x2="153" y2="8" stroke="#182734" stroke-width="1.5"/>',
+  },
+  'goat-rock-gulpha': {
+    motif: 'twin-fords',
+    route: '29,24 32,13 41,11 38,21 48,22 48,32 39,39 23,42 14,41 22,33',
+    start: [29, 24],
+    art: '<path d="M-90 54V32L82 14L102 22L108 38H148L156 16L174 12L192 26L310 32V54Z" class="h"/><rect x="96" y="36" width="64" height="18" fill="#1B4D6B"/><path d="M84 39H172V44H84ZM80 47H176V52H80Z" fill="#E9FBFF" stroke="#142332" stroke-width="1.2"/><path d="M92 41.5Q104 39.5 116 41.5T140 41.5T164 41.5M88 49.5Q100 47.5 112 49.5T136 49.5T160 49.5" fill="none" stroke="#2478A8" stroke-width="1.4"/><circle cx="88" cy="36" r="2.2" class="l"/><circle cx="168" cy="36" r="2.2" class="l"/>',
+  },
+  'west-mountain': {
+    motif: 'summit-shelter',
+    route: '25,25 13,31 21,35 26,43 34,34 44,23 50,10 43,16 34,21',
+    start: [25, 25],
+    art: '<path d="M-90 54V45L74 41Q128 21 182 41L310 45V54Z" class="h"/><path d="M72 46Q128 32 184 46" class="d"/><path d="M72 46Q128 32 184 46" class="s"/><path d="M98 22L110 12H146L158 22Z" class="i o"/><path d="M106 22H110.5V34H106ZM119 22H123.5V34H119ZM132 22H136.5V34H132ZM145 22H149.5V34H145Z" class="i o"/><line x1="102" y1="34" x2="154" y2="34" class="s"/>',
+  },
+  'sunset-ridge': {
+    motif: 'sunset-switchback',
+    route: '35,19 24,32 17,43 24,41 33,33 45,21 47,12 40,12',
+    start: [35, 19],
+    art: '<circle cx="122" cy="27" r="12" class="g" stroke="#182734" stroke-width="1.1"/><path d="M104 22H140M108 28H136" stroke="#E8875A" stroke-width="1.4"/><path d="M-90 54V40L82 31L136 36L164 27L310 38V54Z" fill="#2B243E"/><path d="M70 51C92 41 134 45 144 39C152 34 110 34 94 37" class="d"/><path d="M70 51C92 41 134 45 144 39C152 34 110 34 94 37" class="s"/><path d="M144 25Q162 28 180 25L173 20H151ZM149 17Q162 20 175 17L168 12H156Z" class="i o"/><path d="M155 25V31M169 25V31M162 8V12" stroke="#FFF6C8" stroke-width="1.4"/>',
+  },
+};
+export function coursePostcardSvg(id) {
+  const m = COURSE_MOTIFS[id];
+  if (!m) return '';
+  const [sx, sy] = m.start;
+  return `<svg class="pc-svg" data-motif="${m.motif}" viewBox="0 0 220 54" preserveAspectRatio="xMidYMax meet" aria-hidden="true">${m.art}<polygon points="${m.route}" class="d"/><polygon points="${m.route}" class="s"/><circle cx="${sx}" cy="${sy}" r="2.3" fill="#F2C230" stroke="#142332" stroke-width="1"/></svg>`;
+}
 
 // S4-04: the winning captain's line on the results
 const voice = (rs) => { const w = rs && rs.length > 1 && rs.find((r) => r.place === 1 && !r.estimated && !r.dq && !r.out), tm = w && TEAM_BY_ID[w.team]; return tm ? `<p class="voice">${tm.captain}${w.human ? ' (you)' : ''}: “${tm.say}”</p>` : ''; };
@@ -647,7 +703,7 @@ ${rivalsHelp()}
       ${trial ? `<p class="sub trial-note">Time Trial runs at ${CLASSES.scald.name} speed with no items.</p>` : ''}
       ${mirrorRow(app)}
       ${trial ? '' : raceOptsRow(app)}
-      <div class="card-row">${list.map((t, i) => { const best = bestFor(app.save, t.id, cid), tt = (app.save.trial || {})[t.id], mt = medalTimes(t.id); return `<button type="button" class="ccard postcard" data-act="course" data-id="${t.id}" ${i === 0 ? 'autofocus' : ''}><span class="pc-pic" aria-hidden="true" style="--a:${(SKY[t.id] || SKY['hill-wheatley'])[0]};--b:${(SKY[t.id] || SKY['hill-wheatley'])[1]}"></span><b>${t.name}</b><small>${t.blurb || ''}</small><i class="fact">${factFor(t.id).t}</i><em>${Math.round(t.length || 0)} m lap${(window.TR_INFO || {})[t.id] && window.TR_INFO[t.id].real ? ` · real streets ${(window.TR_INFO[t.id].real / 1000).toFixed(1)} km, compressed` : ''}${trial ? '' : best ? ` · best ${fmtTime(best.race)}${best.lap ? ` · lap ${fmtTime(best.lap)}` : ''}${CLASSES[best.cls] ? ` (${CLASSES[best.cls].name})` : ''}` : ` · no ${CLASSES[cid].name} time yet`}</em>${trial ? `<span class="tt">${tt ? `${medalChip(tt.medal)} <span>Best ${fmtTime(tt.race)}${tt.lap ? ` · lap ${fmtTime(tt.lap)}` : ''}</span>` : '<span>No time set yet</span>'}${mt ? `<span class="tgt">Gold ${fmtTime(mt.gold)} · Silver ${fmtTime(mt.silver)} · Bronze ${fmtTime(mt.bronze)}</span>` : ''}</span>` : ''}</button>`; }).join('')}</div>
+      <div class="card-row">${list.map((t, i) => { const best = bestFor(app.save, t.id, cid), tt = (app.save.trial || {})[t.id], mt = medalTimes(t.id); return `<button type="button" class="ccard postcard" data-act="course" data-id="${t.id}" ${i === 0 ? 'autofocus' : ''}><span class="pc-pic" aria-hidden="true" style="--a:${(SKY[t.id] || SKY['hill-wheatley'])[0]};--b:${(SKY[t.id] || SKY['hill-wheatley'])[1]}">${coursePostcardSvg(t.id)}</span><b>${t.name}</b><small>${t.blurb || ''}</small><i class="fact">${factFor(t.id).t}</i><em>${Math.round(t.length || 0)} m lap${(window.TR_INFO || {})[t.id] && window.TR_INFO[t.id].real ? ` · real streets ${(window.TR_INFO[t.id].real / 1000).toFixed(1)} km, compressed` : ''}${trial ? '' : best ? ` · best ${fmtTime(best.race)}${best.lap ? ` · lap ${fmtTime(best.lap)}` : ''}${CLASSES[best.cls] ? ` (${CLASSES[best.cls].name})` : ''}` : ` · no ${CLASSES[cid].name} time yet`}</em>${trial ? `<span class="tt">${tt ? `${medalChip(tt.medal)} <span>Best ${fmtTime(tt.race)}${tt.lap ? ` · lap ${fmtTime(tt.lap)}` : ''}</span>` : '<span>No time set yet</span>'}${mt ? `<span class="tgt">Gold ${fmtTime(mt.gold)} · Silver ${fmtTime(mt.silver)} · Bronze ${fmtTime(mt.bronze)}</span>` : ''}</span>` : ''}</button>`; }).join('')}</div>
       <nav class="menu row">${btn('back', 'Back', 'data-back')}</nav>
     </div>`; },
   standings: (app, { rows, round, rounds, cupName, final, unsaved }) => `

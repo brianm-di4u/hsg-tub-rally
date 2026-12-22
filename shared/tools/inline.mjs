@@ -51,10 +51,11 @@ function inlineCss(file, seen = new Set()) {
     while (j < raw.length && raw[j] !== '"' && raw[j] !== "'" && !(raw[j] === '/' && raw[j + 1] === '*')) j++;
     out += raw.slice(i, j)
       .replace(/[ \t]*\n[ \t]*/g, '\n')
-      .replace(/\n{2,}/g, '\n')
       .replace(/[ \t]*([{};])[ \t]*/g, '$1')
+      .replace(/([{};])\n+/g, '$1')
       .replace(/;[ \t\n]*\}/g, '}')
-      .replace(/,\s+/g, ',');
+      .replace(/,\s+/g, ',')
+      .replace(/([a-z0-9-])\s*:\s+/gi, '$1:');
     i = j;
   }
   return out.trim();
@@ -96,8 +97,8 @@ function blankLiterals(code) {
   return out;
 }
 
-// Whole-line // comments, blank lines and leading indentation removed from module code: dead weight in a built page.
-// Scans like blankLiterals, so strings and multi-line templates are left alone; trailing comments stay.
+// Whole-line // comments, trailing // comments, blank lines and leading indentation removed from module code:
+// dead weight in a built page. Strings and templates stay intact except pure // comment lines inside GLSL shaders.
 function stripLineComments(code) {
   let out = '', lineStart = true;
   for (let i = 0; i < code.length;) {
@@ -111,11 +112,24 @@ function stripLineComments(code) {
     }
     lineStart = false;
     let end = -1;
-    if (c === '"' || c === "'" || c === '`') end = skipQuoted(code, i);
-    else if (c === '/' && code[i + 1] === '/') { end = code.indexOf('\n', i); if (end < 0) end = code.length; }
-    else if (c === '/' && code[i + 1] === '*') { end = code.indexOf('*/', i + 2); end = end < 0 ? code.length : end + 2; }
-    if (end < 0) { out += c; i++; continue; }
-    out += code.slice(i, end); i = end;
+    if (c === '"' || c === "'" || c === '`') {
+      end = skipQuoted(code, i);
+      let lit = code.slice(i, end);
+      if (c === '`' && /\b(?:gl_FragColor|gl_Position|void main)\b/.test(lit)) {
+        lit = lit.replace(/\n[ \t]*\/\/[^\n]*/g, '');
+      }
+      out += lit; i = end; continue;
+    }
+    if (c === '/' && code[i + 1] === '/') {
+      end = code.indexOf('\n', i); if (end < 0) end = code.length;
+      if (out.endsWith(' ') || out.endsWith('\t')) { out = out.replace(/[ \t]+$/, ''); i = end; continue; }
+      out += code.slice(i, end); i = end; continue;
+    }
+    if (c === '/' && code[i + 1] === '*') {
+      end = code.indexOf('*/', i + 2); end = end < 0 ? code.length : end + 2;
+      out += code.slice(i, end); i = end; continue;
+    }
+    out += c; i++;
   }
   return out;
 }
