@@ -520,9 +520,9 @@ body.reduced-motion .mbtn:is(:focus,:active), body.reduced-motion .tb.on { trans
 /* Keep secondary lessons and race labels out of the active task. */
 .hud-tip { position:absolute; left:50%; transform:translateX(-50%); top:var(--cue); z-index:3; display:flex; align-items:center; gap:10px; width:max-content; max-width:min(620px,92vw); padding:5px 8px; border-radius:12px; border:3px solid var(--ink); background:#101E30; color:white; font:600 17px/1.2 Jost,sans-serif; pointer-events:auto }
 .hud-tip[hidden],.hud-call:not(.show),.hud:has(.hud-task.show) .hud-center:not(:has(.resuming)),
-.hud:has(.retrieving,.resuming,.hud-task.show,.hud-skip:not([hidden])) .hud-tip,
+.hud:has(.retrieving,.resuming,.wrongway,.hud-task.show,.hud-skip:not([hidden])) .hud-tip,
 .hud:has(.resuming) .hud-task,.hud-center:has(.hud-skip:not([hidden]))>:not(.hud-skip),
-.hud:has(.hud-tip:not([hidden])) .hud-center:not(:has(.resuming,.retrieving,.hud-skip:not([hidden])))>:not(.hud-count),
+.hud:has(.hud-tip:not([hidden])) .hud-center:not(:has(.resuming,.retrieving,.wrongway,.hud-skip:not([hidden])))>:not(.hud-count),
 .hud-center:has(.hud-call.show) p,.hud-center:has(.hud-start.show) .hud-fact,
 .hud-center:has(.hud-fact.show,.hud-start.show) .hud-lm { display:none }
 .hud-tip button { flex:none; min-width:44px; min-height:44px; padding:6px 10px; border-radius:10px; border:2px solid var(--ink); background:#1E4E79; color:white; font:600 14px Jost,sans-serif }
@@ -783,9 +783,9 @@ body.touch-on.lefty .hud-warn[data-edge="behind"] { left:75% }
   body .hud-warn[data-edge="right"] { left:auto; right:3px }
   body.touch-on .hud-warn[data-edge="behind"] { left:var(--edge); bottom:calc(var(--deck) + var(--map) - 24px); margin:0; width:94px }
   body.touch-on.lefty .hud-warn[data-edge="behind"] { left:auto; right:var(--edge) }
-  .hud:has(.hud-warn:not([hidden],[data-edge="behind"])) :is(.hud-tip,.hud-center p,.hud-call:not(.retrieving,.resuming)) { display:none }
-  .hud:has(.hud-warn:not([hidden],[data-edge="behind"])) :is(.hud-task,.retrieving,.resuming) { position:absolute; width:calc(100% - 104px); left:auto; right:3px; transform:none }
-  .hud:has(.hud-warn[data-edge="right"]) :is(.hud-task,.retrieving,.resuming) { left:3px; right:auto }
+  .hud:has(.hud-warn:not([hidden],[data-edge="behind"])) :is(.hud-tip,.hud-center p,.hud-call:not(.retrieving,.resuming,.wrongway)) { display:none }
+  .hud:has(.hud-warn:not([hidden],[data-edge="behind"])) :is(.hud-task,.retrieving,.resuming,.wrongway) { position:absolute; width:calc(100% - 104px); left:auto; right:3px; transform:none }
+  .hud:has(.hud-warn[data-edge="right"]) :is(.hud-task,.retrieving,.resuming,.wrongway) { left:3px; right:auto }
 }
 @media (max-height:500px) and (orientation:landscape) {
   .hud { --row:clamp(44px,14dvh,62px); --cue:calc(var(--row) + var(--top) + 5px); --unit:calc((100vw - 2*var(--side))/100) }
@@ -851,6 +851,7 @@ body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
 }
 .hud-task.miss { border-color:#FF8A7A }
 .hud-task.miss .t-time { color:#FFD1C9 }
+.hud-call.wrongway { background-color:#6E1E16; color:#FFF6F2; box-shadow:inset 0 0 0 2px #FFE0DA,0 4px 0 rgba(0,0,0,0.45) }
 .hud-effects { border:2px solid var(--ink); font-variant-numeric:tabular-nums }
 .hud-effects[data-thrust]:not([data-thrust=""]) { padding-bottom:9px }
 .hud-effects[data-thrust]:not([data-thrust=""])::before,

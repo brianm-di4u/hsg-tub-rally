@@ -83,6 +83,40 @@ export function progressOf(track, k) {
   return (k.lap - 1) * track.length + k.s;
 }
 
+// Sustained wrong-way detection for closed circuit races (excludes Row, Water Fight, slides, rescues, countdown, finish).
+export const WRONG_WAY = { dot: -0.7, clearDot: 0.25, speed: 5, hold: 0.75, clearFwd: 0.15 };
+export function makeWrongWay() { return { active: false, t: 0, fwdT: 0, dot: 1, ds: 0 }; }
+export function stepWrongWay(st, race, track, k, prevS, dt = DT) {
+  if (!st) st = makeWrongWay();
+  if (!race || !track || !k || race.row || race.battle || race.phase !== 'race' || k.finished || k.out) {
+    st.active = false; st.t = 0; st.fwdT = 0; st.dot = 1; st.ds = 0;
+    return st;
+  }
+  const c = track.at(k.s);
+  const dot = Math.sin(k.yaw) * c.tx + Math.cos(k.yaw) * c.tz;
+  const ds = prevS == null ? 0 : track.ds(prevS, k.s);
+  st.dot = dot; st.ds = ds;
+  if (st.active) {
+    if (k.state === 'rescue' || k.state === 'circle' || dot >= WRONG_WAY.clearDot) {
+      st.active = false; st.t = 0; st.fwdT = 0;
+    } else if (ds > 0.02) {
+      st.fwdT += dt;
+      if (st.fwdT >= WRONG_WAY.clearFwd) { st.active = false; st.t = 0; st.fwdT = 0; }
+    } else {
+      st.fwdT = 0;
+    }
+  } else {
+    st.fwdT = 0;
+    if (k.state === 'run' && !k.drift && k.vf >= WRONG_WAY.speed && dot <= WRONG_WAY.dot && ds < -0.01) {
+      st.t += dt;
+      if (st.t >= WRONG_WAY.hold) st.active = true;
+    } else {
+      st.t = 0;
+    }
+  }
+  return st;
+}
+
 export function stepRace(race, track, inputs, dt = DT) {
   if (race.phase === 'done') return;
   race.tick++;

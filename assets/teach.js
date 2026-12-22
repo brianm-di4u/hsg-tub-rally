@@ -72,7 +72,7 @@
     // once per sim step: c = { race, me, steer, hop, brake, dev, auto, binds, lefty }
     tipStep(c) {
       if (!T.on) return;
-      if (c.me.task || c.me.state === 'circle' || c.me.finished) {
+      if (c.me.task || c.me.state === 'circle' || c.me.finished || c.wrongWay) {
         T.el.hidden = true;
         return;
       }

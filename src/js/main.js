@@ -17,7 +17,7 @@ import { loadPackTextures } from './gfx/textures.js';
 import { loadModel, cloneModel, hasModel, decodeModelPack } from './gfx/models.js';
 import { Track } from './sim/track.js';
 import { landmarkPose } from './sim/landmarks.js';
-import { makeRace, stepRace, finishRace, advanceFinish, humanWin, DT, COUNTDOWN } from './sim/race.js';
+import { makeRace, stepRace, finishRace, advanceFinish, humanWin, makeWrongWay, stepWrongWay, DT, COUNTDOWN } from './sim/race.js';
 import { ITEMS } from './sim/items.js';
 import { assistSteer } from './sim/ai.js';
 import { makeRecorder, record, packGhost, unpackGhost, unpackPar, ghostPose } from './sim/ghost.js';
@@ -44,9 +44,18 @@ export const App = {
   track: null, world: null, sky: null, views: [], race: null, raceOpts: null,
   paused: false, testPaused: false, glLost: false, hostHold: false, hostFocus: null,
   acc: 0, time: 0, decoTime: 0, last: 0, loading: 0, prev: [], held: null,
+  wrongWay: makeWrongWay(),
   reducedMotion: false, lastDraw: -1, drawn: 0, throttled: 0, steps: 0, ready: false, lookBack: false,
   get motionTime() { return this.reducedMotion ? 0 : this.decoTime; },
 };
+
+function resetWrongWay() {
+  App.wrongWay = makeWrongWay();
+  if (App.hud) {
+    App.hud.wrongWay = false;
+    if (App.hud.el.call.classList.contains('wrongway')) App.hud.clearCall();
+  }
+}
 
 const $ = (s) => document.querySelector(s);
 
@@ -130,7 +139,7 @@ async function boot() {
   $('#gl').addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     A.glLost = true; A.last = 0; A.acc = 0;
-    disarmResetSave(); releaseAllInputs(); stopHaptics();
+    resetWrongWay(); disarmResetSave(); releaseAllInputs(); stopHaptics();
     setAudioHold('gl', true);
     if (A.scene === 'race' && A.race && A.race.phase !== 'done' && !A.paused && !A.testPaused && !A.hostHold) pauseRace();
     showGlNotice('Graphics were interrupted. Waiting for the browser to restore them...');
@@ -489,7 +498,7 @@ export async function startRace(opts = {}, tx) {
   A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused;
   setScene('race'); A.screens.hide(); setIntensity(0); playScene(sceneFor(o));
   playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'));
-  document.body.classList.add('racing'); A.hud.root.classList.add('on'); A.hud.clearCall(); $('#touch').style.display = '';
+  document.body.classList.add('racing'); A.hud.root.classList.add('on'); A.hud.clearCall(); resetWrongWay(); $('#touch').style.display = '';
   A.hud.last = {}; A.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
   A.hud.lmT = 0; A.hud.el.lm.classList.remove('show'); A.lmSeen = new Set(); A.lmS = null;
   if (tch()) { if (tips && tch().api) tch().tipStart(A.hud, () => setPreferences({ seenIntro: true })); else tch().tipStop(); }
@@ -516,7 +525,7 @@ function poseOf(k) { return { x: k.x, y: k.y, z: k.z, yaw: k.yaw }; }
 function setScene(name) { App.scene = name; document.body.dataset.scene = name; }
 
 function gotoTitle() {
-  cancelTx(); clrErr(); disarmResetSave();
+  cancelTx(); clrErr(); disarmResetSave(); resetWrongWay();
   if (App.backGuard) App.backGuard.disarm();
   clearKarts();
   App.race = null;
@@ -566,7 +575,7 @@ function audioFrame(r, dt, live) {
 function pauseRace() {
   if (App.scene === 'race' && App.race && App.race.phase !== 'done' && !App.paused) togglePause(true);
 }
-function onAway() { disarmResetSave(); releaseAllInputs(); if (!App.hostHold) pauseRace(); stopHaptics(); suspendAudio(); App.last = 0; App.acc = 0; }
+function onAway() { resetWrongWay(); disarmResetSave(); releaseAllInputs(); if (!App.hostHold) pauseRace(); stopHaptics(); suspendAudio(); App.last = 0; App.acc = 0; }
 function onBack() { App.last = 0; App.acc = 0; App.lastDraw = -1; applyMotion(); resumeAudio(); }
 
 // Independent hold for a mounted host/portal modal (W2-B18): freezes clocks, simulation, inputs and audio without
@@ -578,7 +587,7 @@ export function setHostHold(on, invoker) {
   if (next) {
     A.hostFocus = invoker || document.activeElement || null;
     A.acc = 0; A.last = 0;
-    disarmResetSave(); releaseAllInputs(); stopHaptics();
+    resetWrongWay(); disarmResetSave(); releaseAllInputs(); stopHaptics();
     setAudioHold('host', true);
   } else {
     A.last = 0; A.acc = 0; A.lastDraw = -1;
@@ -637,7 +646,7 @@ function pauseGoalFor(r, o) {
 function togglePause(force) {
   if (App.scene !== 'race' || !App.race || App.race.phase === 'done') return;
   App.paused = force ?? !App.paused;
-  if (App.paused) { releaseTouch(); stopHaptics(); App.acc = 0; if (App.hud.el.call.classList.contains('resuming')) App.hud.clearCall(); }
+  if (App.paused) { resetWrongWay(); releaseTouch(); stopHaptics(); App.acc = 0; if (App.hud.el.call.classList.contains('resuming')) App.hud.clearCall(); }
   else clearDriveEdges();
   if (App.paused) {
     App.resumeT = 0;
@@ -1154,6 +1163,7 @@ function stepOnce() {
   const r = App.race;
   if (!r || r.phase === 'done') return;
   App.prev = r.karts.map(poseOf);
+  const prevMeS = r.player >= 0 ? r.karts[r.player].s : null;
   const inputs = [];
   if (r.player >= 0) inputs[r.player] = App.held ? { ...App.held } : assistSteer(App.track, r.karts[r.player], mirrored(readIntent()), INPUT.steerAssist);
   // S2-04: Auto-push does not push through the countdown (it would be a false start every race); it takes over at SCRUB!
@@ -1164,6 +1174,8 @@ function stepOnce() {
   // HUD call-outs and camera shake from sim events; effects get every kart's events for this frame
   for (const kk of r.karts) for (const e of kk.events) App.frameEvents.push({ k: kk, e });
   const me = r.player >= 0 ? r.karts[r.player] : null;
+  stepWrongWay(App.wrongWay, r, App.track, me, prevMeS, DT);
+  App.hud.wrongWay = !!(App.wrongWay.active && !App.raceOpts?.autoplay);
   // the other tubs are heard too
   if (me) for (const kk of r.karts) if (kk !== me) for (const e of kk.events) rivalEvent(me, kk, e, r.time);
   // countdown beeps
@@ -1180,7 +1192,7 @@ function stepOnce() {
   }
   if (me) playerFeedback(me);
   if (me && !me.out && !App.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
-  if (me && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: App.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty }); }
+  if (me && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: App.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty, wrongWay: !!App.hud.wrongWay }); }
   for (const e of r.events) {
     if (me && e.kart === me.id && e.type === 'lap') { if (e.lap === r.laps) setIntensity(1); if (e.lap > r.laps) sfx('finish', r.finishOrder.indexOf(me.id) + 1 || me.place); else sfx(e.lap === r.laps ? 'finalLap' : 'lap'); }
     if (me && e.kart === me.id && e.type === 'lap') fl(e.lap === r.laps ? 'FINAL LAP!' : e.lap > r.laps ? 'FINISH!' : `LAP ${e.lap}`, 'lap', 1.4);
@@ -1197,7 +1209,7 @@ function settleRace(r) {
   const A = App;
   if (!A._resultsShown) {
     A._resultsShown = true;
-    releaseAllInputs(); stopHaptics(); A.held = null; setIntensity(0);
+    resetWrongWay(); releaseAllInputs(); stopHaptics(); A.held = null; setIntensity(0);
     if (tch()) tch().tipFinish();
     playTheme('results');
     const me = r.player >= 0 ? r.karts[r.player] : null;

@@ -31,6 +31,7 @@ export function installHooks(App, api) {
           stage: k.stage, boostT: +k.boostT.toFixed(2), boostKind: k.boostKind, hoseT: +k.hoseT.toFixed(2), air: k.air, held: k.held, heldN: k.heldN, tickets: k.tickets, shield: k.shield, bribes: k.bribes, finished: k.finished, finishT: k.finishT, surf: k.surfType, lapTimes: k.lapTimes })),
         results: r.results,
         items: { bubbles: r.items.bubbles.length, live: r.items.live.map((o) => ({ type: o.type, owner: o.owner })), judges: r.items.judges },
+        wrongWay: App.wrongWay ? { active: !!App.wrongWay.active, t: +App.wrongWay.t.toFixed(2), dot: +App.wrongWay.dot.toFixed(3), ds: +App.wrongWay.ds.toFixed(3) } : null,
       };
     }
     return out;
@@ -217,6 +218,8 @@ function lookTarget(App, name) {
 function teleport(App, k, s, d) {
   const tr = App.track, p = tr.point(s, d), c = tr.at(s);
   k.x = p.x; k.z = p.z; k.y = p.y; k.yaw = Math.atan2(c.tx, c.tz); k.s = tr.wrapS(s); k.safeS = k.s; k.vf = 0; k.vl = 0; k.air = false; k.vyG = 0;
+  if (App.wrongWay) { App.wrongWay.active = false; App.wrongWay.t = 0; App.wrongWay.fwdT = 0; }
+  if (App.hud) { App.hud.wrongWay = false; if (App.hud.el.call.classList.contains('wrongway')) App.hud.clearCall(); }
   App.prev = App.race.karts.map((q) => ({ x: q.x, y: q.y, z: q.z, yaw: q.yaw }));
   App.cam.snap();
 }

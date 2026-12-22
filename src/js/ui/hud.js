@@ -59,6 +59,7 @@ export class Hud {
     this.callT = 0;
     this.fact = '';
     this.mapCache = null;
+    this.wrongWay = false;
   }
   // a mirrored race flips the minimap with the picture (the course map is drawn again from the track)
   setMirror(on) {
@@ -250,7 +251,7 @@ export class Hud {
       el.amount.textContent = low ? 'LOW ' + amount.replace(' GAL','') : label;
       this.drawWater(me.water, tilt / 40, spilling, low, arena, label, refilling);
     }
-    if (me.water.spillFx > SPILL_CALL && !(this.callT > 0) && (L.spillN || 0) < SPILL_CALLS && race.time - (L.spillAt ?? -99) >= SPILL_GAP && race.phase === 'race' && !race.battle) {
+    if (me.water.spillFx > SPILL_CALL && !(this.callT > 0) && !this.wrongWay && (L.spillN || 0) < SPILL_CALLS && race.time - (L.spillAt ?? -99) >= SPILL_GAP && race.phase === 'race' && !race.battle) {
       L.spillN = (L.spillN || 0) + 1; L.spillAt = race.time;
       this.flash(spillHint(me), 'bad', 2);
     }
@@ -312,13 +313,17 @@ export class Hud {
     // Recovery belongs to the missing article, not to a timer or a stale impact event.
     const lost = me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped] ? me.dropped : '';
     const lostMsg = lost ? (me.fumbleWhy === 'taskFail' ? 'Time up! -3 gal · Auto circle · retrieving ' : 'Auto circle · retrieving ') + ITEM_NAMES[lost] : '';
+    const wrongWay = !!this.wrongWay && race.phase === 'race' && !race.row && !race.battle && !me.out && !me.finished && !lost && !me.task;
     const resuming = el.call.classList.contains('resuming');
     if (me.out && !resuming && !el.call.classList.contains('watching'))
       this.flash('OUT · Watching · Pause to leave', 'bad watching', Infinity);
     if (!resuming) {
       if (lost && (!el.call.classList.contains('retrieving') || L.lost !== lostMsg))
         this.flash(lostMsg, 'bad retrieving', Infinity);
-      if (!lost && el.call.classList.contains('retrieving')) this.clearCall();
+      else if (!lost && el.call.classList.contains('retrieving')) this.clearCall();
+      if (wrongWay && !el.call.classList.contains('wrongway'))
+        this.flash('↺ WRONG WAY · Turn around', 'bad wrongway', Infinity);
+      else if (!wrongWay && el.call.classList.contains('wrongway')) this.clearCall();
     }
     L.lost = lostMsg;
     // Rules of the Row: the judges' task prompt and its meter
@@ -373,8 +378,8 @@ export class Hud {
       this.drawTask(tk);
     }
     // call-outs
-    if (this.lmT > 0 && !tk && !lost && !resuming) { this.lmT -= dt; if (this.lmT <= 0) el.lm.classList.remove('show'); }
-    if (this.callT > 0 && !tk && !lost) { this.callT -= dt; if (this.callT <= 0) el.call.className = 'hud-call'; }
+    if (this.lmT > 0 && !tk && !lost && !wrongWay && !resuming) { this.lmT -= dt; if (this.lmT <= 0) el.lm.classList.remove('show'); }
+    if (this.callT > 0 && !tk && !lost && !wrongWay) { this.callT -= dt; if (this.callT <= 0) el.call.className = 'hud-call'; }
   }
   drawTask(tk) {
     const c = this.el.tmeter, g = c.getContext('2d'), W = c.width, H = c.height, def = TASKS[tk.id];
