@@ -50,6 +50,55 @@ function addChecker(g, track, s) {
   }
 }
 
+export function judgeTicketLane(track, j) {
+  const half = (j.len || 14) / 2, s0 = track.wrapS(j.s - half), s1 = track.wrapS(j.s + half);
+  return {
+    s: j.s, s0, s1, len: j.len || 14, d0: j.d0, d1: j.d1, side: j.side,
+    reliefS0: track.wrapS(s0 - 2.6), reliefS1: track.wrapS(s0 - 0.7), signS: track.wrapS(s0 - 1.2),
+  };
+}
+
+function addTicketLane(g, track, j, sidePt) {
+  const lane = judgeTicketLane(track, j);
+  const gold = hex('#F2C230'), stub = hex('#F4F1EA'), ink = hex('#1C222B'), rust = hex('#7E2F1F');
+  const P = (s, d, dy) => { const sw = track.wrapS(s), c = track.at(sw); return [c.x - c.tz * d, track.heightAt(c, d) + dy, c.z + c.tx * d]; };
+  const quad = (sA, sB, dA, dB, dy, col) => g.quad(P(sA, dA, dy), P(sA, dB, dy), P(sB, dB, dy), P(sB, dA, dy), col);
+  const { s0, s1, d0, d1, side } = lane;
+  const dIn0 = side > 0 ? d0 : d1 - 0.3, dIn1 = side > 0 ? d0 + 0.3 : d1;
+  const dOut0 = side > 0 ? d1 - 0.22 : d0, dOut1 = side > 0 ? d1 : d0 + 0.22;
+  // Exact 14 m x 4 m live ticket rectangle rails along inner & outer lateral boundaries
+  const segs = 8, ds = lane.len / segs;
+  for (let i = 0; i < segs; i++) {
+    const a = s0 + i * ds, b = s0 + (i + 1) * ds, col = i % 2 === 0 ? gold : ink;
+    quad(a, b, dIn0, dIn1, 0.036, col);
+    quad(a, b, dOut0, dOut1, 0.036, col);
+  }
+  // Short notched entry & exit limit ticks across exact [d0, d1] width
+  for (const [t0, t1] of [[s0, s0 + 0.65], [s1 - 0.65, s1]]) {
+    quad(t0, t1, d0, d1, 0.038, ink);
+    for (let k = 0; k < 3; k++) {
+      const a = d0 + 0.25 + k * 1.25, b = a + 0.95, cut = a + 0.68;
+      quad(t0 + 0.1, t1 - 0.1, a, cut, 0.043, gold);
+      quad(t0 + 0.1, t1 - 0.1, cut, b, 0.043, stub);
+    }
+  }
+  // Three-ticket road relief immediately ahead of lane entry (symmetric, reads cleanly in grayscale & Mirror)
+  const r0 = s0 - 2.6, r1 = s0 - 0.7, rMid = (d0 + d1) * 0.5;
+  quad(r0, r1, rMid - 1.55, rMid + 1.55, 0.036, ink);
+  for (let k = -1; k <= 1; k++) {
+    const cx = rMid + k * 0.96, a = cx - 0.38, b = cx + 0.38;
+    quad(r0 + 0.16, r0 + 1.28, a, b, 0.042, gold);
+    quad(r0 + 1.28, r1 - 0.16, a, b, 0.042, stub);
+    quad(r0 + 0.52, r0 + 0.72, a + 0.08, b - 0.08, 0.045, rust);
+  }
+  // Low roadside three-ticket relief sign + compact curb limit posts outside booth/judge sightline
+  const cSign = track.at(lane.signS), yawSign = Math.atan2(cSign.tx, cSign.tz);
+  buildProp('ticketSign', g, sidePt(lane.signS, side, 0.35, 0.65, 1), yawSign, 1);
+  const c0 = track.at(s0), yaw0 = Math.atan2(c0.tx, c0.tz);
+  buildProp('ticketPost', g, sidePt(s0, side, 0.2, 0.4, 1), yaw0, 1);
+  return lane;
+}
+
 export class Fx {
   constructor(THREE, scene) {
     this.T = THREE; this.scene = scene;
@@ -167,6 +216,8 @@ export class Fx {
   setRace(race, track) {
     // judge booths placed this race: [x, z] (main.js clears crowds and trees around them)
     this.booths = [];
+    this.ticketLanes = [];
+    this.featherCount = 0;
     this.checkerS = checkerSForRace(race, track);
     this.finishCones = [];
     // seeded spray so review captures repeat exactly (a fresh sequence per race)
@@ -208,12 +259,15 @@ export class Fx {
       this.booths.push([p[0], p[2]]);
       buildProp('judge', g, p, yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2), 1);
       buildProp('flag', g, sidePt(j.s + j.len / 2, side, 0.2, 0.4, 1), yaw, 1);
+      this.featherCount += 2;
+      this.ticketLanes.push(addTicketLane(g, track, j, sidePt));
     }
     for (const st of (race.row && race.row.stops) || []) {
       const c = track.at(st.s), yaw = Math.atan2(c.tx, c.tz);
       for (const side of [-1, 1]) for (const ds of [-st.len / 2, st.len / 2]) {
         if (side < 0 && ds < 0) continue;
         buildProp('flag', g, sidePt(st.s + ds, side, 0.2, 0.4, 1), yaw, 1);
+        this.featherCount++;
       }
       const paint = hex('#F4F1EA');
       for (const ds of [-st.len / 2, st.len / 2]) {
@@ -224,6 +278,7 @@ export class Fx {
       const pj = sidePt(st.s, -1, 1.75, 3.4);
       this.booths.push([pj[0], pj[2]]);
       buildProp('judge', g, pj, yaw - Math.PI / 2, 1);
+      this.featherCount++;
     }
     // Rules of the Row & Badge finish: side cones flank the Exchange Street checker so the travel lane stays open
     if (race.row) {

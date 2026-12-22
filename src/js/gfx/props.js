@@ -192,6 +192,30 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
       }
       break;
     }
+    // low roadside three-ticket relief board at live circuit judge lane entrance (top 1.52 m clears rails, stays below judge sightline)
+    case 'ticketSign': {
+      const S = (v) => v * sc, bg = hex('#102339'), gold = hex('#F2C230'), stub = hex('#F4F1EA'), ink = hex('#2A1A10');
+      for (const lx of [-0.32, 0.32]) g.obox(T(lx, 0.44, 0), [S(0.04), S(0.44), S(0.04)], STEEL, yaw, { noBottom: true });
+      g.obox(T(0, 1.18, 0), [S(0.47), S(0.32), S(0.045)], bg, yaw);
+      for (const ly of [0.87, 1.49]) g.obox(T(0, ly, 0), [S(0.48), S(0.03), S(0.055)], stub, yaw);
+      for (const f of [-1, 1]) {
+        const zf = f * 0.055;
+        for (const tx of [-0.29, 0, 0.29]) {
+          g.obox(T(tx, 1.12, zf), [S(0.09), S(0.14), S(0.016)], gold, yaw);
+          g.obox(T(tx, 1.32, zf), [S(0.09), S(0.06), S(0.016)], stub, yaw);
+          g.obox(T(tx, 1.25, zf + f * 0.008), [S(0.092), S(0.016), S(0.01)], ink, yaw);
+        }
+      }
+      break;
+    }
+    // compact low curb-side ticket-lane limit tick post (0.78 m tall, outside booth/judge sightline)
+    case 'ticketPost': {
+      const S = (v) => v * sc, gold = hex('#F2C230'), ink = hex('#1C222B'), stub = hex('#F4F1EA');
+      g.obox(T(0, 0.28, 0), [S(0.07), S(0.28), S(0.07)], ink, yaw, { noBottom: true });
+      g.obox(T(0, 0.62, 0), [S(0.085), S(0.11), S(0.085)], gold, yaw);
+      g.obox(T(0, 0.76, 0), [S(0.09), S(0.03), S(0.09)], stub, yaw);
+      break;
+    }
     // eagle on a limestone pylon (Row main entrance)
     case 'eagle': {
       g.obox(T(0, 1.1, 0), [0.45, 1.1, 0.45], hex('#D9D2C2'), yaw);

@@ -40,12 +40,24 @@ function inlineCss(file, seen = new Set()) {
   const raw = read(file).replace(/@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/g, (m, rel) => {
     if (isRemote(rel)) throw new Error(`remote @import not allowed: ${rel} in ${file}`);
     return inlineCss(path.resolve(path.dirname(file), rel), seen);
-  });
-  return raw
-    .replace(/\/\*[\s\S]*?\*\//g, (c) => (/License/i.test(c) ? c : ''))
-    .replace(/^[ \t]+/gm, '')
-    .replace(/\n{2,}/g, '\n')
-    .trim();
+  }).replace(/\/\*[\s\S]*?\*\//g, (c) => (/License/i.test(c) ? c + '\n' : ''));
+  // Quote-safe CSS formatting trim (preserves strings, url() data URIs, and calc()/media spacing)
+  let out = '';
+  for (let i = 0; i < raw.length;) {
+    const c = raw[i];
+    if (c === '"' || c === "'") { const end = skipQuoted(raw, i); out += raw.slice(i, end); i = end; continue; }
+    if (c === '/' && raw[i + 1] === '*') { const end = raw.indexOf('*/', i + 2); const e = end < 0 ? raw.length : end + 2; out += raw.slice(i, e); i = e; continue; }
+    let j = i;
+    while (j < raw.length && raw[j] !== '"' && raw[j] !== "'" && !(raw[j] === '/' && raw[j + 1] === '*')) j++;
+    out += raw.slice(i, j)
+      .replace(/[ \t]*\n[ \t]*/g, '\n')
+      .replace(/\n{2,}/g, '\n')
+      .replace(/[ \t]*([{};])[ \t]*/g, '$1')
+      .replace(/;[ \t\n]*\}/g, '}')
+      .replace(/,\s+/g, ',');
+    i = j;
+  }
+  return out.trim();
 }
 
 // Skip a '…' / "…" string or a `…${…}…` template starting at code[i]; returns the index just past it.
@@ -84,13 +96,13 @@ function blankLiterals(code) {
   return out;
 }
 
-// Whole-line // comments and leading indentation removed from module code: dead weight in a built page.
+// Whole-line // comments, blank lines and leading indentation removed from module code: dead weight in a built page.
 // Scans like blankLiterals, so strings and multi-line templates are left alone; trailing comments stay.
 function stripLineComments(code) {
   let out = '', lineStart = true;
   for (let i = 0; i < code.length;) {
     const c = code[i];
-    if (c === '\n') { out += c; lineStart = true; i++; continue; }
+    if (c === '\n') { if (!lineStart) { out += c; lineStart = true; } i++; continue; }
     if (lineStart && (c === ' ' || c === '\t')) { i++; continue; }
     if (lineStart && c === '/' && code[i + 1] === '/') {
       const nl = code.indexOf('\n', i);

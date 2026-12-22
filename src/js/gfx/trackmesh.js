@@ -11,6 +11,9 @@ import { VERGE, LIMIT } from '../sim/track.js';
 import { buildProp, PROP_KIND } from './props.js';
 import { buildBrickFlora, buildGroundDressing } from './bricktrees.js';
 
+// Tall blue feather flags are reserved exclusively for live judge stands and Row stops in fx.js.
+export const staticPropType = (type) => (type === 'flag' ? 'pennant' : type);
+
 // samples per chunk
 const CHUNK = 60;
 const SURF_TEX = ['asphalt', 'brick', 'concrete', 'dirt', 'dirt', 'concrete'];
@@ -288,7 +291,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
           glaze: geoFor('glaze', () => mat({ gloss: 0.96, nearFade: true }), ch),
         } : legBot ? { legBot } : null;
       const propGloss = env.noStartLine ? 0.38 : 0.65;
-      buildProp(p.type, geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch), [px, py, pz], p.yaw, p.sc || 1, glow);
+      buildProp(staticPropType(p.type), geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch), [px, py, pz], p.yaw, p.sc || 1, glow);
       if (night && p.type === 'lamp') pools.push([px, py, pz]);
     }
   }
