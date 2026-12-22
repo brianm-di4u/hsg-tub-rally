@@ -37,10 +37,15 @@ const safeStyle = (s) => s.replace(/<\/style/gi, '<\\/style');
 function inlineCss(file, seen = new Set()) {
   if (seen.has(file)) return '';
   seen.add(file);
-  return read(file).replace(/@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/g, (m, rel) => {
+  const raw = read(file).replace(/@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/g, (m, rel) => {
     if (isRemote(rel)) throw new Error(`remote @import not allowed: ${rel} in ${file}`);
     return inlineCss(path.resolve(path.dirname(file), rel), seen);
   });
+  return raw
+    .replace(/\/\*[\s\S]*?\*\//g, (c) => (/License/i.test(c) ? c : ''))
+    .replace(/^[ \t]+/gm, '')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
 }
 
 // Skip a '…' / "…" string or a `…${…}…` template starting at code[i]; returns the index just past it.

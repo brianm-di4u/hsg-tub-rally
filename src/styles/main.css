@@ -375,6 +375,7 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
 
 /* loop 6: the minimap and the water gauge on the same opaque slate tiles as the lap and place readouts */
 .hud-map, .hud-water { background: rgba(16,30,48,0.88); border: 3px solid var(--ink); border-radius: 8px; box-shadow: inset 0 3px 0 rgba(255,255,255,0.18), inset 0 -4px 0 rgba(0,0,0,0.35), 0 3px 0 rgba(0,0,0,0.35); opacity: 1; }
+.hud-volume.refilling .hud-water { border-color: #71DDF0; box-shadow: inset 0 0 0 2px #E9FBFF, 0 3px 0 rgba(0,0,0,0.35); }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .hud-map { top: 92px; } }
 
 /* loop 6: callouts are slate plates with a stud row, like the menus and the judge-task sign */

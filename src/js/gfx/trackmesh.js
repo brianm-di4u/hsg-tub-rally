@@ -29,6 +29,17 @@ const SURF_TINT = [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [0.8, 0.9, 1], [0
 
 function hash(i, s = 0) { let h = (i * 374761393 + s * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 
+export function circuitRefills(track) {
+  if (!track || track.json?.arena || track.json?.env?.noStartLine) return [];
+  const out = [];
+  for (const zn of track.zones || []) {
+    if (zn.type !== 'refill' || zn.full) continue;
+    const signed = zn.d0 != null && zn.d1 != null;
+    out.push({ zn, signed, side: signed ? (zn.d0 < 0 ? -1 : 1) : 0, spans: track.zoneSpans(zn), entryS: zn.s0, exitS: zn.s1 });
+  }
+  return out;
+}
+
 export function buildTrackWorld(THREE, track, env = {}) {
   const group = new THREE.Group();
   group.name = 'world';
@@ -299,6 +310,67 @@ export function buildTrackWorld(THREE, track, env = {}) {
         for (const spS of [span0 + 2.2, (span0 + span1) / 2, span1 - 2.2]) {
           const c = track.at(spS), dSp = -(c.wl + 0.55), q = P(c, dSp, 0);
           buildProp('spout', propG, q, Math.atan2(c.tx, c.tz), 1);
+        }
+      }
+    }
+  } else {
+    // ordinary circuit refills (all 11 public circuit zones): shallow wet tile strip, pale scalloped cutoff & end sills,
+    // and paired filled-pail markers from normalized spans/lateral bounds inside the existing paint and props batches
+    const wetA = hex('#2478A8'), wetB = hex('#2E8FC4'), foam = hex('#E9FBFF'), aqua = hex('#4FA9D8');
+    for (const rf of circuitRefills(track)) {
+      const { zn, signed, side, spans, entryS, exitS } = rf;
+      const clampX = (c, d0, d1) => [Math.max(d0, -c.wl + 0.64), Math.min(d1, c.wr - 0.64)];
+      for (const [span0, span1] of spans) {
+        for (let s0 = span0; s0 < span1 - 0.01; s0 += 2) {
+          const s1 = Math.min(span1, s0 + 2), ch = Math.min(nChunks - 1, Math.floor(s0 / step / CHUNK));
+          const paint = geoFor('paint', () => mat({ gloss: 0.6 }), ch);
+          const c0 = track.at(s0), c1 = track.at(s1), alt = Math.floor(s0 / 2) % 2 === 0;
+          const onCheck = s0 < 2.2 && s1 > 0;
+          if (signed) {
+            const [l0, r0] = clampX(c0, zn.d0, zn.d1), [l1, r1] = clampX(c1, zn.d0, zn.d1);
+            if (r0 > l0 + 0.2 && r1 > l1 + 0.2) {
+              paint.quad(P(c0, l0, 0.018), P(c0, r0, 0.018), P(c1, r1, 0.018), P(c1, l1, 0.018), alt ? wetA : wetB);
+              if (!onCheck) {
+                const a0 = side < 0 ? r0 - 0.36 : l0, b0 = side < 0 ? r0 : l0 + 0.36;
+                const a1 = side < 0 ? r1 - 0.36 : l1, b1 = side < 0 ? r1 : l1 + 0.36;
+                paint.quad(P(c0, a0, 0.028), P(c0, b0, 0.028), P(c1, b1, 0.028), P(c1, a1, 0.028), alt ? foam : aqua);
+              }
+            }
+          } else {
+            for (const [a0, b0, a1, b1] of [[-c0.wl + 0.64, -0.26, -c1.wl + 0.64, -0.26], [0.26, c0.wr - 0.64, 0.26, c1.wr - 0.64]]) {
+              paint.quad(P(c0, a0, 0.018), P(c0, b0, 0.018), P(c1, b1, 0.018), P(c1, a1, 0.018), alt ? wetA : wetB);
+            }
+            if (!onCheck) {
+              for (const [a0, b0, a1, b1] of [[-c0.wl + 0.64, -c0.wl + 1.02, -c1.wl + 0.64, -c1.wl + 1.02], [c0.wr - 1.02, c0.wr - 0.64, c1.wr - 1.02, c1.wr - 0.64]]) {
+                paint.quad(P(c0, a0, 0.028), P(c0, b0, 0.028), P(c1, b1, 0.028), P(c1, a1, 0.028), alt ? foam : aqua);
+              }
+            }
+          }
+        }
+      }
+      // stepped pale scalloped entry & exit lips and filled-pail markers (paired on both sides for full-width runoff)
+      for (const [endS, markS] of [[entryS, entryS], [track.wrapS(exitS - 1.2), exitS]]) {
+        const ch = Math.min(nChunks - 1, Math.floor(endS / step / CHUNK));
+        const paint = geoFor('paint', () => mat({ gloss: 0.6 }), ch);
+        const propG = geoFor('props', () => mat({ gloss: 0.65, nearFade: true }), ch);
+        const c0 = track.at(endS), c1 = track.at(track.wrapS(endS + 1.2));
+        const bands = signed ? [clampX(c0, zn.d0, zn.d1).concat(clampX(c1, zn.d0, zn.d1))]
+          : [[-c0.wl + 0.64, -0.26, -c1.wl + 0.64, -0.26], [0.26, c0.wr - 0.64, 0.26, c1.wr - 0.64]];
+        for (const [l0, r0, l1, r1] of bands) {
+          const segs = 4;
+          for (let k = 0; k < segs; k++) {
+            const a0 = l0 + ((r0 - l0) * k) / segs, b0 = l0 + ((r0 - l0) * (k + 1)) / segs;
+            const a1 = l1 + ((r1 - l1) * k) / segs, b1 = l1 + ((r1 - l1) * (k + 1)) / segs;
+            paint.quad(P(c0, a0, 0.03), P(c0, b0, 0.03), P(c1, b1, 0.03), P(c1, a1, 0.03), k % 2 === 0 ? foam : aqua);
+          }
+        }
+        const cm = track.at(markS), yaw = Math.atan2(cm.tx, cm.tz);
+        for (const sd of signed ? [side] : [-1, 1]) {
+          const w = sd > 0 ? cm.wr : cm.wl, lim = sd > 0 ? cm.limR : cm.limL;
+          const onR = track.isStreetRail(sd > 0 ? a.tr[cm.i] : a.tl[cm.i], sd > 0 ? a.vr[cm.i] : a.vl[cm.i]);
+          const dP = sd * (onR ? lim + 0.4 : w + 0.95);
+          const yP = onR ? track.heightAt(cm, sd * w) + 0.16 : track.heightAt(cm, dP);
+          buildProp('pailMark', propG, [cm.x - cm.tz * dP, yP, cm.z + cm.tx * dP], yaw, 1);
         }
       }
     }

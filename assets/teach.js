@@ -18,14 +18,26 @@
     if (id === 'auto') return 'Auto-push is on. Hold Brake to stop; change it in Settings.';
     if (id === 'slide') return `Hold ${t ? 'Hop' : p ? 'RB' : first(b, 'hop')} and steer to slide; let go for a boost.`;
     if (id === 'item') return t ? 'Tap Item to use your item.' : p ? 'Press LB to use your item.' : `Press ${first(b, 'item')} to use your item.`;
+    if (id === 'refill') return 'Wet edge and pail ahead: steer in to refill water.';
     return 'Keep 10 gallons or more for a Clean Finish.';
   }
+  const nearRefill = (c) => {
+    const tr = c.track;
+    if (!tr || !c.race || c.race.phase !== 'race' || c.race.battle || c.race.row) return false;
+    if (!c.me || c.me.water.gal >= c.me.water.cap - 2) return false;
+    return (tr.zones || []).some((z) => {
+      if (z.type !== 'refill' && z.type !== 'ford') return false;
+      const ds = tr.ds(c.me.s, z.s0);
+      return ds >= 18 && ds <= 85;
+    });
+  };
   // Each tip: when it may appear, when doing the thing dismisses it, and the longest it stays (seconds).
   const SEQ = [
     { id: 'goal', go: () => true, end: (c) => c.race.time > 0.3 && c.me.vf > 5, max: 7 },
     { id: 'auto', go: (c) => c.auto && c.dev === 'touch', end: (c) => c.brake, max: 5 },
     { id: 'slide', go: (c, T) => T.steerT > 0.5 && c.race.time > 2 && c.me.vf > 8 && !c.me.drift, end: (c) => !!c.me.drift || c.hop, max: 7 },
     { id: 'item', go: (c) => !!c.me.held, end: (c) => !c.me.held, max: 6 },
+    { id: 'refill', go: (c) => nearRefill(c), end: (c) => (c.me.water.refillFx || 0) > 0.15, max: 6 },
     { id: 'water', go: (c) => c.race.time > 4 && c.me.water.gal < 10, end: () => false, max: 5 },
   ];
   const T = { on: false, cur: null, said: null, shown: null, done: {}, age: 0, gap: 0, steerT: 0, el: null, txt: null, h: null, onSeen: null };

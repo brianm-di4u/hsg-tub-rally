@@ -193,7 +193,7 @@
   },
   {
    "on": "service",
-   "type": "flag",
+   "type": "pennant",
    "every": 9,
    "sides": [
     -1

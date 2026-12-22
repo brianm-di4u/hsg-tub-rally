@@ -142,6 +142,37 @@ export function buildProp(type, g, p, yaw, sc = 1, glow = null) {
       g.obox(T(-0.82, 0.1, 0), [S(0.26), S(0.06), S(0.3)], foam, yaw);
       break;
     }
+    // short forked parade pennant (decorative festival bunting, distinct from tall blue judge feather flags)
+    case 'pennant': {
+      const S = (v) => v * sc, gold = hex('#F2C230'), red = hex('#C8322A'), dk = mul(gold, 0.82), rdk = mul(red, 0.82);
+      g.cyl([x, y, z], S(0.035), S(0.03), S(2.15), 4, STEEL);
+      g.ball([x, y + S(2.18), z], S(0.06), gold, 5, 3);
+      const t0 = T(0, 2.06, 0), m0 = T(0, 1.76, 0), b0 = T(0, 1.46, 0);
+      const t1 = T(0.88, 1.98, 0), notch = T(0.54, 1.76, 0), b1 = T(0.88, 1.54, 0);
+      g.tri(t0, m0, t1, gold); g.tri(m0, notch, t1, gold);
+      g.tri(t1, m0, t0, dk); g.tri(t1, notch, m0, dk);
+      g.tri(m0, b0, b1, red); g.tri(m0, b1, notch, red);
+      g.tri(b1, b0, m0, rdk); g.tri(notch, b1, m0, rdk);
+      break;
+    }
+    // compact water-station marker: low dark-backed pale filled-pail silhouette + grounded 0.44 m bucket at base
+    case 'pailMark': {
+      const S = (v) => v * sc, bg = hex('#102339'), pale = hex('#E9FBFF'), aqua = hex('#4FA9D8');
+      for (const lx of [-0.26, 0.26]) g.obox(T(lx, 0.32, 0), [S(0.04), S(0.32), S(0.04)], STEEL, yaw, { noBottom: true });
+      g.obox(T(0, 1.0, 0), [S(0.4), S(0.38), S(0.045)], bg, yaw);
+      for (const ly of [0.64, 1.36]) g.obox(T(0, ly, 0), [S(0.41), S(0.03), S(0.055)], pale, yaw);
+      for (const f of [-1, 1]) {
+        const zf = f * 0.055;
+        // filled pail profile: tapered pail body, bright aqua water fill, raised bail handle
+        g.obox(T(0, 0.86, zf), [S(0.18), S(0.14), S(0.015)], pale, yaw);
+        g.obox(T(0, 0.99, zf), [S(0.22), S(0.055), S(0.018)], aqua, yaw);
+        g.obox(T(0, 1.06, zf), [S(0.24), S(0.025), S(0.018)], pale, yaw);
+        for (const sx of [-1, 1]) g.obox(T(sx * 0.19, 1.15, zf), [S(0.025), S(0.09), S(0.015)], pale, yaw);
+        g.obox(T(0, 1.24, zf), [S(0.21), S(0.028), S(0.015)], pale, yaw);
+      }
+      buildProp('bucket', g, T(0, 0, -0.34), yaw, sc);
+      break;
+    }
     // eagle on a limestone pylon (Row main entrance)
     case 'eagle': {
       g.obox(T(0, 1.1, 0), [0.45, 1.1, 0.45], hex('#D9D2C2'), yaw);

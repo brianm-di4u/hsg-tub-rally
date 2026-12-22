@@ -12,7 +12,7 @@ const ACC_GAIN = 0.04;
 const SPILL_K = 4;
 
 export function makeWater(capGal) {
-  return { gal: capGal, cap: capGal, tf: 0, tr: 0, vf: 0, vr: 0, spilled: 0, refilled: 0, spillFx: 0, dryT: 0, bySource: { refill: 0, crowd: 0, ford: 0, item: 0 } };
+  return { gal: capGal, cap: capGal, tf: 0, tr: 0, vf: 0, vr: 0, spilled: 0, refilled: 0, spillFx: 0, refillFx: 0, dryT: 0, bySource: { refill: 0, crowd: 0, ford: 0, item: 0 } };
 }
 
 // aF / aR: acceleration of the tub along its forward and right axes (m/s²).
@@ -36,6 +36,7 @@ export function stepWater(w, aF, aR, stats, dt) {
   }
   if (spill > 0) removeWater(w, spill);
   w.spillFx = Math.max(0, w.spillFx - dt * 2);
+  w.refillFx = Math.max(0, (w.refillFx || 0) - dt * 2.2);
   if (w.gal <= 0.01) w.dryT += dt; else w.dryT = 0;
   return spill;
 }
@@ -53,6 +54,7 @@ export function addWater(w, gal, source = '') {
   w.gal += g;
   w.refilled += g;
   if (source && w.bySource) w.bySource[source] = (w.bySource[source] || 0) + g;
+  if (g > 0 && (source === 'refill' || source === 'ford')) w.refillFx = Math.min(1, (w.refillFx || 0) + Math.min(0.65, g * 4));
   return g;
 }
 
