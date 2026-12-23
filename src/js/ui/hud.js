@@ -223,8 +223,14 @@ export class Hud {
         }
       }
     }
-    const parShow = this.par != null || arena;
-    const parText = this.par != null ? 'GOLD' : arena ? gapTxt : 'GOLD';
+    const rowMode = !!race.row;
+    const rowStopsTxt = rowMode
+      ? (race.row.stopsOn && race.row.stops.length
+        ? `STOPS ${race.row.stops.filter((_, j) => me.stopDone?.[j]).length}/${race.row.stops.length}`
+        : '0 STOPS')
+      : '';
+    const parShow = this.par != null || arena || rowMode;
+    const parText = this.par != null ? 'GOLD' : arena ? gapTxt : rowMode ? rowStopsTxt : 'GOLD';
     if (parShow !== L.parShow || parText !== L.parText) {
       L.parShow = parShow; L.parText = parText;
       el.parL.textContent = parText;

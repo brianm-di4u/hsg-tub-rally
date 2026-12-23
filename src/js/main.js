@@ -32,7 +32,7 @@ import { TEAMS, TEAM_BY_ID, CLASSES } from './data/teams.js';
 import { haptic, setHaptics, stopHaptics } from './ui/haptics.js';
 import { initInput, initTouch, releaseTouch, releaseAllInputs, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, canSkipTipCode, READING_SCREENS, I as INPUT } from './ui/input.js';
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
-import { Hud } from './ui/hud.js';
+import { Hud, fmtTime } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
 import { availableTeam, loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
 import { initAudio, setAudio, wakeAudio, sfx, sfxPan, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
@@ -689,20 +689,27 @@ function resumeCountdown(dt) {
 
 function pauseGoalFor(r, o) {
   const cls = CLASSES[r.classId]?.name || CLASSES.soak.name;
+  const me = r.player >= 0 ? r.karts[r.player] : null;
   if (r.battle) {
-    const me = r.karts[r.player];
-    if (me?.out) return `${cls} · OUT · Watch to the end for placement points.`;
+    if (me?.out) return `Water Fight · ${cls} · OUT · Watch to the end for placement points (8 to 1).`;
     const left = r.karts.filter((k) => !k.out).length;
-    return `${cls} · Survive above 0.2 gal · ${left} left · ${Math.round(me ? me.water.gal : 0)} gal · Most water at 150 seconds wins.`;
+    const secs = Math.max(0, Math.ceil(r.battle.secs - Math.max(0, r.time)));
+    return `Water Fight · ${cls} · Survive above 0.2 gal · ${left} left · ${Math.round(me ? me.water.gal : 0)} gal · ${secs}s left · Most water at 150 seconds wins.`;
   }
   if (r.mode === 'row') {
-    if (o?.exhibition || !r.row?.stopsOn) return `Battle of the Badge · ${cls} · No judge stops · Finish first with 10+ gal and all 4 items.`;
-    return `Rules of the Row (${r.row?.label || 'Heat'}) · ${cls} · 3 judge stops · Finish first with 10+ gal and all 4 items, or DQ.`;
+    if (o?.exhibition || !r.row?.stopsOn) return `Battle of the Badge · ${cls} · No judge stops · Finish first with 10+ gal and all 4 items, or DQ.`;
+    const total = r.row.stops.length, done = r.row.stops.filter((_, j) => me?.stopDone?.[j]).length, rem = Math.max(0, total - done);
+    return `Rules of the Row (${r.row?.label || 'Heat'}) · ${cls} · ${rem} of ${total} judge ${rem === 1 ? 'stop' : 'stops'} left · Finish first with 10+ gal and all 4 items, or DQ.`;
   }
-  if (r.mode === 'timetrial') return `Time Trial · ${CLASSES.scald.name} · 3 laps, no items · Beat the staff ghost for Gold.`;
-  if (o?.daily) return `Daily Race (${o.daily}) · ${cls} · ${r.laps} laps · Local best by place, then time.`;
-  if (r.mode === 'gp') return `Grand Prix · ${cls} · Finish first for 10 pts (+1 Clean with 10+ gal and all 4 items).`;
-  return `Quick Race · ${cls} · ${r.laps} ${r.laps === 1 ? 'lap' : 'laps'} · Finish first with 10+ gal and all 4 items.`;
+  const lap = Math.max(1, Math.min(r.laps, me?.lap || 1));
+  if (r.mode === 'timetrial') {
+    const mt = medalTimes(r.trackId);
+    return `Time Trial · ${CLASSES.scald.name} · Lap ${lap}/${r.laps}, no items · Beat the staff ghost for Gold${mt ? ' (' + fmtTime(mt.gold) + ')' : ''} (best lap: laps 2–3).`;
+  }
+  if (o?.daily) return `Daily Race (${o.daily}) · ${cls} · Lap ${lap}/${r.laps} · Local best by place, then time.`;
+  if (r.mode === 'gp') return `Grand Prix · ${cls} · Lap ${lap}/${r.laps} · Finish first for 10 pts (+1 Clean bonus with 10+ gal and all 4 items; not DQ).`;
+  const isCustom = r.laps !== 3 || !!r.noItems || r.karts.length !== 8;
+  return `Quick Race${isCustom ? ' (Custom)' : ''} · ${cls} · Lap ${lap}/${r.laps} · Finish first${r.noItems ? ' (items off)' : ''}; 10+ gal & 4 items earn Clean (bonus badge, not DQ).${isCustom ? ' Custom setup is not kept as a local standard record.' : ''}`;
 }
 
 function togglePause(force) {
@@ -1060,7 +1067,7 @@ function onHeatDone(r) {
   const R = App.row, label = r.row.label, cid = R.classId || r.classId || App.flow.classId || 'soak';
   const me = r.results.find((x) => x.human);
   if (label === 'Battle of the Badge') {
-    show('rowResult', { results: r.results, title: 'BATTLE OF THE BADGE', msg: `Exhibition heat (${CLASSES[cid]?.name || 'Soak'}): fire, police and sheriff teams, no judge stops.`, next: { act: 'rowIntroBack', label: 'Back to the bracket' } });
+    show('rowResult', { results: r.results, stops: r.row.stops.length, title: 'BATTLE OF THE BADGE', msg: `Exhibition heat (${CLASSES[cid]?.name || 'Soak'}): fire, police and sheriff teams, no judge stops.`, next: { act: 'rowIntroBack', label: 'Back to the bracket' } });
     return;
   }
   R.heats.push(r);
@@ -1071,11 +1078,11 @@ function onHeatDone(r) {
     const myWin = humanWin(r);
     R.bracket.final = [heatWinner(r), heatWinner(oh)].filter(Boolean);
     const msg = myWin ? `You won your heat! ${heatWinner(oh) ? 'The other semifinal went to ' + teamName(heatWinner(oh)) + '.' : 'No one qualified in the other semifinal.'}` : me && me.dq ? `Disqualified: ${me.dq}.` : 'Out in the semifinal.';
-    show('rowResult', { results: r.results, title: myWin ? 'INTO THE FINAL!' : 'SEMIFINAL', msg, next: myWin ? { act: 'rowFinal', label: 'Race the final' } : { act: 'rowAwards', label: 'Final and awards' } });
+    show('rowResult', { results: r.results, stops: r.row.stops.length, title: myWin ? 'INTO THE FINAL!' : 'SEMIFINAL', msg, next: myWin ? { act: 'rowFinal', label: 'Race the final' } : { act: 'rowAwards', label: 'Final and awards' } });
   } else {
     R.bracket.champion = heatWinner(r);
     const won = humanWin(r);
-    show('rowResult', { results: r.results, title: won ? 'DIVISION CHAMPS!' : 'FINAL', msg: won ? 'You win the Division Cup!' : me && me.dq ? `Disqualified: ${me.dq}.` : `${teamName(R.bracket.champion)} take the Division Cup.`, next: { act: 'rowAwards', label: 'Awards ceremony' } });
+    show('rowResult', { results: r.results, stops: r.row.stops.length, title: won ? 'DIVISION CHAMPS!' : 'FINAL', msg: won ? 'You win the Division Cup!' : me && me.dq ? `Disqualified: ${me.dq}.` : `${teamName(R.bracket.champion)} take the Division Cup.`, next: { act: 'rowAwards', label: 'Awards ceremony' } });
   }
 }
 function teamName(id) { const t = TEAMS.find((x) => x.id === id); return t ? t.name : '–'; }
@@ -1358,7 +1365,7 @@ function settleRace(r) {
       if (A.trialResult?.medalNew) sfx('cheer');
       if (intent.leg) recordGp(intent.leg);
       if (r.mode === 'row') { setTimeout(() => { if (A.race === r) onHeatDone(r); }, window.__TEST__ ? 0 : 1200); return; }
-      setTimeout(() => { if (A.race !== r) return; show('results', { results: r.results, laps: r.laps, trackName: A.track.name, gp: r.mode === 'gp', newRecord: A.newRecord, mode: r.mode, trial: A.trialResult, daily: A.dailyResult, fact: nextFact(), custom: custom && !daily && r.mode === 'quick' }); if (A.newRecord || A.trialResult?.medalNew) sfx('record'); }, window.__TEST__ ? 0 : A.skipped ? 300 : 1500);
+      setTimeout(() => { if (A.race !== r) return; show('results', { results: r.results, laps: r.laps, trackName: A.track.name, gp: r.mode === 'gp', newRecord: A.newRecord, mode: r.mode, trial: A.trialResult, daily: A.dailyResult, fact: nextFact(), custom: custom && !A.raceOpts.daily && r.mode === 'quick' }); if (A.newRecord || A.trialResult?.medalNew) sfx('record'); }, window.__TEST__ ? 0 : A.skipped ? 300 : 1500);
     });
   }
 }

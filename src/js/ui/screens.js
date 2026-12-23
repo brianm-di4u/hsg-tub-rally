@@ -188,6 +188,8 @@ export class Screens {
         old.setAttribute('aria-expanded', next.getAttribute('aria-expanded'));
         p.querySelector('.race-opts').hidden = draft.content.querySelector('.race-opts').hidden;
       }
+      const oldNote = p.querySelector('.mode-note'), nextNote = draft.content.querySelector('.mode-note');
+      if (oldNote && nextNote) oldNote.textContent = nextNote.textContent;
       applyScroll(savedScroll);
       const focusTarget = (data.focus && p.querySelector(data.focus)) || (p.contains(document.activeElement) ? document.activeElement : null);
       if (focusTarget && typeof focusTarget.focus === 'function') {
@@ -335,7 +337,7 @@ function trialLines(t) {
   const next = t.medal >= 3 ? 'You beat the staff ghost.' : `Next medal: ${MEDAL_NAMES[t.medal + 1]} at ${fmtTime(t.medal === 2 ? m.gold : t.medal === 1 ? m.silver : m.bronze)}.`;
   return `<div class="trial-lines" role="status">
         <p>${t.medal ? `${medalChip(t.medal)} medal${t.medalNew ? ' <b class="clean">NEW</b>' : ''}` : 'No medal this run.'} ${next}</p>
-        <p>Fastest lap ${fmtTime(t.lap)}${t.lapBest ? ' <b class="clean">NEW</b>' : ''} · staff ghost ${fmtTime(m.gold)}, best lap ${fmtTime(t.parLap)}</p></div>`;
+        <p>Fastest lap ${fmtTime(t.lap)} (better of laps 2–3)${t.lapBest ? ' <b class="clean">NEW</b>' : ''} · staff ghost ${fmtTime(m.gold)}, best lap ${fmtTime(t.parLap)}</p></div>`;
 }
 
 // How to Play (S2-11): the controls of the device the player is using come first, the others fold away.
@@ -431,17 +433,27 @@ function resultCard(rows, mode, gp, trial, daily, custom, record) {
   const metric = (trial ? 'Your time' : 'You #' + me.place) + ' · ' + time;
   const misses = me.lost?.length ? 'missing ' + (ITEM_WORDS[me.lost[0]] || 'gear') : 'gear missing';
   const reason = me.clean ? 'Clean' : 'No Clean · ' + (me.dry ? 'under 10 gal' : misses);
-  if (daily) return finishCard(metric, 'Daily ' + daily.date + ' · ' + (daily.better ? 'new local best' : 'local best') + ' by place, then time');
-  if (trial) return finishCard(metric, (MEDAL_NAMES[trial.medal] || 'No medal') + (trial.trialBest ? ' · new trial best' : ' · Time Trial'));
+  if (daily) {
+    const bestTxt = daily.better ? 'new local best' : daily.local ? `best #${daily.local.place} (${fmtTime(daily.local.time)})` : 'local best';
+    const strk = daily.streak ? ` · ${days(daily.streak)} streak` : '';
+    return finishCard(metric, `Daily ${daily.date} · ${bestTxt} (place, then time)${strk}`);
+  }
+  if (trial) {
+    const m = trial.times;
+    const nxt = trial.medal >= 3 ? 'beat staff ghost' : m ? `${MEDAL_NAMES[trial.medal + 1]} ${fmtTime(trial.medal === 2 ? m.gold : trial.medal === 1 ? m.silver : m.bronze)}` : 'Time Trial';
+    return finishCard(metric, `${MEDAL_NAMES[trial.medal] || 'No medal'} · ${nxt}${trial.trialBest ? ' · new best' : ''}`);
+  }
   const status = gp ? pts(me.points) + ' this race' : custom ? 'Custom · no local record' : record ? 'New record' : 'Standard race';
   return finishCard(metric, status + ' · ' + reason);
 }
-function heatCard(rows, next) {
+function heatCard(rows, next, stops) {
   const me = rows.find(r => r.human);
   if (!me) return '';
+  const n = stops != null ? stops : (next.act === 'rowIntroBack' ? 0 : 3);
+  const stopTxt = n === 0 ? '0 stops' : `${n} stops`;
   const verdict = next.act === 'rowIntroBack' ? 'Badge exhibition'
     : next.act === 'rowFinal' ? 'Into the final' : me.place === 1 ? 'Division champion' : 'Heat complete';
-  return finishCard((me.dq ? 'DQ' : 'You #' + me.place) + (me.time == null ? '' : ' · ' + finishTime(me.time)), me.dq || verdict);
+  return finishCard((me.dq ? 'DQ' : 'You #' + me.place) + (me.time == null ? '' : ' · ' + finishTime(me.time)), (me.dq || verdict) + ' · ' + stopTxt);
 }
 function cupCard(rows, final, round) {
   const i = rows.findIndex(r => r.human), h = rows[i];
@@ -459,15 +471,18 @@ function cupStanding(rows, round, rounds) {
   const gap = rows[0].points - rows[me].points;
   const tied = !gap && rows[1] && rows[1].points === rows[0].points;
   const cmp = me > 0 ? rows[me] : rows[1];
-  const by = (rows[0].bribes || 0) > (cmp?.bribes || 0) ? ' on tickets' : ' in grid order';
-  const state = tied ? 'Tied on points. ' + TEAM_BY_ID[rows[0].team].name + ' lead' + by + '.'
+  const t0 = rows[0].bribes || 0, tc = cmp?.bribes || 0;
+  const by = t0 > tc ? ` on tickets (${t0} vs ${tc})` : ' in grid order';
+  const state = tied ? 'Tied on points. ' + (me === 0 ? 'You lead' : TEAM_BY_ID[rows[0].team].name + ' lead') + by + '.'
     : me === 0 ? (rows[1] ? `You lead by ${pts(rows[0].points - rows[1].points)}.` : 'You lead.') : `You are ${pts(gap)} behind the leader.`;
   const podium = me > 2 && rows[2] ? ` Third place has ${rows[2].points}.` : '';
-  // Maximum swing in a full field is 11 (first, Clean) minus 1 (eighth).
+  // Maximum swing in a full field is 11 (first, Clean) minus 1 (eighth) = 10 per leg.
   const max = (POINTS[0] + 1 - POINTS[POINTS.length - 1]) * left;
-  const win = !me ? '' : tied ? ' Finish ahead or win the ticket tie.'
-    : gap > max ? ' The lead is out of reach.' : gap === max ? ' Only a tie on points is in reach. Collect tickets.'
-    : ` To catch ${TEAM_BY_ID[rows[0].team].name}, outscore them by more than ${pts(gap)} over the last ${left === 1 ? 'race' : left + ' races'}.`;
+  const podReach = me > 2 && rows[2] && rows[2].points - rows[me].points <= max ? ' Aim for the top three.' : '';
+  const win = tied ? (me === 0 ? ' Keep collecting tickets or finish ahead to hold first.' : ' Finish ahead or win the ticket tie.')
+    : !me ? ''
+    : gap > max ? ` The lead is out of reach.${podReach}` : gap === max ? ' Only a tie on points is in reach. Collect tickets.'
+    : ` To catch ${TEAM_BY_ID[rows[0].team].name}, outscore them by more than ${pts(gap)}${me > 1 ? ' and pass the teams ahead' : ''} over the last ${left === 1 ? 'race' : left + ' races'}.`;
   return `<p class="clean-note" role="status">${state}${podium}${win} ${left} ${left === 1 ? 'race' : 'races'} to go: the top three win a Faucet trophy.</p>`;
 }
 
@@ -638,6 +653,7 @@ const TEMPLATES = {
       <table class="rtable" aria-label="Best times by course"><thead><tr><th>Course</th><th>Race best</th><th>Time Trial</th><th>Medal</th></tr></thead><tbody>
       ${courses.map((c) => { const t = (sv.trial || {})[c.id]; return `<tr><td>${c.name}</td><td>${raceCell(c.id)}</td><td>${timeCell(t)}</td><td>${t && t.medal ? medalChip(t.medal) : '–'}</td></tr>`; }).join('')}
       </tbody></table>
+      <p class="fineprint">Best lap compares flying laps (better of laps 2–3).</p>
       <h3>Daily Races, last 14 days</h3>
       <ol class="cal" aria-label="Daily Races played in the last 14 days">${cal.map((k) => { const d = sv.daily[k]; return `<li class="${d ? 'done' : ''} ${k === today ? 'today' : ''}" title="${dateLabel(k)}${d ? ': ' + ord(d.place) : ''}"><b>${+k.slice(8)}</b><i>${d ? ord(d.place) : ''}</i></li>`; }).join('')}</ol>
       <nav class="menu row">${btn('back', 'Back', 'autofocus data-back')}</nav>
@@ -646,7 +662,7 @@ const TEMPLATES = {
   help: (app) => `
 <div class="panel help" role="dialog" aria-label="How to play">
 <canvas data-pixel="HOW TO PLAY" data-scale="5"></canvas>
-<p class="sub long">Goal: cross the line first, with 10 gallons or more. Slide through turns for steam boosts.</p>
+<p class="sub long">Beat the field, the clock, or the surviving water total. Slide through turns for steam boosts.</p>
 <div class="help-cols">
 ${driveHelp(app.helpAll, app.save.settings.lefty)}
 <section><h3>The start</h3><ul>
@@ -655,12 +671,19 @@ ${driveHelp(app.helpAll, app.save.settings.lefty)}
 <section><h3>Keep your water</h3><ul>
 <li>Your tub starts full. Hard turns, slides, landings and hits slosh water out. Crowds' water blasters, refill buckets, fountains and creek fords top you up.</li>
 <li>More water is heavier: steadier, but slower to get going.</li>
-<li>Cross the line with <b>10 gallons or more</b> and all four attendant items for a <b>Clean Finish</b> bonus point.</li></ul></section>
+<li>Cross the line with <b>10 gallons or more</b> and all four attendant items for a <b>Clean Finish</b> (+1 bonus point in Grand Prix; in Rules of the Row, falling short is a DQ).</li></ul></section>
+<section><h3>Modes</h3><ul>
+<li><b>Grand Prix:</b> four-race cup scored by place points (10–1) plus 1 for Clean. Retained tickets break ties.</li>
+<li><b>Quick Race &amp; Daily:</b> standard 3-lap Quick keeps class bests (custom setups record timed results only). Daily runs a fixed 2-lap Soak race ranked locally by place, then time.</li>
+<li><b>Time Trial:</b> solo Scald, 3 laps, no items. Beat the staff ghost for Gold; best lap compares flying laps (laps 2–3).</li>
+<li><b>Rules of the Row &amp; Badge:</b> straight Central Avenue heats with 3 ordered judge stops (0 stops in Battle of the Badge). Under 10 gallons or missing gear at the line disqualifies.</li></ul></section>
 ${itemsHelp()}
 ${rivalsHelp()}
 <section><h3>Water Fight</h3><ul>
-<li>Eight tubs circle the plaza fountain. Item hits spill more water here, and 0.2 gallons or less puts you OUT.</li>
-<li>Drive through a marked wet fountain approach in either direction for a refill, then leave the zone to rearm. Spectators add a trickle. The last tub with water wins, or the fullest after 150 seconds. Ties favor the earlier grid spot.</li></ul></section>
+<li>Eight tubs circle the plaza fountain. Item hits spill more water here, and 0.2 gallons or less puts you OUT. No circuit tickets, judge lanes, gear pips or 10-gallon Clean Finish apply.</li>
+<li>Drive through a marked wet fountain approach in either direction for a +2.5 gal refill, then leave the zone to rearm. Outer spectators add only a passive 0.08 gal/s trickle.</li>
+<li>Fire Hose adds up to 12 gal (capped at tub capacity), and Water Blaster transfers 35% of the water sprayed from a tub ahead.</li>
+<li>The last tub with water wins, or the fullest after 150 seconds. Ties favor the earlier grid spot. Resolved finishes earn 8 to 1 placement points.</li></ul></section>
 <section><h3>The real rules</h3><ul>
 <li>Inspired by Hot Springs' World Championship Running of the Tubs (since 2006): a captain rides and steers, four bath attendants push, each carrying a towel, bath mat, soap or loofah mitt.</li>
 <li>Get hit and an attendant drops their item: everyone stops and runs once around the tub, just like rule 7.</li></ul></section>
@@ -706,14 +729,19 @@ ${rivalsHelp()}
       <nav class="menu">${Object.values(CLASSES).map((c, i) => `<button type="button" class="mbtn" data-act="${ok(c.id) ? 'cls' : 'locked'}" data-id="${c.id}" ${i === 1 ? 'autofocus' : ''} ${ok(c.id) ? '' : `data-why="${c.unlock || 'Win a cup'} to unlock ${c.name}." aria-disabled="true"`}>${c.name}${ok(c.id) ? '' : ` (${c.unlock || 'Win a cup'})`}<small class="cls-how">${c.how} Rivals at ${Math.round(c.ai * 100)}% pace.</small></button>`).join('')}${btn('back', 'Back', 'data-back')}</nav>
     </div>`;
   },
-  cups: (app, { built }) => `
+  cups: (app, { built }) => {
+    const cid = CLASSES[app.flow?.classId] ? app.flow.classId : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak';
+    const tm = TEAM_BY_ID[availableTeam(app.save, app.flow?.team || app.save.lastTeam)];
+    return `
     <div class="panel cups" role="dialog" aria-label="Choose a cup">
       <canvas data-pixel="CHOOSE A CUP" data-scale="4"></canvas>
+      <p class="sub">${tm.name} · ${CLASSES[cid].name} · 4-race cup</p>
       ${mirrorRow(app)}
       <div class="card-row">${CUPS.map((c, i) => { const n = c.tracks.filter((id) => built.includes(id)).length, open = app.save.unlocked.cups.includes(c.id); return `<button type="button" class="ccard" data-act="${n && open ? 'cup' : 'locked'}" data-id="${c.id}" ${i === 0 ? 'autofocus' : ''} ${open ? (n ? '' : 'data-why="Its courses are coming soon."') : `data-why="${c.unlock || 'Win a cup'} to unlock the ${c.name}." aria-disabled="true"`}><b>${c.name}</b><small>${c.blurb}</small><em>${!open ? `Locked: ${c.unlock || 'win a cup'}` : n ? `${n} of 4 courses ready` : 'courses coming soon'}</em></button>`; }).join('')}</div>
       ${cupPoints()}
       <nav class="menu row">${btn('back', 'Back', 'data-back')}</nav>
-    </div>`,
+    </div>`;
+  },
   // C4-04: a cup that can be continued is not replaced without asking; Keep is where the focus starts
   replaceCup: (app, { id, keptName, done, of, newName }) => `
     <div class="panel replace" role="alertdialog" aria-label="Start a new cup?" aria-describedby="rc-msg">
@@ -721,15 +749,22 @@ ${rivalsHelp()}
       <p class="sub long" id="rc-msg">Your ${keptName} is waiting after race ${done} of ${of}. Starting ${keptName === newName ? 'it again' : 'the ' + newName} replaces it.</p>
       <nav class="menu row">${btn('back', 'Keep my cup', 'autofocus data-back')}${btn('cupNew', 'Start new cup', `data-id="${id}"`)}</nav>
     </div>`,
-  courses: (app, { list, trial }) => { const cid = CLASSES[app.flow && app.flow.classId] ? app.flow.classId : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak'; return `
+  courses: (app, { list, trial }) => {
+    const cid = CLASSES[app.flow && app.flow.classId] ? app.flow.classId : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak';
+    const tm = TEAM_BY_ID[availableTeam(app.save, app.flow?.team || app.save.lastTeam)];
+    const s = app.save.settings, isCustom = s.raceLaps !== 3 || s.raceItems === false || s.raceRivals !== 7;
+    return `
     <div class="panel courses" role="dialog" aria-label="Choose a course">
       <canvas data-pixel="CHOOSE A COURSE" data-scale="4"></canvas>
-      ${trial ? `<p class="sub trial-note">Time Trial runs at ${CLASSES.scald.name} speed with no items.</p>` : ''}
+      ${trial
+        ? `<p class="sub trial-note">Time Trial runs at ${CLASSES.scald.name} speed with no items.</p><p class="sub mode-note">${tm.name} · 3 laps · Best lap compares flying laps (laps 2–3).</p>`
+        : `<p class="sub mode-note">${tm.name} · ${CLASSES[cid].name} · ${isCustom ? 'Custom setup (no local standard record)' : `Standard race (counts for ${CLASSES[cid].name} records)`}</p>`}
       ${mirrorRow(app)}
       ${trial ? '' : raceOptsRow(app)}
       <div class="card-row">${list.map((t, i) => { const best = bestFor(app.save, t.id, cid), tt = (app.save.trial || {})[t.id], mt = medalTimes(t.id); return `<button type="button" class="ccard postcard" data-act="course" data-id="${t.id}" ${i === 0 ? 'autofocus' : ''}><span class="pc-pic" aria-hidden="true" style="--a:${(SKY[t.id] || SKY['hill-wheatley'])[0]};--b:${(SKY[t.id] || SKY['hill-wheatley'])[1]}">${coursePostcardSvg(t.id)}</span><b>${t.name}</b><small>${t.blurb || ''}</small><i class="fact">${factFor(t.id).t}</i><em>${Math.round(t.length || 0)} m lap${(window.TR_INFO || {})[t.id] && window.TR_INFO[t.id].real ? ` · real streets ${(window.TR_INFO[t.id].real / 1000).toFixed(1)} km, compressed` : ''}${trial ? '' : best ? ` · best ${fmtTime(best.race)}${best.lap ? ` · lap ${fmtTime(best.lap)}` : ''}${CLASSES[best.cls] ? ` (${CLASSES[best.cls].name})` : ''}` : ` · no ${CLASSES[cid].name} time yet`}</em>${trial ? `<span class="tt">${tt ? `${medalChip(tt.medal)} <span>Best ${fmtTime(tt.race)}${tt.lap ? ` · lap ${fmtTime(tt.lap)}` : ''}</span>` : '<span>No time set yet</span>'}${mt ? `<span class="tgt">Gold ${fmtTime(mt.gold)} · Silver ${fmtTime(mt.silver)} · Bronze ${fmtTime(mt.bronze)}</span>` : ''}</span>` : ''}</button>`; }).join('')}</div>
       <nav class="menu row">${btn('back', 'Back', 'data-back')}</nav>
-    </div>`; },
+    </div>`;
+  },
   standings: (app, { rows, round, rounds, cupName, final, unsaved }) => `
     <div class="panel results standings" role="dialog" aria-label="Cup standings">
       <canvas data-pixel="${final ? 'FINAL STANDINGS' : 'STANDINGS'}" data-scale="5"></canvas>
@@ -779,10 +814,10 @@ ${rivalsHelp()}
       <nav class="menu row">${btn('rowStart', 'Start my heat', 'autofocus')}${btn('badge', 'Battle of the Badge')}${btn(choosing ? 'back' : 'quit', 'Back', 'data-back')}</nav>
     </div>`;
   },
-  rowResult: (app, { results, title, msg, next }) => `
+  rowResult: (app, { results, title, msg, next, stops }) => `
     <div class="panel results" role="dialog" aria-label="Heat result">
       <canvas data-pixel="${title}" data-scale="5"></canvas>
-      ${heatCard(results, next)}
+      ${heatCard(results, next, stops)}
       <p class="sub long">${msg}</p>
       ${results.filter(r => r.human && r.dq && r.lost?.length).map(r => `<p class="sub">Missing at the line · ${r.lost.map(id => ITEM_WORDS[id]).join(', ')}</p>`).join('')}
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th><th>Items</th><th></th></tr></thead><tbody>

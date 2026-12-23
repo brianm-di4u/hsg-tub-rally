@@ -13,9 +13,9 @@ export const ITEMS = {
   towel: { name: 'Towel Snap', kind: 'melee', tip: 'Snaps nearby tubs and swats shots away.' },
   jet: { name: 'Thermal Jet', kind: 'boost', tip: 'One burst of speed.' },
   jet3: { name: 'Triple Thermal Jet', kind: 'boost', uses: 3, tip: 'Three 1.5 s bursts. Each press refreshes the timer—space them out.' },
-  blaster: { name: 'Water Blaster', kind: 'spray', tip: 'Sprays the tub ahead and takes some water.' },
+  blaster: { name: 'Water Blaster', kind: 'spray', tip: 'Sprays the tub ahead and transfers 35% of the spilled water.' },
   bubble: { name: 'Bubble Bath', kind: 'guard', tip: 'Hits bounce off for three seconds.' },
-  hose: { name: 'Fire Hose', kind: 'boost', tip: 'Speed, extra water, and shoves tubs aside.' },
+  hose: { name: 'Fire Hose', kind: 'boost', tip: 'Speed, up to 12 gal of water (capped at capacity), and shoves tubs aside.' },
 };
 
 // odds by place (1st … 8th): the front gets defensive items, the back gets catch-up items
