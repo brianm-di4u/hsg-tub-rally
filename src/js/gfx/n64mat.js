@@ -7,8 +7,8 @@
 //  billboardMat instanced Y-axis billboards (trees, crowds): atlas frame per instance, alpha test, fog
 const T = () => window.THREE;
 
-export const FOG = { color: [0.79, 0.87, 0.91], near: 90, far: 330 };
-export const SUN = { dir: [0.4, 0.8, 0.3], amb: 0.55, diff: 0.6 };
+export const FOG = Object.freeze({ color: Object.freeze([0.79, 0.87, 0.91]), near: 90, far: 330 });
+export const SUN = Object.freeze({ dir: Object.freeze([0.4, 0.8, 0.3]), amb: 0.55, diff: 0.6 });
 const shared = { uFogColor: null, uFogNear: null, uFogFar: null, uSun: null, uAmb: null, uDiff: null, uTime: null, uLightTint: null };
 
 export function initMaterials() {
@@ -30,9 +30,10 @@ export function setFog(color, near, far) {
   shared.uFogFar.value = far;
 }
 export function setSun(dir, amb, diff) {
-  shared.uSun.value.set(dir[0], dir[1], dir[2]).normalize();
-  if (amb != null) shared.uAmb.value = amb;
-  if (diff != null) shared.uDiff.value = diff;
+  const d = dir || SUN.dir;
+  shared.uSun.value.set(d[0], d[1], d[2]).normalize();
+  shared.uAmb.value = amb ?? SUN.amb;
+  shared.uDiff.value = diff ?? SUN.diff;
 }
 export function setTime(t) { if (shared.uTime) shared.uTime.value = t; }
 // the shared fog, sun, time and tint uniforms (brickmat.js builds its materials on the same objects)

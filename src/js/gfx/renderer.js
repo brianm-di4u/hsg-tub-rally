@@ -41,6 +41,7 @@ export class Renderer {
     // ambient occlusion (High): requires WebGL2; uses actual context MSAA samples when available (native mode only)
     this.ssao = opts.ao && this.isWebGL2 ? new SSAO(THREE, { samples: this.hasMSAA ? Math.min(4, this.samples) : 0, strength: 0.85 }) : null;
     this._clearColor = null;
+    this._env = null;
   }
   _readCapabilities() {
     const raw = this.gl.getContext ? this.gl.getContext() : null;
@@ -58,6 +59,7 @@ export class Renderer {
     if (this.lowRT) { disposeOnce(this.lowRT, [OWNERS.SESSION]); this.lowRT = null; }
     if (this.ssao) { this.ssao.w = 0; this.ssao.h = 0; }
     if (this.shadow && this.shadow.rebuild) this.shadow.rebuild();
+    if (this._env) this.setEnv(this._env);
     this.resize(true);
   }
   _ensureLowBlit() {
@@ -114,22 +116,26 @@ export class Renderer {
     this.camera.updateProjectionMatrix();
     return true;
   }
-  setEnv(env) {
-    const THREE = this.THREE;
-    const fogC = env.fogColor || '#C9DFE8';
-    const fog = env.fog || [90, 330];
+  setEnv(env = {}) {
+    const THREE = this.THREE, e = env || {};
+    const fogC = e.fogColor || '#C9DFE8';
+    const fog = e.fog ? [e.fog[0], e.fog[1]] : [90, 330];
+    const sun = e.sun ? [e.sun[0], e.sun[1], e.sun[2]] : [...SUN.dir];
+    const amb = e.amb ?? SUN.amb, diff = e.diff ?? SUN.diff;
+    const sky = e.sky ? [e.sky[0], e.sky[1]] : ['#7FB6E0', '#D9ECF5'];
+    const ground = e.time === 'dusk' ? '#4A4556' : e.time === 'sunset' ? '#8C7652' : '#7E866A';
+    const lightTint = e.lightTint ? [...e.lightTint] : (e.time === 'dusk' ? [1.0, 0.8, 0.86] : e.time === 'sunset' ? [1.0, 0.86, 0.78] : [1, 1, 1]);
+    this._env = { fogColor: fogC, fog, sun, amb, diff, sky, time: e.time || 'day', lightTint };
     setFog(fogC, fog[0], fog[1]);
-    // Resolve complete lighting defaults on every course load so dusk/sunset overrides never leak into daylight returns
-    const sun = env.sun || SUN.dir;
-    setSun(sun, env.amb ?? SUN.amb, env.diff ?? SUN.diff);
+    setSun(sun, amb, diff);
     this.sunDir.fromArray(sun).normalize();
     this.shadowSoft = shadowSoft(this.sunDir.y);
     shadowUniforms().uShadowSoft.value = this.shadowSoft;
     // ambient and reflections: the sky above (between its zenith and horizon colours), the baseplate below (a muted
     // green: a saturated one tinted shaded buff walls olive)
-    const sky = env.sky || ['#7FB6E0', '#D9ECF5'], c = new THREE.Color(sky[0]).lerp(new THREE.Color(sky[1]), 0.55);
-    setHemi('#' + c.getHexString(), env.time === 'dusk' ? '#4A4556' : env.time === 'sunset' ? '#8C7652' : '#7E866A', sky[1]);
-    setLightTint(env.lightTint || (env.time === 'dusk' ? [1.0, 0.8, 0.86] : env.time === 'sunset' ? [1.0, 0.86, 0.78] : [1, 1, 1]));
+    const c = new THREE.Color(sky[0]).lerp(new THREE.Color(sky[1]), 0.55);
+    setHemi('#' + c.getHexString(), ground, sky[1]);
+    setLightTint(lightTint);
     this._clearColor = new THREE.Color(fogC);
     this.gl.setClearColor(this._clearColor, 1);
     this.camera.far = fog[1] + 60;

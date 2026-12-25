@@ -354,19 +354,28 @@ function errUI(f, d, retry) {
   host().prepend(b); b.scrollIntoView?.({ block: 'nearest' }); foc(r);
 }
 
+function courseEnv(json, tier) {
+  const tr = TIERS[tier] || TIERS.medium, env = { ...(json?.env || {}), boards: tr.boards, kit: tier !== 'low' };
+  const f = env.fog || [90, 330];
+  env.fog = [Math.min(f[0], tr.fogFar * 0.4), Math.min(f[1], tr.fogFar)];
+  return env;
+}
+
 export function loadCourse(id) {
   const A = App;
   applyTier(A.tier);
   const variant = matVariantKey();
-  if (A.track && A.track.id === id && A.worldTier === A.tier && A.world?.userData?.variant === variant) return A.track;
+  if (A.track && A.track.id === id && A.worldTier === A.tier && A.world?.userData?.variant === variant) {
+    A.renderer.setEnv(courseEnv(A.track.json, A.tier));
+    return A.track;
+  }
   const json = trackData(id);
   if (!json) throw new Error('track data missing: ' + id);
   const T = window.THREE, sc = A.renderer.scene;
   if (A.world) { sc.remove(A.world); disposeTree(A.world); }
   if (A.sky) { sc.remove(A.sky); disposeTree(A.sky); }
   A.track = new Track(json);
-  const tr = TIERS[A.tier], env = { ...(json.env || {}), boards: tr.boards, kit: A.tier !== 'low' };
-  if (env.fog) env.fog = [Math.min(env.fog[0], tr.fogFar * 0.4), Math.min(env.fog[1], tr.fogFar)];
+  const env = courseEnv(json, A.tier);
   A.renderer.setEnv(env); A.world = buildTrackWorld(T, A.track, env); A.worldTier = A.tier; A.builtTier = A.tier;
   A.world.userData.tier = A.tier; A.world.userData.variant = variant;
   // Hot Springs Mountain rises right behind Bathhouse Row: a peak in the ridge ring toward the Row's bathhouses
@@ -460,9 +469,7 @@ function applyTier(tier, forceResize = false) {
 
 function stepTierDown(down) {
   applyTier(down);
-  const TT = TIERS[App.tier];
-  const env = App.track?.json?.env || {};
-  App.renderer.setEnv({ ...env, fog: env.fog ? [Math.min(env.fog[0], TT.fogFar * 0.4), Math.min(env.fog[1], TT.fogFar)] : undefined });
+  App.renderer.setEnv(courseEnv(App.track?.json, App.tier));
   if (App.sky) App.sky.scale.setScalar(Math.min(1, (App.renderer.camera.far - 15) / 400));
 }
 
