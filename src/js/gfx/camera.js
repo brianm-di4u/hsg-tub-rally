@@ -43,14 +43,23 @@ export class ChaseCam {
     let cx = this.x - fx * this.dist, cz = this.z - fz * this.dist, cy = this.y + this.height;
     // keep the camera above the ground under it, and the line of sight to the tub clear of rising terrain
     if (opts.groundAt) {
-      const g = opts.groundAt(cx, cz); if (g != null && cy < g + 1.2) cy = g + 1.2;
-      const ty = this.y + 1.2;
-      for (const f of [0.25, 0.5, 0.75]) {
-        const px = cx + (this.x - cx) * f, pz = cz + (this.z - cz) * f, gh = opts.groundAt(px, pz);
-        const lineY = cy + (ty - cy) * f;
-        if (gh != null && gh + 0.9 > lineY) cy += (gh + 0.9 - lineY) / (1 - f);
+      const gKey = opts.groundKey ?? 0, c = this._gCache;
+      let targetCy;
+      if (c && c.fn === opts.groundAt && c.key === gKey && c.cx === cx && c.cz === cz && c.x === this.x && c.z === this.z && c.y === this.y && c.cy0 === cy) {
+        targetCy = c.cy;
+      } else {
+        const cy0 = cy;
+        const g = opts.groundAt(cx, cz, false); if (g != null && cy < g + 1.2) cy = g + 1.2;
+        const ty = this.y + 1.2;
+        for (const f of [0.25, 0.5, 0.75]) {
+          const px = cx + (this.x - cx) * f, pz = cz + (this.z - cz) * f, gh = opts.groundAt(px, pz, true);
+          const lineY = cy + (ty - cy) * f;
+          if (gh != null && gh + 0.9 > lineY) cy += (gh + 0.9 - lineY) / (1 - f);
+        }
+        targetCy = cy;
+        this._gCache = { fn: opts.groundAt, key: gKey, cx, cz, x: this.x, z: this.z, y: this.y, cy0, cy: targetCy };
       }
-      this.liftY = damp(this.liftY ?? cy, cy, 8, dt); cy = Math.max(cy, this.liftY);
+      this.liftY = damp(this.liftY ?? targetCy, targetCy, 8, dt); cy = Math.max(targetCy, this.liftY);
     }
     // shake and punch decay on the frame's real time (fxDt): a frozen review clock holds them, like every other effect
     const fxDt = opts.fxDt ?? dt;

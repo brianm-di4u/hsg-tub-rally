@@ -107,7 +107,7 @@ export function buildGroundDressing(THREE, items) {
   for (const [kind, geoFn, colours] of [['shrub', shrubGeo, ['#2F7A3A', PAL.green, '#3E8E3A', PAL.darkGreen]], ['flower', flowerGeo, FLOWERS], ['rock', rockGeo, null]]) {
     const list = items[kind] || [];
     if (!list.length) continue;
-    const geo = geoFn(THREE), mesh = new THREE.InstancedMesh(geo, worldMat({ pattern: 'studs', gloss: 0.5, instSlots: !!colours }), list.length);
+    const geo = geoFn(THREE), mesh = new THREE.InstancedMesh(geo, worldMat({ pattern: 'studs', gloss: kind === 'rock' ? 0.2 : 0.34, instSlots: !!colours }), list.length);
     list.forEach((p, i) => {
       q.setFromAxisAngle(up, p.yaw);
       m4.compose(v.set(p.x, p.y - 0.04, p.z), q, s.set(p.sc, p.sc * (0.85 + 0.3 * hash(i, 13)), p.sc));
@@ -142,7 +142,7 @@ export function buildBrickFlora(THREE, boards, track, opts = {}) {
     const geo = treeGeo(THREE, kind), T = TREES[kind];
     // canopy footprint radius at scale 1 (turned layers reach out to their corners)
     const reach = Math.max(...T.layers.map(([x, , z, w, , yaw]) => Math.hypot(x, z) + w * (yaw ? Math.SQRT2 : 1)));
-    const mesh = new THREE.InstancedMesh(geo, worldMat({ pattern: 'studs', gloss: 0.5, instSlots: true, nearFade: true }), list.length);
+    const mesh = new THREE.InstancedMesh(geo, worldMat({ pattern: 'studs', gloss: 0.34, instSlots: true, nearFade: true }), list.length);
     list.forEach((p, i) => {
       const sc = (p.sc || 1) * (0.85 + 0.3 * hash(i, 3));
       // the tree spots were laid out for flat painted cards: a canopy that would reach over the road keeps its height
@@ -207,7 +207,7 @@ export function buildBrickFlora(THREE, boards, track, opts = {}) {
     });
     const geo = fanGeo(THREE), n = fans.length;
     const skin = new Float32Array(n * 3), phase = new Float32Array(n);
-    const mesh = new THREE.InstancedMesh(geo, worldMat({ gloss: 0.55, instSlots: true, cheer: true }), n);
+    const mesh = new THREE.InstancedMesh(geo, worldMat({ gloss: 0.36, instSlots: true, cheer: true }), n);
     fans.forEach((f, i) => {
       q.setFromAxisAngle(up, f.yaw);
       m4.compose(v.set(f.x, f.y, f.z), q, s.set(1, 1, 1));
@@ -221,7 +221,7 @@ export function buildBrickFlora(THREE, boards, track, opts = {}) {
     mesh.name = 'crowd'; mesh.userData.caster = true;
     out.push({ mesh, count: n, tris: geo.attributes.position.count / 3 * n });
     if (barrier.count) {
-      const bm = new THREE.Mesh(barrier.build(THREE), worldMat({ gloss: 0.7 }));
+      const bm = new THREE.Mesh(barrier.build(THREE), worldMat({ gloss: 0.64 }));
       bm.name = 'crowd-barriers'; bm.userData.caster = true; bm.matrixAutoUpdate = false;
       out.push({ mesh: bm, count: 1, tris: barrier.count / 3 });
     }

@@ -21,13 +21,13 @@ const SURF_TEX = ['asphalt', 'brick', 'concrete', 'dirt', 'dirt', 'concrete'];
 // road surfaces as toy plates: colour, tile size (m) and pattern; dirt reads as a studded tan plate
 const SURF = {
   // a fine grain, no seams (plate seams read as cracks across the lanes)
-  asphalt: { col: '#55585A', tile: 8.96, pattern: 'grain', gloss: 0.32 },
+  asphalt: { col: '#55585A', tile: 8.96, pattern: 'grain', gloss: 0.24 },
   // 2 × 2 tiles
-  brick: { col: PAL.reddishBrown, tile: 0.56, pattern: 'tiles', gloss: 0.2 },
+  brick: { col: PAL.reddishBrown, tile: 0.56, pattern: 'tiles', gloss: 0.18 },
   // 4 × 4 tiles
-  concrete: { col: PAL.lightGrey, tile: 1.12, pattern: 'tiles', gloss: 0.2 },
+  concrete: { col: PAL.lightGrey, tile: 1.12, pattern: 'tiles', gloss: 0.18 },
   // Ouachita clay: smooth tiles, studs stay off the road
-  dirt: { col: '#B97A4A', tile: 1.12, pattern: 'tiles', gloss: 0.2 },
+  dirt: { col: '#B97A4A', tile: 1.12, pattern: 'tiles', gloss: 0.16 },
 };
 const SURF_TINT = [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [0.8, 0.9, 1], [0.95, 0.95, 0.95]];
 
@@ -159,6 +159,8 @@ export function buildTrackWorld(THREE, track, env = {}) {
   const rockCol = hex(snapPal(pal.rock || PAL.darkGrey)), sideCol = hex(snapPal(pal.sidewalk || PAL.tan));
   const curbCol = hex(snapPal(pal.curb || PAL.white)), wallCol = hex(snapPal(pal.wall || (env.wallTex === 'rock' ? PAL.darkGrey : PAL.lightGrey)));
   const mat = (o) => worldMat(o);
+  const paintMat = () => mat({ gloss: 0.5, vertGloss: true });
+  const propGloss = env.noStartLine ? 0.34 : 0.52;
   // how far side terrain may reach before it lands on another stretch of this road (the bake only checks legs
   // more than 70 m away along the course, so the two legs of a tight hairpin could overlap): step outward from
   // the edge and stop short of the first point whose nearest road is elsewhere and within its width
@@ -205,7 +207,8 @@ export function buildTrackWorld(THREE, track, env = {}) {
     }
     // --- lane paint on asphalt: dashed centre, solid edges
     if (sf === 0 && c0.wl + c0.wr > 9) {
-      const paint = geoFor('paint', () => mat({ gloss: 0.6 }), ch);
+      const paint = geoFor('paint', paintMat, ch);
+      paint.setGloss(0.5);
       if (Math.floor(s0 / 4) % 2 === 0) {
         const yel = hex(PAL.yellow);
         paint.quad(P(c0, -0.12, 0.02), P(c0, 0.12, 0.02), P(c1, 0.12, 0.02), P(c1, -0.12, 0.02), yel);
@@ -227,9 +230,11 @@ export function buildTrackWorld(THREE, track, env = {}) {
       if (verge === VERGE.CURB) {
         // curb face shares the per-chunk non-casting paint bucket (same flat vertex-coloured plastic) to save 4 street draws
         const yr0 = track.heightAt(c0, side * w0), yr1 = track.heightAt(c1, side * w1);
-        geo = geoFor('paint', () => mat({ gloss: 0.6 }), ch);
+        geo = geoFor('paint', paintMat, ch);
+        geo.setGloss(0.32);
         ord(PF(c0, side * w0, yr0), PF(c0, side * w0, yr0 + 0.16), PF(c1, side * w1, yr1 + 0.16), PF(c1, side * w1, yr1), curbCol);
-        geo = geoFor('sidewalk', () => mat({ pattern: 'tiles', uvScale: 2.5, tile: 0.56, gloss: 0.25 }), ch);
+        geo.setGloss(0.5);
+        geo = geoFor('sidewalk', () => mat({ pattern: 'tiles', uvScale: 2.5, tile: 0.56, gloss: 0.2 }), ch);
         const sw = env.noStartLine && side < 0 ? Math.min(4.5, Math.max(1.2, lim0 - w0 + 0.65)) : 4.5;
         const sA = PF(c0, side * w0, yr0 + 0.16), sB = PF(c0, side * (w0 + sw), yr0 + 0.16), sC = PF(c1, side * (w1 + sw), yr1 + 0.16), sD = PF(c1, side * w1, yr1 + 0.16);
         ord(sA, sB, sC, sD, null,
@@ -242,7 +247,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
       const baked = a.reachL ? Math.min(side > 0 ? a.reachR[i] : a.reachL[i], side > 0 ? a.reachR[j] : a.reachL[j]) : 60;
       const reach = env.noStartLine && side < 0 ? 0 : Math.min(baked, safeReach(i, side), safeReach(j, side));
       if (reach > 0.01) {
-        geo = geoFor('terrain', () => mat({ pattern: 'studs', gloss: 0.45 }), ch);
+        geo = geoFor('terrain', () => mat({ pattern: 'studs', gloss: 0.18 }), ch);
         for (let m = 0; m < offs.length - 1; m++) {
           const oA = Math.max(offs[m], 0), oB = Math.min(offs[m + 1], Math.max(reach, (verge === VERGE.CURB ? 4.6 : 2)));
           if (oB <= oA + 0.01) break;
@@ -269,7 +274,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
         }
       }
       if (track.isStreetRail(limType, verge) && !env.noWalls) {
-        geo = geoFor('rail', () => mat({ gloss: 0.7 }), ch);
+        geo = geoFor('rail', () => mat({ gloss: 0.64 }), ch);
         const y0 = track.heightAt(c0, side * w0) + 0.16, y1 = track.heightAt(c1, side * w1) + 0.16, wht = hex(PAL.white);
         const in0 = side * lim0, in1 = side * lim1, out0 = side * (lim0 + 0.1), out1 = side * (lim1 + 0.1);
         for (const [ry, rh] of [[0.5, 0.1], [0.9, 0.11]]) {
@@ -279,14 +284,14 @@ export function buildTrackWorld(THREE, track, env = {}) {
         }
         if (i % 2 === 0) { const pc = PF(c0, side * (lim0 + 0.06), y0); geo.obox([pc[0], y0 + 0.5, pc[2]], [0.06, 0.52, 0.06], hex(PAL.blue), Math.atan2(c0.tx, c0.tz)); }
       } else if (limType === LIMIT.WALL && !env.noWalls) {
-        geo = geoFor('wall', () => mat({ pattern: 'bricks', uvScale: 3, tile: 1.12, gloss: 0.45 }), ch);
+        geo = geoFor('wall', () => mat({ pattern: 'bricks', uvScale: 3, tile: 1.12, gloss: 0.24 }), ch);
         const h = env.wallH ?? (env.wallTex === 'rock' ? 3.2 : 0.9);
         const yb0 = track.heightAt(c0, side * lim0) - 0.3, yb1 = track.heightAt(c1, side * lim1) - 0.3;
         const inner0 = side * (lim0 + 0.15), inner1 = side * (lim1 + 0.15), outer0 = side * (lim0 + 0.6), outer1 = side * (lim1 + 0.6);
         ord(PF(c1, inner1, yb1), PF(c0, inner0, yb0), PF(c0, inner0, yb0 + h + 0.3), PF(c1, inner1, yb1 + h + 0.3), wallCol, [[s1 / 3, 0], [s0 / 3, 0], [s0 / 3, 0.4], [s1 / 3, 0.4]]);
         ord(PF(c0, inner0, yb0 + h + 0.3), PF(c0, outer0, yb0 + h + 0.3), PF(c1, outer1, yb1 + h + 0.3), PF(c1, inner1, yb1 + h + 0.3), mul(wallCol, 1.08), [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]]);
       } else if (limType === LIMIT.RAIL) {
-        geo = geoFor('rail', () => mat({ gloss: 0.7 }), ch);
+        geo = geoFor('rail', () => mat({ gloss: 0.64 }), ch);
         const y0 = track.heightAt(c0, side * lim0), y1 = track.heightAt(c1, side * lim1);
         const steel = hex(PAL.lightGrey);
         ord(PF(c1, side * (lim1 + 0.2), y1 + 0.5), PF(c0, side * (lim0 + 0.2), y0 + 0.5), PF(c0, side * (lim0 + 0.2), y0 + 0.85), PF(c1, side * (lim1 + 0.2), y1 + 0.85), steel);
@@ -354,9 +359,8 @@ export function buildTrackWorld(THREE, track, env = {}) {
           water: geoFor('ford', () => worldMat({ pattern: 'tiles', uvScale: 1, tile: 0.56, gloss: 0.95, transparent: true, alpha: 0.9, depthWrite: false, water: true }), ch),
           glaze: geoFor('glaze', () => mat({ gloss: 0.96, nearFade: true }), ch),
         } : legBot ? { legBot } : null;
-      const propGloss = env.noStartLine ? 0.38 : 0.65;
       buildProp(staticPropType(p.type), geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch), [px, py, pz], p.yaw, p.sc || 1, glow);
-      if (night && p.type === 'lamp') pools.push([px, py, pz]);
+      if (night && p.type === 'lamp') pools.push([px, py + 4.5 * (p.sc || 1), pz]);
     }
   }
   // creek fords (the sim's refill zones): a shallow sheet of clear blue tiles across the road and FORD_MARGIN past each
@@ -365,7 +369,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
     for (const [span0, span1] of track.zoneSpans(zn)) {
       const ch = Math.min(nChunks - 1, Math.floor(span0 / step / CHUNK));
       const water = geoFor('ford', () => worldMat({ pattern: 'tiles', uvScale: 1, tile: 0.56, gloss: 0.95, transparent: true, alpha: 0.95, depthWrite: false, water: true }), ch);
-      const rocks = geoFor('rocks', () => mat({ pattern: 'studs', gloss: 0.4 }), ch), blue = hex('#1E86C8'), grey = hex(PAL.darkGrey);
+      const rocks = geoFor('rocks', () => mat({ pattern: 'studs', gloss: 0.2 }), ch), blue = hex('#1E86C8'), grey = hex(PAL.darkGrey);
       for (let s0 = span0; s0 < span1 - 0.01; s0 += 1) {
         const s1 = Math.min(span1, s0 + 1), c0 = track.at(s0), c1 = track.at(s1), n = 6;
         const [L0, R0] = track.zoneLateral(zn, s0), [L1, R1] = track.zoneLateral(zn, s1);
@@ -373,8 +377,10 @@ export function buildTrackWorld(THREE, track, env = {}) {
           const a0 = L0 + ((R0 - L0) * k) / n, b0 = L0 + ((R0 - L0) * (k + 1)) / n, a1 = L1 + ((R1 - L1) * k) / n, b1 = L1 + ((R1 - L1) * (k + 1)) / n;
           water.quad(P(c0, a0, 0.08), P(c0, b0, 0.08), P(c1, b1, 0.08), P(c1, a1, 0.08), blue, [[a0, s0], [b0, s0], [b1, s1], [a1, s1]]);
         }
-        const edge = geoFor('paint', () => mat({ gloss: 0.6 }), ch), wht = hex(PAL.white);
+        const edge = geoFor('paint', paintMat, ch), wht = hex(PAL.white);
+        edge.setGloss(0.82);
         for (const [d0, d1, e0, e1] of [[-c0.wl, -c0.wl + 0.3, -c1.wl, -c1.wl + 0.3], [c0.wr - 0.3, c0.wr, c1.wr - 0.3, c1.wr]]) edge.quad(P(c0, d0, 0.11), P(c0, d1, 0.11), P(c1, e1, 0.11), P(c1, e0, 0.11), wht);
+        edge.setGloss(0.5);
       }
       for (let s0 = span0 - 2; s0 <= span1 + 2; s0 += 2.2) for (const side of [-1, 1]) {
         const c = track.at(s0), d = side * ((side > 0 ? c.wr : c.wl) + 2.2 + hash(Math.round(s0 * 10), side + 3) * 1.2);
@@ -391,9 +397,10 @@ export function buildTrackWorld(THREE, track, env = {}) {
       for (const [span0, span1] of track.zoneSpans(zn)) {
         const ch = Math.min(nChunks - 1, Math.floor(span0 / step / CHUNK));
         const water = geoFor('ford', () => worldMat({ pattern: 'tiles', uvScale: 1, tile: 0.56, gloss: 0.95, transparent: true, alpha: 0.9, depthWrite: false, water: true }), ch);
-        const paint = geoFor('paint', () => mat({ gloss: 0.65 }), ch);
-        const propG = geoFor('props', () => mat({ gloss: 0.38, nearFade: true }), ch);
+        const paint = geoFor('paint', paintMat, ch);
+        const propG = geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch);
         const [dL, dR] = track.zoneLateral(zn, span0);
+        paint.setGloss(0.84);
         for (let s0 = span0; s0 < span1 - 0.01; s0 += 1.25) {
           const s1 = Math.min(span1, s0 + 1.25), c0 = track.at(s0), c1 = track.at(s1);
           const l0 = Math.max(dL, -c0.wl), l1 = Math.max(dL, -c1.wl);
@@ -411,6 +418,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
             paint.quad(P(c0, a0, 0.065), P(c0, b0, 0.065), P(c1, b1, 0.065), P(c1, a1, 0.065), k % 2 === 0 ? foam : rim);
           }
         }
+        paint.setGloss(0.5);
         // three brick fountain spouts along the inner wall of each marked approach
         for (const spS of [span0 + 2.2, (span0 + span1) / 2, span1 - 2.2]) {
           const c = track.at(spS), dSp = -(c.wl + 0.55), q = P(c, dSp, 0);
@@ -419,8 +427,8 @@ export function buildTrackWorld(THREE, track, env = {}) {
       }
     }
   } else {
-    // ordinary circuit refills (all 11 public circuit zones): shallow wet tile strip, pale scalloped cutoff & end sills,
-    // and paired filled-pail markers from normalized spans/lateral bounds inside the existing paint and props batches
+    // ordinary circuit refills (all 11 public circuit zones): shallow wet tile strip (high gloss via VERT_GLOSS),
+    // pale scalloped cutoff & end sills, and paired filled-pail markers inside existing paint and props batches
     const wetA = hex('#2478A8'), wetB = hex('#2E8FC4'), foam = hex('#E9FBFF'), aqua = hex('#4FA9D8');
     for (const rf of circuitRefills(track)) {
       const { zn, signed, side, spans, entryS, exitS } = rf;
@@ -428,13 +436,15 @@ export function buildTrackWorld(THREE, track, env = {}) {
       for (const [span0, span1] of spans) {
         for (let s0 = span0; s0 < span1 - 0.01; s0 += 2) {
           const s1 = Math.min(span1, s0 + 2), ch = Math.min(nChunks - 1, Math.floor(s0 / step / CHUNK));
-          const paint = geoFor('paint', () => mat({ gloss: 0.6 }), ch);
+          const paint = geoFor('paint', paintMat, ch);
           const c0 = track.at(s0), c1 = track.at(s1), alt = Math.floor(s0 / 2) % 2 === 0;
           const onCheck = s0 < 2.2 && s1 > 0;
           if (signed) {
             const [l0, r0] = clampX(c0, zn.d0, zn.d1), [l1, r1] = clampX(c1, zn.d0, zn.d1);
             if (r0 > l0 + 0.2 && r1 > l1 + 0.2) {
+              paint.setGloss(0.86);
               paint.quad(P(c0, l0, 0.026), P(c0, r0, 0.026), P(c1, r1, 0.026), P(c1, l1, 0.026), alt ? wetA : wetB);
+              paint.setGloss(0.5);
               if (!onCheck) {
                 const a0 = side < 0 ? r0 - 0.36 : l0, b0 = side < 0 ? r0 : l0 + 0.36;
                 const a1 = side < 0 ? r1 - 0.36 : l1, b1 = side < 0 ? r1 : l1 + 0.36;
@@ -442,9 +452,11 @@ export function buildTrackWorld(THREE, track, env = {}) {
               }
             }
           } else {
+            paint.setGloss(0.86);
             for (const [a0, b0, a1, b1] of [[-c0.wl + 0.64, -0.26, -c1.wl + 0.64, -0.26], [0.26, c0.wr - 0.64, 0.26, c1.wr - 0.64]]) {
               paint.quad(P(c0, a0, 0.026), P(c0, b0, 0.026), P(c1, b1, 0.026), P(c1, a1, 0.026), alt ? wetA : wetB);
             }
+            paint.setGloss(0.5);
             if (!onCheck) {
               for (const [a0, b0, a1, b1] of [[-c0.wl + 0.64, -c0.wl + 1.02, -c1.wl + 0.64, -c1.wl + 1.02], [c0.wr - 1.02, c0.wr - 0.64, c1.wr - 1.02, c1.wr - 0.64]]) {
                 paint.quad(P(c0, a0, 0.032), P(c0, b0, 0.032), P(c1, b1, 0.032), P(c1, a1, 0.032), alt ? foam : aqua);
@@ -456,8 +468,9 @@ export function buildTrackWorld(THREE, track, env = {}) {
       // stepped pale scalloped entry & exit lips and filled-pail markers (paired on both sides for full-width runoff)
       for (const [endS, markS] of [[entryS, entryS], [track.wrapS(exitS - 1.2), exitS]]) {
         const ch = Math.min(nChunks - 1, Math.floor(endS / step / CHUNK));
-        const paint = geoFor('paint', () => mat({ gloss: 0.6 }), ch);
-        const propG = geoFor('props', () => mat({ gloss: 0.65, nearFade: true }), ch);
+        const paint = geoFor('paint', paintMat, ch);
+        paint.setGloss(0.5);
+        const propG = geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch);
         const c0 = track.at(endS), c1 = track.at(track.wrapS(endS + 1.2));
         const bands = signed ? [clampX(c0, zn.d0, zn.d1).concat(clampX(c1, zn.d0, zn.d1))]
           : [[-c0.wl + 0.64, -0.26, -c1.wl + 0.64, -0.26], [0.26, c0.wr - 0.64, 0.26, c1.wr - 0.64]];
@@ -482,17 +495,20 @@ export function buildTrackWorld(THREE, track, env = {}) {
     // empirically calibrated outer-rail directional chevrons on severe bends (existing props batch, zero extra city draws)
     for (const cv of bendChevrons(track)) {
       const ch = Math.min(nChunks - 1, Math.floor(cv.s / step / CHUNK));
-      buildProp('chevron', geoFor('props', () => mat({ gloss: 0.65, nearFade: true }), ch), [cv.x, supportAt(cv.x, cv.z, cv.s), cv.z], cv.yaw, 1, { dir: cv.dir });
+      buildProp('chevron', geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch), [cv.x, supportAt(cv.x, cv.z, cv.s), cv.z], cv.yaw, 1, { dir: cv.dir });
     }
   }
   // upload
   let tris = 0, draws = 0;
   for (const [key, b] of Object.entries(buckets)) {
     tagOwner(b.mat, OWNERS.SCENE);
+    const litByLamp = pools.length > 0 && /^(road:|paint|sidewalk)/.test(key);
+    if (litByLamp) b.mat.defines.LAMP_LIGHT = '';
     b.geos.forEach((g, ci) => {
       if (!g || !g.count) return;
       if (/^(road:|terrain|sidewalk)/.test(key)) g.smooth();
-      const geo = tagOwner(g.build(THREE), OWNERS.SCENE);
+      const geo = tagOwner(g.build(THREE, { gloss: key === 'paint' }), OWNERS.SCENE);
+      if (litByLamp) bakeLamps(THREE, geo, pools);
       const mesh = new THREE.Mesh(geo, b.mat);
       mesh.name = `${key}#${ci}`;
       mesh.userData.caster = /^(bldg|kitwall|facade:|props|glaze|wall|rail|rocks)/.test(key);
@@ -501,7 +517,6 @@ export function buildTrackWorld(THREE, track, env = {}) {
       tris += g.count / 3; draws++;
     });
   }
-  if (pools.length) { const m = lightPools(THREE, pools, track); group.add(m); draws++; tris += pools.length * 2; }
   // trees and crowds: brick-built and instanced (the painted billboards remain only for kinds without a model)
   const flora = buildBrickFlora(THREE, boards, track, { fansPerBoard: env.boards < 1 ? 4 : 6, supportAt }).concat(buildGroundDressing(THREE, dress));
   flora.forEach((m) => { tagOwner(m.mesh.geometry, OWNERS.SCENE); tagOwner(m.mesh.material, OWNERS.SCENE); group.add(m.mesh); tris += m.tris; draws++; });
@@ -512,28 +527,26 @@ export function buildTrackWorld(THREE, track, env = {}) {
   return group;
 }
 
-// warm light pools under the lamps after dark: additive soft discs laid on the ground
-function lightPools(THREE, list, track) {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,214,140,0.62)'); gr.addColorStop(0.45, 'rgba(255,196,118,0.34)'); gr.addColorStop(0.75, 'rgba(255,180,100,0.12)'); gr.addColorStop(1, 'rgba(255,170,90,0)');
-  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-  // wide enough to reach across the near lane from the sidewalk
-  const pos = [], uv = [], R = 8.5;
-  for (const [lx, py, lz] of list) {
-    // centred 3 m out from the lamp toward the road, so the light lands in the lane the pack drives
-    const L = track.locate(lx, lz), c = track.at(L.s), toward = L.d > 0 ? -1 : 1, px = lx - c.tz * toward * 3, pz = lz + c.tx * toward * 3;
-    const y = py + 0.08, q = [[px - R, pz - R, 0, 0], [px + R, pz - R, 1, 0], [px + R, pz + R, 1, 1], [px - R, pz + R, 0, 1]];
-    for (const k of [0, 2, 1, 0, 3, 2]) { pos.push(q[k][0], y, q[k][1]); uv.push(q[k][2], q[k][3]); }
+// Bake cosine-weighted inverse-square lamp light into actual paving vertices (1 byte/vert),
+// so dusk lamp light follows road slope/grade, multiplies surface pigment/stripes and fogs cleanly.
+export function bakeLamps(THREE, geometry, lamps) {
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  const { center, radius } = geometry.boundingSphere;
+  const near = lamps.filter(([x, y, z]) => Math.hypot(x - center.x, y - center.y, z - center.z) < radius + 14);
+  const p = geometry.attributes.position.array, n = geometry.attributes.normal.array;
+  const level = new Uint8Array(p.length / 3);
+  for (let i = 0; i < p.length; i += 3) {
+    let sum = 0;
+    for (let j = 0; j < near.length; j++) {
+      const l = near[j], x = l[0] - p[i], y = l[1] - p[i + 1], z = l[2] - p[i + 2];
+      const d2 = x * x + y * y + z * z;
+      if (d2 >= 196) continue;
+      const facing = Math.max(0, x * n[i] + y * n[i + 1] + z * n[i + 2]);
+      sum += (20 / Math.max(12, d2) - 20 / 196) * facing / Math.sqrt(Math.max(1, d2));
+    }
+    level[i / 3] = Math.round(255 * Math.min(1, sum));
   }
-  const g = tagOwner(new THREE.BufferGeometry(), OWNERS.SCENE);
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.computeBoundingSphere();
-  const t = tagOwner(new THREE.CanvasTexture(c), OWNERS.SCENE); t.colorSpace = THREE.NoColorSpace;
-  const mat = tagOwner(new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -2 }), OWNERS.SCENE);
-  const m = new THREE.Mesh(g, mat);
-  m.name = 'lightpools'; m.renderOrder = 2;
-  return m;
+  geometry.setAttribute('aLamp', new THREE.BufferAttribute(level, 1, true));
 }
 
 function nearestSample(track, x, z) { return Math.floor(track.locate(x, z).s / track.step); }
@@ -599,8 +612,8 @@ function buildBlock(geoFor, ch, b, mat, kit, track) {
   const style = b.style || 'store', facadeTex = facadeFor(b, style), isStore = style !== 'bathhouse' && facadeTex.startsWith('store');
   const deckY = isStore ? shopDeckY(track, b) : b.base;
   if (kit && isStore) return buildFacadeKit(geoFor, ch, b, mat, deckY);
-  const front = geoFor('facade:' + facadeTex, () => mat({ map: tex(facadeTex), pattern: 'bricks', uvScale: 5, tile: 1.12, patAmt: 0.55, gloss: 0.4 }), ch);
-  const plain = geoFor('bldg', () => mat({ pattern: 'studs', gloss: 0.45, roof: true }), ch);
+  const front = geoFor('facade:' + facadeTex, () => mat({ map: tex(facadeTex), pattern: 'bricks', uvScale: 5, tile: 1.12, patAmt: 0.55, gloss: 0.24 }), ch);
+  const plain = geoFor('bldg', () => mat({ pattern: 'studs', gloss: 0.24, roof: true }), ch);
   const fp = b.fp, y0 = b.base, y1 = b.base + b.h, n = fp.length, hsh = hash(Math.round(fp[0][0] * 7 + fp[0][1] * 13), 1);
   const painted = facadeTex !== 'storefront' && facadeTex !== 'fordyce-bay' || style === 'bathhouse';
   const wallC = hex(style === 'bathhouse' ? PAL.tan : hsh < 0.5 ? PAL.nougat : PAL.tan);
@@ -660,10 +673,10 @@ function buildBlock(geoFor, ch, b, mat, kit, track) {
 // (walls, cornice and string courses cast).
 const KIT_WALLS = ['#A3523A', '#82422A', '#B86B4B', '#D09168', '#E4CD9E'], KIT_AWN = ['#C91A09', '#237841', '#0055BF', '#FE8A18', '#81007B'];
 function buildFacadeKit(geoFor, ch, b, mat, deckY = b.base) {
-  const wall = geoFor('kitwall', () => mat({ pattern: 'bricks', uvScale: 1, tile: 1.12, patAmt: 0.85, gloss: 0.4 }), ch);
-  const trim = geoFor('kittrim', () => mat({ pattern: 'studs', gloss: 0.5 }), ch);
-  const glass = geoFor('kitglass', () => mat({ gloss: 0.95, glass: true }), ch);
-  const plain = geoFor('bldg', () => mat({ pattern: 'studs', gloss: 0.45, roof: true }), ch);
+  const wall = geoFor('kitwall', () => mat({ pattern: 'bricks', uvScale: 1, tile: 1.12, patAmt: 0.85, gloss: 0.24 }), ch);
+  const trim = geoFor('kittrim', () => mat({ pattern: 'studs', gloss: 0.36 }), ch);
+  const glass = geoFor('kitglass', () => mat({ gloss: 0.94, glass: true }), ch);
+  const plain = geoFor('bldg', () => mat({ pattern: 'studs', gloss: 0.24, roof: true }), ch);
   const fp = b.fp, y0 = b.base, y1 = b.base + b.h, n = fp.length, hsh = hash(Math.round(fp[0][0] * 7 + fp[0][1] * 13), 1);
   const wc = hex(KIT_WALLS[Math.floor(hsh * KIT_WALLS.length)]), trimC = hex(hsh < 0.5 ? PAL.tan : PAL.white), sillC = mul(trimC, 0.84);
   const awn = hex(KIT_AWN[Math.floor(hash(Math.round(fp[0][0] * 3), 5) * KIT_AWN.length)]), white = hex(PAL.white), under = mul(awn, 0.55);

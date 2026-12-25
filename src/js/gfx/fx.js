@@ -220,7 +220,7 @@ export class Fx {
       bubble: tagOwner(billboardMat({ map: this.bubbleTex, alphaTest: 0.2, side: THREE.DoubleSide }), OWNERS.SESSION),
       ticket: tagOwner(billboardMat({ map: this.ticketTex, alphaTest: 0.5, side: THREE.DoubleSide }), OWNERS.SESSION),
       globe: tagOwner(new THREE.MeshBasicMaterial({ color: 0xbfefff, transparent: true, opacity: 0.35, depthWrite: false }), OWNERS.SESSION),
-      slick: tagOwner(new THREE.MeshBasicMaterial({ color: 0x9b4dca, transparent: true, opacity: 0.75, depthWrite: false }), OWNERS.SESSION),
+      slick: tagOwner(worldMat({ gloss: 0.9, transparent: true, alpha: 0.85, depthWrite: false, bevel: false }), OWNERS.SESSION),
     };
     this.geos = this.buildGeos();
     for (const geo of Object.values(this.geos)) tagOwner(geo, OWNERS.SESSION);
@@ -231,11 +231,14 @@ export class Fx {
   syncTier() {
     const key = matVariantKey();
     if (this._litKey === key) return;
-    const old = this.mats.lit;
+    const oldLit = this.mats.lit, oldSlick = this.mats.slick;
     this.mats.lit = tagOwner(litMat({}), OWNERS.SESSION);
+    this.mats.slick = tagOwner(worldMat({ gloss: 0.9, transparent: true, alpha: 0.85, depthWrite: false, bevel: false }), OWNERS.SESSION);
     this._litKey = key;
     if (this.litMesh) this.litMesh.material = this.mats.lit;
-    disposeOnce(old, [OWNERS.SESSION, OWNERS.SCENE]);
+    if (this.slickMesh) this.slickMesh.material = this.mats.slick;
+    disposeOnce(oldLit, [OWNERS.SESSION, OWNERS.SCENE]);
+    disposeOnce(oldSlick, [OWNERS.SESSION, OWNERS.SCENE]);
   }
   _initBatches() {
     const T = this.T;
@@ -289,7 +292,20 @@ export class Fx {
       soap: G((g) => g.box([-0.28, 0, -0.18], [0.28, 0.16, 0.18], hex('#F7B6CE'), { top: hex('#FBD3E2') })),
       loofah: G((g) => g.ball([0, 0.2, 0], 0.22, hex('#D9B77A'), 6, 4)),
       bomb: G((g) => g.ball([0, 0.25, 0], 0.26, hex('#9B4DCA'), 6, 4)),
-      slick: (() => { const g = new T.CircleGeometry(1.9, 12); g.rotateX(-Math.PI / 2); return g; })(),
+      slick: G((g) => {
+        // Concentric glossy bath-bomb slick: dark ink border, pale contrast ring, rich purple core so it reads in color and grayscale under course light/fog
+        const seg = 16, up = [0, 1, 0], core = hex('#9B4DCA'), ring = hex('#F1E6FF'), ink = hex('#1C1626');
+        const pt = (r, i) => { const a = (i / seg) * Math.PI * 2; return [Math.sin(a) * r, 0, Math.cos(a) * r]; };
+        for (let i = 0; i < seg; i++) {
+          const j = (i + 1) % seg;
+          g.triN([0, 0, 0], pt(1.38, i), pt(1.38, j), up, up, up, core);
+          for (const [r0, r1, c] of [[1.38, 1.62, ring], [1.62, 1.9, ink]]) {
+            const a0 = pt(r0, i), a1 = pt(r0, j), b0 = pt(r1, i), b1 = pt(r1, j);
+            g.triN(a0, b0, b1, up, up, up, c);
+            g.triN(a0, b1, a1, up, up, up, c);
+          }
+        }
+      }),
       globe: new T.SphereGeometry(1.8, 10, 8),
     };
   }

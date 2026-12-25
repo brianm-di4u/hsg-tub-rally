@@ -62,7 +62,8 @@ function snapshotCheckpoint() {
   const sc = App.renderer.scene;
   const fxKids = App.fx?.group?.children?.map((c) => ({ name: c.name, vis: !!c.visible })) || [];
   const hasPodium = !!sc.getObjectByName('podium');
-  const hasLightPools = !!App.world?.getObjectByName('lightpools');
+  const hasLightPools = !!(App.world?.getObjectByName('lightpools')
+    || App.world?.children.some((c) => c.geometry?.attributes?.aLamp && 'LAMP_LIGHT' in (c.material?.defines || {})));
   const landmarks = App.world ? App.world.children.filter((c) => c.name.startsWith('landmark:')).map((c) => c.name) : [];
   const tr = window.__resTrack;
   return {

@@ -60,7 +60,14 @@ const s2l = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4
 const l2s = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 const hexLin = (h) => [1, 3, 5].map((i) => s2l(parseInt(h.slice(i, i + 2), 16) / 255));
 
-// one team at one LOD → { geo, water } (BufferGeometries with aPart), or null if the pack lacks it
+// Compact per-slot physical finish gloss: tight glazed rim/enamel, bright metal hubs/trim, broad molded ABS, subdued cloth/skin, matte rubber tyres
+export const SLOT_GLOSS = {
+  enamel: 0.92, rim: 0.92, water: 0.84, hub: 0.78, trim: 0.78,
+  tub: 0.62, hat: 0.62, duck: 0.62, beak: 0.62, flag: 0.62, iron: 0.62,
+  item: 0.5, shirt: 0.26, cap: 0.26, skin: 0.26, pants: 0.24, shoe: 0.24, black: 0.22, tyre: 0.14,
+};
+
+// one team at one LOD → { geo, water } (BufferGeometries with aPart and aGloss), or null if the pack lacks it
 export function buildCrewGeo(THREE, teamId, lod) {
   const L = pack && pack.lods[lod], T = pack && pack.teams[teamId], list = L && L.teams[teamId];
   if (!list || !T) return null;
@@ -71,6 +78,7 @@ export function buildCrewGeo(THREE, teamId, lod) {
   if (C.trim) { if (pal.rim && pal.rim === pal.trim) pal.rim = C.trim; pal.trim = C.trim; }
   for (const k of ['tub', 'shirt', 'hat', 'cap', 'skin', 'flag']) if (C[k]) pal[k] = C[k];
   const slots = pack.slots.map((s) => (s === 'water' ? hexLin('#3F9FD8') : pal[s] ? hexLin(pal[s]) : null)), items = {};
+  const slotGloss = pack.slots.map((s) => Math.round((SLOT_GLOSS[s] ?? 0.55) * 255));
   for (const [k, h] of Object.entries(T.items)) items[k] = hexLin(h);
   const [ex, ey] = pack.empty, grey = hexLin('#9A9A9A');
   const nodes = list.map(([pi, mk]) => ({ place: L.places[pi], m: meshView(lod, mk) }));
@@ -78,14 +86,16 @@ export function buildCrewGeo(THREE, teamId, lod) {
     const ns = nodes.filter(sel);
     let nv = 0, ni = 0;
     for (const n of ns) { nv += n.m.nv; ni += n.m.ni; }
-    const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), part = new Float32Array(nv);
+    const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), part = new Float32Array(nv), gloss = new Uint8Array(nv);
     const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
     const cargo = [];
     let v0 = 0, i0 = 0;
     for (const { place: [pname, owner, role, M], m } of ns) {
       const pi = PART[pname], du = role === 't' ? T.print : role === 'h' ? T.faces[owner] || [0, 0] : null;
-      const lod2Print = lod === 2 && role === 't' && !!du;
-      const baseLin = lod2Print ? (owner === 'cap' && pal.cap ? hexLin(pal.cap) : pal.shirt ? hexLin(pal.shirt) : null) : null;
+      const lodPrint = lod >= 2 && role === 't' && !!du;
+      const baseLin = lodPrint ? (owner === 'cap' && pal.cap ? hexLin(pal.cap) : pal.shirt ? hexLin(pal.shirt) : null) : null;
+      // RGB-coloured parts without a palette slot: hats/helmets get molded ABS, limbs/torsos subdued cloth/skin
+      const rgbGloss = Math.round((pname === 'cap_head' || role === 'h' ? 0.62 : pname === 'body' ? 0.72 : role === 't' || pname.includes('_leg_') || pname.includes('_arm_') ? 0.26 : 0.58) * 255);
       for (let i = 0; i < m.nv; i++) {
         const x = m.P[i * 3] / 8192, y = m.P[i * 3 + 1] / 8192, z = m.P[i * 3 + 2] / 8192, o = (v0 + i) * 3;
         pos[o] = M[0] * x + M[3] * y + M[6] * z + M[9];
@@ -94,14 +104,17 @@ export function buildCrewGeo(THREE, teamId, lod) {
         const a = m.N[i * 3] / 127, b = m.N[i * 3 + 1] / 127, c = m.N[i * 3 + 2] / 127;
         const nx = M[0] * a + M[3] * b + M[6] * c, ny = M[1] * a + M[4] * b + M[7] * c, nz = M[2] * a + M[5] * b + M[8] * c, nl = Math.hypot(nx, ny, nz) || 1;
         nrm[o] = nx / nl; nrm[o + 1] = ny / nl; nrm[o + 2] = nz / nl;
-        const printFace = lod2Print && ((z > 0.115 && c > 0.8) || (z < -0.115 && c < -0.8));
+        const printFace = lodPrint && ((z > 0.115 && c > 0.8) || (z < -0.115 && c < -0.8));
         if (printFace && baseLin) {
           for (let k = 0; k < 3; k++) col[o + k] = l2s(baseLin[k]);
+          gloss[v0 + i] = Math.round(0.26 * 255);
         } else if (m.kind) {
           for (let k = 0; k < 3; k++) col[o + k] = m.C[i * 3 + k] / 255;
+          gloss[v0 + i] = rgbGloss;
         } else {
-          const ao = m.C[i * 2] / 255, sn = pack.slots[m.C[i * 2 + 1]], base = (sn === 'item' ? items[owner] : slots[m.C[i * 2 + 1]]) || grey;
+          const ao = m.C[i * 2] / 255, si = m.C[i * 2 + 1], sn = pack.slots[si], base = (sn === 'item' ? items[owner] : slots[si]) || grey;
           for (let k = 0; k < 3; k++) col[o + k] = l2s(base[k] * ao);
+          gloss[v0 + i] = slotGloss[si];
         }
         let u = m.U[i * 2] / 65535, w = m.U[i * 2 + 1] / 65535;
         if (printFace) {
@@ -125,6 +138,7 @@ export function buildCrewGeo(THREE, teamId, lod) {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setAttribute('aPart', new THREE.BufferAttribute(part, 1));
+    g.setAttribute('aGloss', new THREE.BufferAttribute(gloss, 1, true));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.userData.cargo = cargo;
     g.computeBoundingSphere();

@@ -11,10 +11,11 @@ export const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 export const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 export class Geo {
-  constructor() { this.p = []; this.n = []; this.c = []; this.uv = []; this.part = []; this.e = []; this.curPart = 0; this.light = null; this._ev = null; this._box = false; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.uv = []; this.part = []; this.e = []; this.gl = []; this.curPart = 0; this.curGloss = 0; this.light = null; this._ev = null; this._box = false; }
   // optional baked light: fn(normal) → multiplier, applied to vertex colours (unlit world materials)
   bake(fn) { this.light = fn; return this; }
   setPart(i) { this.curPart = i; return this; }
+  setGloss(v) { this.curGloss = v; return this; }
   tri(a, b, c, col, uva, uvb, uvc, colB, colC) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -28,6 +29,7 @@ export class Geo {
       const t = [uva, uvb, uvc][i] || [0, 0];
       this.uv.push(t[0], t[1]);
       this.part.push(this.curPart);
+      this.gl.push(this.curGloss);
       const ev = this._ev;
       if (ev) this.e.push(ev[i][0], ev[i][1], ev[3][0], ev[3][1]); else this.e.push(0, 0, 0, 0);
     });
@@ -134,7 +136,7 @@ export class Geo {
     const k = this.light ? this.light(na) : 1;
     [[a, na, ua], [b, nb, ub], [c, nc, uc]].forEach(([p, n, t]) => {
       this.p.push(p[0], p[1], p[2]); this.n.push(n[0], n[1], n[2]);
-      this.c.push(col[0] * k, col[1] * k, col[2] * k); this.uv.push(t ? t[0] : 0, t ? t[1] : 0); this.part.push(this.curPart); this.e.push(0, 0, 0, 0);
+      this.c.push(col[0] * k, col[1] * k, col[2] * k); this.uv.push(t ? t[0] : 0, t ? t[1] : 0); this.part.push(this.curPart); this.gl.push(this.curGloss); this.e.push(0, 0, 0, 0);
     });
     return this;
   }
@@ -242,13 +244,18 @@ export class Geo {
     return this;
   }
   get count() { return this.p.length / 3; }
-  build(THREE, { parts = false } = {}) {
+  build(THREE, { parts = false, gloss = false } = {}) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     if (parts) g.setAttribute('aPart', new THREE.Float32BufferAttribute(this.part, 1));
+    if (gloss || this.gl.some((v) => v > 0)) {
+      const n = this.gl.length, a = new Uint8Array(n);
+      for (let i = 0; i < n; i++) a[i] = Math.round(Math.max(0, Math.min(1, this.gl[i])) * 255);
+      g.setAttribute('aGloss', new THREE.BufferAttribute(a, 1, true));
+    }
     if (this.e.some((v) => v > 0)) g.setAttribute('aEdge', new THREE.Float32BufferAttribute(this.e, 4));
     g.computeBoundingSphere();
     return g;

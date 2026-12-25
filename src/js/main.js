@@ -1474,8 +1474,15 @@ function lerpAngle(a, b, t) { const d = Math.atan2(Math.sin(b - a), Math.cos(b -
 
 // S1-22: three or more rival tubs close ahead of the player's: within 10 m, or within 25 m while the grid is still packed (the first 6 s)
 function crowded(r) {
-  const me = r.karts[r.player], L = App.track.length, reach = r.time < 6 ? 25 : 10;
-  return !!me && r.karts.filter((o) => o !== me && ((o.s - me.s + L) % L) < reach).length >= 3;
+  const me = r.karts[r.player];
+  if (!me) return false;
+  const ks = r.karts, L = App.track.length, reach = r.time < 6 ? 25 : 10;
+  let n = 0;
+  for (let i = 0; i < ks.length; i++) {
+    const o = ks[i];
+    if (o !== me && ((o.s - me.s + L) % L) < reach && ++n >= 3) return true;
+  }
+  return false;
 }
 function drawRace(r, alpha, dt, held, camDt = dt) {
   const A = App, tr = A.track, watching = r.karts[r.player]?.out;
@@ -1520,9 +1527,18 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   drawGhost(A.ghost, A.ghostView, r, dt); drawGhost(A.par, A.parView, r, dt);
   const lookBack = !watching && !held && (INPUT.back || INPUT.pad?.back);
   if (A.camPose) {
+    if (A._camGroundTr !== tr) {
+      A._camGroundTr = tr;
+      A._camGroundS = 0;
+      A._camGroundAt = (x, z, inner) => {
+        const h = tr.heightOnly(x, z, inner ? A._camGroundS : A.camPose.k.s, inner ? 12 : undefined);
+        if (!inner) A._camGroundS = tr._sd[0];
+        return h;
+      };
+    }
     A.cam.update(A.camPose.k, A.camPose.pose, held ? 0 : camDt || 1 / 60, {
       crowded: crowded(r), fxDt: dt, lookBack, time: A.motionTime, reducedMotion: A.reducedMotion, baseFov: A.renderer.baseFov, portrait: A.renderer.size.h > A.renderer.size.w,
-      groundAt: (x, z) => tr.heightOnly(x, z, A.camPose.k.s),
+      groundAt: A._camGroundAt, groundKey: A.camPose.k.s,
     });
   }
   // Parade of Tubs: during READY the camera sweeps from in front of the grid back to the chase view

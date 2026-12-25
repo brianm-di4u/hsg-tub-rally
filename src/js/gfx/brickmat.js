@@ -38,11 +38,11 @@ export function snapPal(h) {
   return best;
 }
 
-const S = { hemiSky: null, hemiGround: null, shadow: null, shadowsDefault: false, lite: false, a2c: false, bevel: false };
+const S = { hemiSky: null, hemiGround: null, horizon: null, shadow: null, shadowsDefault: false, lite: false, a2c: false, bevel: false };
 // materials created after this receive sun shadows unless they opt out (set once per tier at boot)
 export function setShadowDefault(on) { S.shadowsDefault = !!on; }
 export const shadowsOn = () => !!S.shadowsDefault;
-// Low tier: a cheaper plastic (fixed-power specular, no sky reflection); patterns stay, they carry the look
+// Low tier: a restrained gloss lobe and broad sky reflection; patterns carry the look
 export function setLite(on) { S.lite = !!on; }
 export const isLite = () => !!S.lite;
 // with MSAA on (Medium, High), see-through fades resolve through alpha to coverage; without it they dither
@@ -58,19 +58,26 @@ function shared() {
   if (!S.hemiSky) {
     S.hemiSky = { value: new THREE.Color('#BFD9F2') };
     S.hemiGround = { value: new THREE.Color('#7E8F5A') };
+    S.horizon = { value: new THREE.Color('#D9ECF5') };
     S.shadow = { uShadowMap: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: 1 / 1024 }, uShadowSoft: { value: 1 } };
     S.focus = { value: new THREE.Vector3(0, -1e4, 0) };
   }
-  return { ...u, uHemiSky: S.hemiSky, uHemiGround: S.hemiGround, uFocus: S.focus, ...S.shadow };
+  return { ...u, uHemiSky: S.hemiSky, uHemiGround: S.hemiGround, uHorizon: S.horizon, uFocus: S.focus, ...S.shadow };
 }
-// sky and ground colours for the ambient light and reflections (set per course from the sky and grass colours)
-export function setHemi(sky, ground) { shared(); S.hemiSky.value.set(sky); S.hemiGround.value.set(ground); }
+// sky, ground and horizon colours for ambient light and reflections (set per course from sky and grass colours)
+export function setHemi(sky, ground, horizon = sky) { shared(); S.hemiSky.value.set(sky); S.hemiGround.value.set(ground); S.horizon.value.set(horizon); }
 export function shadowUniforms() { shared(); return S.shadow; }
 // the point the chase camera looks at (the player's tub): trees keep out of the sightline to it (NEAR_FADE)
 export function setFocus(x, y, z) { shared(); S.focus.value.set(x, y, z); }
 
 const VERT_COMMON = `
   attribute vec3 color;
+  #ifdef LAMP_LIGHT
+    attribute float aLamp; varying float vLamp;
+  #endif
+  #ifdef VERT_GLOSS
+    attribute float aGloss; varying float vGloss;
+  #endif
   varying vec3 vColor; varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormal; varying float vFog;
   #ifdef FOOT_AO
     varying float vFootY;
@@ -85,6 +92,13 @@ const VERT_COMMON = `
 const FOG_V_MAIN = `vFog = clamp((-mv.z - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);`;
 
 const FRAG_COMMON = `
+  uniform vec3 uHorizon;
+  #ifdef LAMP_LIGHT
+    varying float vLamp;
+  #endif
+  #ifdef VERT_GLOSS
+    varying float vGloss;
+  #endif
   uniform sampler2D map; uniform float uAlphaTest; uniform vec3 uTint; uniform float uBright; uniform float uAlpha;
   uniform vec3 uLightTint; uniform vec3 uFogColor; uniform vec3 uSun; uniform float uAmb; uniform float uDiff; uniform vec3 uFocus;
   uniform vec3 uHemiSky; uniform vec3 uHemiGround; uniform float uGloss; uniform vec2 uPat; uniform float uPatAmt;
@@ -99,7 +113,7 @@ const FRAG_COMMON = `
   #ifdef BEVEL
     varying vec4 vEdge;
   #endif
-  #if defined(WATERY) || defined(CHASE)
+  #if defined(WATERY) || defined(WATER_LITE) || defined(CHASE)
     uniform float uTime;
   #endif
 
@@ -154,26 +168,42 @@ const FRAG_COMMON = `
   }
   #endif
 
-  // glossy ABS plastic on squared colours; returns gamma-space colour
-  vec3 plastic(vec3 albedo, vec3 N, vec3 V, float gloss, float ao, float sh) {
+  // physical ABS/glaze/matte plastic on squared colours; returns gamma-space colour
+  vec3 plastic(vec3 albedo, vec3 N, vec3 V, float gloss, float ao, float sh, float lip) {
     vec3 a = albedo * albedo;
-    float ndl = max(dot(N, uSun), 0.0);
+    // Keep signed incidence before clamping so back-facing normals never catch direct sun specular or edge light
+    float ndlRaw = dot(N, uSun);
+    float ndl = max(ndlRaw, 0.0);
+    float sunVis = smoothstep(0.0, 0.18, ndlRaw);
     vec3 sky = uHemiSky * uHemiSky, ground = uHemiGround * uHemiGround;
     vec3 hemi = mix(ground, sky, N.y * 0.5 + 0.5);
     vec3 tint = uLightTint * uLightTint;
     vec3 sun = vec3(1.0, 0.97, 0.9) * tint;
-    vec3 col = a * (hemi * (uAmb * 1.05) * ao + sun * (uDiff * 1.45) * ndl * sh);
-    vec3 H = normalize(uSun + V);
-    #ifdef LITE
-      float sp = max(dot(N, H), 0.0); sp *= sp; sp *= sp; sp *= sp; sp *= sp; sp *= sp;
-      col += sun * sp * (0.25 + 0.9 * gloss) * sh;
-    #else
-      float spec = pow(max(dot(N, H), 0.0), mix(18.0, 110.0, gloss)) * (0.25 + 0.9 * gloss) * sh * step(0.0, ndl);
-      float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
-      vec3 R = reflect(-V, N);
-      vec3 env = mix(ground, sky, smoothstep(-0.25, 0.35, R.y));
-      col += sun * spec + env * (0.03 + 0.45 * fres) * gloss * ao;
+    vec3 diffuse = hemi * (uAmb * 1.05) * ao + sun * (uDiff * 1.45) * ndl * sh;
+    #ifdef LAMP_LIGHT
+      diffuse += vec3(1.25, 0.80, 0.42) * (ao * vLamp);
     #endif
+    // Singularity-free squared-reciprocal lobe: width & peak separate diffuse stone/cloth, broad ABS, and tight glaze
+    vec3 H = uSun + V;
+    float nh = max(dot(N, H), 0.0), g = gloss * gloss, g2 = g * g;
+    float spread = max(0.0, 1.0 - nh * nh / max(dot(H, H), 1e-4));
+    float width = 1.0 + (4.5 + 78.0 * g2) * spread;
+    float nv = clamp(dot(N, V), 0.0, 1.0), edge = 1.0 - nv, e2 = edge * edge;
+    float ry = 2.0 * nv * N.y - V.y;
+    #ifdef LITE
+      float peak = min(0.24, 0.008 + 0.42 * g2);
+      float fres = g * (0.018 + 0.16 * e2);
+      vec3 env = mix(ground, sky, clamp(ry + 0.5, 0.0, 1.0));
+    #else
+      float peak = 0.012 + 0.82 * g2;
+      float fres = g * (0.025 + 0.38 * e2 * (1.0 - nv));
+      float band = 0.42 - 0.28 * g;
+      vec3 env = mix(ground, sky, smoothstep(-band, band, ry));
+      env = mix(env, uHorizon * uHorizon, 0.7 * gloss * (1.0 - smoothstep(0.0, band, abs(ry))));
+    #endif
+    float key = sh * ao * sunVis;
+    vec3 col = a * diffuse * (1.0 - fres) + env * (fres * ao);
+    col += sun * (key * (peak / (width * width) + lip * 0.05));
     col = col / (1.0 + col * 0.12);
     return sqrt(col);
   }`;
@@ -238,7 +268,13 @@ const FRAG_MAIN = `
     #ifdef ALPHA_TEST
       if (alpha < uAlphaTest) discard;
     #endif
-    float ao = 1.0, gloss = uGloss, lit = 0.0;
+    float ao = 1.0, gloss = uGloss, lit = 0.0, sh = 1.0;
+    #ifdef VERT_GLOSS
+      if (vGloss > 0.001) gloss = vGloss;
+    #endif
+    #ifdef USE_DECAL
+      gloss *= 1.0 - 0.82 * dc.a;
+    #endif
     #ifdef FOOT_AO
       // placed models stand on their origin: walls darken over the bottom 1.8 m where they meet the ground
       ao *= mix(0.5, 1.0, smoothstep(0.0, 1.8, vFootY));
@@ -265,7 +301,8 @@ const FRAG_MAIN = `
         float castSh = 1.0 - smoothstep(r - 0.011, r + 0.014, length(l + sd * 0.04));
         float out1 = smoothstep(r, r + 0.008, d);
         N = normalize(N + vec3(dir.x, 0.0, dir.y) * ring * 1.8 * fade);
-        ao *= 1.0 - fade * (0.22 * (1.0 - smoothstep(r, r + 0.035, d)) * out1 + 0.3 * castSh * out1);
+        ao *= 1.0 - fade * 0.28 * (1.0 - smoothstep(r, r + 0.035, d)) * out1;
+        sh *= 1.0 - fade * 0.42 * castSh * out1;
         albedo *= 1.0 + 0.05 * top * fade;
         ao *= mix(1.0, 0.97, 1.0 - fade);
         // each 4×4-stud plate is its own part, a shade lighter or darker, so the baseplate keeps a pattern where the
@@ -319,9 +356,15 @@ const FRAG_MAIN = `
         lit += smoothstep(0.78, 0.9, fy) * (1.0 - smoothstep(0.9, 0.97, fy)) * 1.6 * uPatAmt * (1.0 - smoothstep(0.02, 0.08, max(fwidth(m.y), 0.0)));
       }
     #endif
-    float sh = 1.0;
+    #if defined(WATERY) || defined(WATER_LITE)
+      // Sub-pixel waves settle to broad reflection; ripples steer the normal so glints track sun, view and shadow
+      { vec2 q = vWorld.xz * 5.0;
+        vec2 wave = sin(q * vec2(2.1, 2.4) + uTime * vec2(2.3, -1.9) + sin(q.yx * vec2(1.7, 1.3) + vec2(uTime, 0.0)));
+        float ra = 1.0 - smoothstep(0.15, 0.5, max(fwidth(q.x), fwidth(q.y)));
+        N = normalize(N + vec3(wave.x, 0.0, wave.y) * (0.095 * ra)); }
+    #endif
     #ifdef USE_SHADOW
-      sh = shadowAt(vWorld, N);
+      sh *= shadowAt(vWorld, Ng);
     #endif
     #ifdef EMISSIVE
       vec3 c = albedo;
@@ -330,20 +373,27 @@ const FRAG_MAIN = `
         c *= 0.78 + 0.22 * step(0.0, sin((vWorld.x + vWorld.z) * 2.6 - uTime * 5.0));
       #endif
     #else
-      vec3 c = plastic(albedo, N, V, gloss, ao, sh) + lit * 0.06;
+      vec3 c = plastic(albedo, N, V, gloss, ao, sh, lit);
     #endif
     #ifdef RIM
-      // a soft rim from the sky, tinted by the part colour and capped so dark parts keep their colour; at dusk and
-      // sunset a fill (uFill) lifts the crews off the darker road
-      c += min(uHemiSky * pow(1.0 - max(dot(N, V), 0.0), 3.0) * uRim * (0.3 + 0.7 * albedo), vec3(0.22)) + albedo * uFill;
+      // a soft rim from the sky, tinted by the part colour and capped so dark parts and printed coats keep contrast;
+      // at dusk and sunset a fill (uFill) lifts the crews off the darker road
+      float rim = 1.0 - clamp(dot(N, V), 0.0, 1.0);
+      vec3 lift = uHemiSky * (rim * rim * rim * uRim) * (0.3 + 0.7 * albedo);
+      #ifdef USE_DECAL
+        lift *= 1.0 - 0.7 * dc.a;
+      #endif
+      #ifdef LITE
+        lift = min(lift, vec3(0.13));
+      #endif
+      c += min(lift, vec3(0.22)) + albedo * uFill;
     #endif
     #ifdef GLASS
-      { float sy = fract(vWorld.y / 3.6), st = fract((vWorld.x + vWorld.z) * 0.3 + vWorld.y * 0.3);
-        // the pane mirrors more of the sky at a glancing angle
-        float fr = pow(1.0 - max(dot(Ng, V), 0.0), 2.0);
-        c = mix(c, uHemiSky * 0.9, min(0.75, 0.12 + 0.22 * sy + 0.35 * fr));
-        // a soft sky glint across each pane rather than a hard painted stripe
-        c += uHemiSky * 0.07 * smoothstep(0.0, 0.12, st) * (1.0 - smoothstep(0.1, 0.32, st));
+      { float fr = 1.0 - clamp(dot(Ng, V), 0.0, 1.0);
+        float h = reflect(-V, Ng).y;
+        vec3 pane = mix(uHemiGround, uHemiSky, smoothstep(-0.16, 0.12, h));
+        pane = mix(pane, uHorizon, 0.7 * (1.0 - smoothstep(0.0, 0.18, abs(h))));
+        c = mix(c, pane * ao, 0.14 + 0.29 * fr * fr);
         #ifdef BEVEL
           // set back behind its frame: the lintel shades the top of the pane and the jambs its sides
           if (vEdge.z > 0.0) {
@@ -355,17 +405,23 @@ const FRAG_MAIN = `
       }
     #endif
     #ifdef WATERY
-      // clear water: see-through looking down, a sky mirror at a glancing angle, drifting ripple glints
-      { float f = pow(1.0 - max(dot(N, V), 0.0), 2.0);
-        vec2 q = vWorld.xz * 5.0;
-        float rip = sin(q.x * 2.1 + uTime * 2.3 + sin(q.y * 1.7 + uTime)) * sin(q.y * 2.4 - uTime * 1.9 + sin(q.x * 1.3));
-        // (the glints fade out where a ripple would be under a few pixels, so distant water doesn't sparkle into noise)
-        float ra = 1.0 - smoothstep(0.15, 0.5, max(fwidth(q.x), fwidth(q.y)));
-        c = mix(c, uHemiSky, 0.22 * f) + vec3(0.9) * smoothstep(0.8, 0.98, rip) * 0.22 * ra;
-        alpha *= mix(0.55, 1.0, f); }
+      { float f = 1.0 - clamp(dot(N, V), 0.0, 1.0), f2 = f * f;
+        c = mix(c, uHemiSky, 0.18 * f2);
+        alpha *= mix(0.55, 1.0, f2); }
+    #endif
+    #ifdef WATER_LITE
+      // Opaque Low-tier bath water: deeper cool basin tone top-down, bounded sky reflection at grazing slosh/view angles
+      { float f = 1.0 - clamp(dot(N, V), 0.0, 1.0), f2 = f * f;
+        c = mix(c * vec3(0.74, 0.88, 1.0), uHemiSky * 0.90 + vec3(0.04, 0.10, 0.16), 0.06 + 0.48 * f2); }
     #endif
     #ifdef FLASH
-      c += uFlash;
+      // Localized, bounded edge impact accent: never bleaches dark coats or printed uniform bands
+      float fRim = 1.0 - clamp(dot(N, V), 0.0, 1.0);
+      vec3 fCol = min(uFlash, vec3(0.32));
+      #ifdef USE_DECAL
+        fCol *= 1.0 - 0.75 * dc.a;
+      #endif
+      c += fCol * (0.18 + 0.82 * fRim * fRim) * (0.35 + 0.65 * albedo);
     #endif
     #ifdef A2C
       alpha *= cover;
@@ -384,6 +440,8 @@ function base(opts, vertMain, extraV = '', extraUniforms = {}, extraF = '') {
   if (opts.emissive) defines.EMISSIVE = '';
   if (opts.chase) defines.CHASE = '';
   if (opts.water) defines.WATERY = '';
+  if (opts.waterOpaque) defines.WATER_LITE = '';
+  if (opts.vertGloss) defines.VERT_GLOSS = '';
   if (opts.roof) defines.ROOF = '';
   if (opts.shadows ?? S.shadowsDefault) defines.USE_SHADOW = '';
   if (S.lite) defines.LITE = '';
@@ -450,6 +508,12 @@ const INST_MAIN = `
 export function worldMat(opts = {}) {
   const m = base(opts, `
     ${INST_MAIN}
+    #ifdef LAMP_LIGHT
+      vLamp = aLamp;
+    #endif
+    #ifdef VERT_GLOSS
+      vGloss = aGloss;
+    #endif
     vUv = uv;
     #ifdef BEVEL
       vEdge = aEdge;
@@ -475,6 +539,7 @@ export function worldMat(opts = {}) {
   if (opts.footAO) m.defines.FOOT_AO = '';
   if (opts.glass) m.defines.GLASS = '';
   if (S.bevel && opts.bevel !== false && !opts.emissive) { m.defines.BEVEL = ''; m.defaultAttributeValues = { ...m.defaultAttributeValues, aEdge: [0, 0, 0, 0] }; }
+  if (opts.vertGloss) m.defaultAttributeValues = { ...m.defaultAttributeValues, aGloss: [0] };
   return m;
 }
 
@@ -490,10 +555,13 @@ export function partMat(opts = {}) {
   const THREE = T();
   const mats = [];
   for (let i = 0; i < MAX_PARTS; i++) mats.push(new THREE.Matrix4());
-  const m = base({ gloss: 0.7, ...opts }, `
+  const m = base({ gloss: 0.62, ...opts }, `
     mat4 pm = uParts[int(aPart + 0.5)];
     vec4 wp = modelMatrix * pm * vec4(position, 1.0);
     vColor = color; vUv = uv;
+    #ifdef VERT_GLOSS
+      vGloss = aGloss;
+    #endif
     vWorld = wp.xyz; vNormal = normalize(mat3(modelMatrix) * mat3(pm) * normal);
     vec4 mv = viewMatrix * wp;
     ${FOG_V_MAIN}
@@ -501,6 +569,7 @@ export function partMat(opts = {}) {
     attribute float aPart;
     uniform mat4 uParts[${MAX_PARTS}];`, { uParts: { value: mats }, uFlash: { value: new THREE.Vector3() }, uFade: { value: 0 }, uRim: { value: opts.rim ?? 0.35 }, uFill: { value: 0 } },
   `#define FLASH\n#define FADE\n#define RIM\nuniform vec3 uFlash; uniform float uFade; uniform float uRim; uniform float uFill;`);
+  if (opts.vertGloss) m.defaultAttributeValues = { ...m.defaultAttributeValues, aGloss: [0] };
   a2c(m, opts);
   return m;
 }

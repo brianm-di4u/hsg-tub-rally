@@ -1,7 +1,7 @@
 // N64-style renderer: the WebGL canvas backing store is a low resolution (240 lines in Authentic mode) and CSS
 // stretches it to the window with the browser's bilinear filter, which gives the soft analogue-video look for
 // free. Colours stay in gamma space (no colour management, no tone mapping).
-import { initMaterials, setFog, setSun, setTime, setLightTint } from './n64mat.js';
+import { initMaterials, setFog, setSun, setTime, setLightTint, SUN } from './n64mat.js';
 import { setHemi, shadowUniforms } from './brickmat.js';
 import { shadowSoft } from './shadows.js';
 import { SSAO } from './ssao.js';
@@ -119,11 +119,16 @@ export class Renderer {
     const fogC = env.fogColor || '#C9DFE8';
     const fog = env.fog || [90, 330];
     setFog(fogC, fog[0], fog[1]);
-    if (env.sun) { setSun(env.sun, env.amb, env.diff); this.sunDir.set(env.sun[0], env.sun[1], env.sun[2]).normalize(); this.shadowSoft = shadowSoft(this.sunDir.y); shadowUniforms().uShadowSoft.value = this.shadowSoft; }
+    // Resolve complete lighting defaults on every course load so dusk/sunset overrides never leak into daylight returns
+    const sun = env.sun || SUN.dir;
+    setSun(sun, env.amb ?? SUN.amb, env.diff ?? SUN.diff);
+    this.sunDir.fromArray(sun).normalize();
+    this.shadowSoft = shadowSoft(this.sunDir.y);
+    shadowUniforms().uShadowSoft.value = this.shadowSoft;
     // ambient and reflections: the sky above (between its zenith and horizon colours), the baseplate below (a muted
     // green: a saturated one tinted shaded buff walls olive)
     const sky = env.sky || ['#7FB6E0', '#D9ECF5'], c = new THREE.Color(sky[0]).lerp(new THREE.Color(sky[1]), 0.55);
-    setHemi('#' + c.getHexString(), env.time === 'dusk' ? '#4A4556' : env.time === 'sunset' ? '#8C7652' : '#7E866A');
+    setHemi('#' + c.getHexString(), env.time === 'dusk' ? '#4A4556' : env.time === 'sunset' ? '#8C7652' : '#7E866A', sky[1]);
     setLightTint(env.lightTint || (env.time === 'dusk' ? [1.0, 0.8, 0.86] : env.time === 'sunset' ? [1.0, 0.86, 0.78] : [1, 1, 1]));
     this._clearColor = new THREE.Color(fogC);
     this.gl.setClearColor(this._clearColor, 1);

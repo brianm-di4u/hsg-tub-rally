@@ -160,7 +160,9 @@ export class Hud {
   }
   update(race, track, me, dt, view = null) {
     const L = this.last, el = this.el;
-    const tipOpen = !!this.root.querySelector('.hud-tip:not([hidden])');
+    let tipEl = this._tipEl;
+    if (!tipEl || !tipEl.isConnected) tipEl = this._tipEl = this.root.querySelector('.hud-tip');
+    const tipOpen = !!(tipEl && !tipEl.hidden);
     // countdown / go
     const ct = me?.out ? '' : race.phase === 'countdown' ? (race.time + 3.2 < 1.1 ? 'READY' : race.time + 3.2 < 2.2 ? 'SET' : '') : race.time < 0.9 ? 'SCRUB!' : '';
     if (ct !== L.ct) {
@@ -172,7 +174,7 @@ export class Hud {
       if (ct && !tipOpen) el.sr.textContent = ct;
     }
     // S1-14, W2-P-N04: a chevron on the displayed screen edge the threat is coming from (damped camera space, Mirror applied once)
-    const th = me && race.phase === 'race' && !me.finished ? incoming(race, me)[0] : null;
+    const th = me && race.phase === 'race' && !me.finished && race.items?.live?.length ? incoming(race, me)[0] : null;
     const proj = th ? projectThreat(th, view, this.mirror) : null;
     const edge = proj ? proj.edge : '';
     this.lastWarnPan = proj ? proj.pan : 0;
@@ -264,10 +266,14 @@ export class Hud {
       this.flash(spillHint(me), 'bad', 2);
     }
     // attendant items
-    const held = Object.entries(me.items).map(([k, v]) => (v ? 1 : 0)).join('');
+    const it = me.items;
+    const held = (it.towel ? 1 : 0) | (it.mat ? 2 : 0) | (it.soap ? 4 : 0) | (it.loofah ? 8 : 0);
     if (held !== L.held) {
       L.held = held;
-      Object.entries(me.items).forEach(([k, v]) => el.pips.querySelector('.pip-' + k).classList.toggle('lost', !v));
+      el.pips.querySelector('.pip-towel').classList.toggle('lost', !it.towel);
+      el.pips.querySelector('.pip-mat').classList.toggle('lost', !it.mat);
+      el.pips.querySelector('.pip-soap').classList.toggle('lost', !it.soap);
+      el.pips.querySelector('.pip-loofah').classList.toggle('lost', !it.loofah);
     }
     // held item and tickets (heats without items have neither, so the orb and the counter are not shown)
     const noOrb = !!(race.noItems || me.out);

@@ -120,7 +120,8 @@ export function loadModel(name, opts = {}) {
     }
     // brick courses on walls (1 uv unit = 4 m), studs on flat roofs and ledges
     const pat = name === 'goat-rock' ? { pattern: ['bricks', 'studs'], uvScale: 4, tile: 4.48, patAmt: 0.6 } : slot === 'wall' ? { pattern: 'bricks', uvScale: 4, tile: 1.12, patAmt: 0.8 } : slot === 'roof' || slot === 'trim' ? { pattern: ['bricks', 'studs'], uvScale: 4, tile: 1.12, patAmt: 0.7, roof: slot === 'roof' } : {};
-    const mat = facade && hasArt(facade) ? litMat({ map: tex(facade), flatTint: true, tint: opts.wallTint || '#ffffff', ...pat, patAmt: 0.55, footAO: true }) : litMat({ ...pat, gloss: slot === 'glass' ? 0.9 : 0.5, footAO: true, glass: slot === 'glass' });
+    const mGloss = name === 'goat-rock' ? 0.2 : slot === 'glass' ? 0.92 : 0.26;
+    const mat = facade && hasArt(facade) ? litMat({ map: tex(facade), flatTint: true, tint: opts.wallTint || '#ffffff', ...pat, patAmt: 0.55, gloss: 0.26, footAO: true }) : litMat({ ...pat, gloss: mGloss, footAO: true, glass: slot === 'glass' });
     tagOwner(g, OWNERS.TEMPLATE);
     tagOwner(mat, OWNERS.TEMPLATE);
     const mesh = new THREE.Mesh(g, mat);
@@ -130,7 +131,7 @@ export function loadModel(name, opts = {}) {
   }
   if (mergedRoofTrim.length) {
     const g = mergedRoofTrim.length === 1 ? mergedRoofTrim[0] : mergeGeos(THREE, mergedRoofTrim);
-    const mat = litMat({ pattern: ['bricks', 'studs'], uvScale: 4, tile: 1.12, patAmt: 0.7, roof: true, gloss: 0.5, footAO: true });
+    const mat = litMat({ pattern: ['bricks', 'studs'], uvScale: 4, tile: 1.12, patAmt: 0.7, roof: true, gloss: 0.26, footAO: true });
     tagOwner(g, OWNERS.TEMPLATE);
     tagOwner(mat, OWNERS.TEMPLATE);
     const mesh = new THREE.Mesh(g, mat);

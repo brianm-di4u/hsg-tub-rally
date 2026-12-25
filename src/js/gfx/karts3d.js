@@ -47,13 +47,41 @@ export function setCrewDetail(tier, camera) { DETAIL = CREW_DETAIL[tier] || CREW
 const LEGACY_PIVOTS = { wheels: [[0.56, 0.3, 0.6], [-0.56, 0.3, 0.6], [0.56, 0.3, -0.6], [-0.56, 0.3, -0.6]], flag: [-0.3, 1.0, -0.72], duck: [0.3, 1.05, 0.72],
   capT: [0, 0.72, -0.1], capRx: 0.05, capS: 1.12, capH: [0, 1.22, -0.06], headS: 1.2, arms: [[0.27, 1.12, -0.02], [-0.27, 1.12, -0.02]], armRx: -0.15,
   att: ATT_POS.map(([x, z, ry]) => [x, 0.63, z, ry]), water: 0.46,
+  bowl: { floor: 0.562, minY: 0.582, fullY: 0.905, rim: 0.975, rx0: 0.27, rx1: 0.342, rz0: 0.625, rz1: 0.742, rxW: 0.3528, rzW: 0.7568 },
   boot: { soleY: -0.63, heelZ: -0.07, toeZ: 0.17, footIn: 0.005, footOut: 0.185 }, palm: { y: 0.29, z: 0.51 } };
 function packPivots() {
   const P = crewPivots(), p = (n) => P[n].p;
   return { wheels: [0, 1, 2, 3].map((i) => p('wheel_' + i)), flag: p('flag'), duck: p('duck'), capT: p('cap_torso'), capRx: P.cap_torso.r[0], capS: 1,
     capH: p('cap_head'), headS: 1, arms: [p('cap_arm_l'), p('cap_arm_r')], armRx: P.cap_arm_l.r[0],
     att: [0, 1, 2, 3].map((i) => [...p('att' + i + '_torso'), P['att' + i + '_torso'].r[1]]), water: 0.48,
+    bowl: { floor: 0.525, minY: 0.548, fullY: 0.905, rim: 0.985, rx0: 0.23, rx1: 0.376, rz0: 0.65, rz1: 0.805, rxW: 0.388, rzW: 0.828 },
     boot: { soleY: -0.58, heelZ: -0.089, toeZ: 0.122, footIn: 0.004, footOut: 0.186 }, palm: { y: 0.38, z: 0.412 } };
+}
+// Fit the live water surface strictly inside the tapered tub bowl from floor to rim across full two-axis slosh,
+// keeping shallow loads (> 0.20 gal in Water Fight, > 0.01 gal in circuit) visibly legible as a sliver.
+export function solveWaterPose(bowl, w, sl, arena, out, ripple = 0) {
+  const raw = w?.gal ?? 0, cap = w?.cap || 0;
+  const live = !out && raw > 0.01 && !(arena && raw <= 0.2);
+  if (!live) return { live: false, y: bowl.floor, rx: 0, rz: 0, sx: 0.0001, sz: 0.0001, maxY: bowl.floor, minY: bowl.floor };
+  const fill = cap ? Math.max(0, Math.min(1, raw / cap)) : 0;
+  const wy = bowl.minY + (bowl.fullY - bowl.minY) * fill;
+  const taper = Math.min(1, Math.pow(fill, 0.45));
+  const rx = bowl.rx0 + (bowl.rx1 - bowl.rx0) * taper, rz = bowl.rz0 + (bowl.rz1 - bowl.rz0) * taper;
+  const sx = rx / bowl.rxW, sz = rz / bowl.rzW;
+  const hi = Math.max(0, bowl.rim - wy), lo = Math.max(0, wy - bowl.floor);
+  const y = wy + Math.max(-lo * 0.25, Math.min(hi * 0.25, ripple));
+  const avail = Math.max(0, Math.min(bowl.rim - y, y - bowl.floor) - 0.004);
+  let wx = Math.max(-0.34, Math.min(0.34, -(w?.tf || 0) * 1.8 + (sl?.[0] || 0)));
+  let wz = Math.max(-0.34, Math.min(0.34, (w?.tr || 0) * 1.8 + (sl?.[2] || 0)));
+  const peak = (a, b) => Math.abs(rz * Math.sin(a)) + Math.abs(rx * Math.cos(a) * Math.sin(b));
+  let exc = peak(wx, wz);
+  if (exc > avail && exc > 1e-6) {
+    const s = avail / exc;
+    wx *= s; wz *= s;
+    exc = peak(wx, wz);
+    if (exc > avail && exc > 1e-6) { const s2 = avail / exc; wx *= s2; wz *= s2; exc = peak(wx, wz); }
+  }
+  return { live: true, y, rx: wx, rz: wz, sx, sz, maxY: y + exc, minY: y - exc };
 }
 
 // ---------- print atlas: faces and team uniforms, drawn in code (512 px, 8×8 cells of 64; cell 0,0 transparent) ----------
@@ -219,17 +247,22 @@ function figureGeo(g, D, team, parts, item, face, cargo) {
   const C = team.colors, skin = hex(C.skin), shirt = hex(C.shirt), pants = hex(PAL.black), shoe = hex('#2B2E33');
   const s = D.seg, l = D.limb, uni = cellUV(...teamCell(team.id)), fc = cellUV(...FACE_CELL[face]);
   g.setPart(parts[0]);
+  g.setGloss(0.24);
   g.rbox([-0.19, -0.04, -0.11], [0.19, 0.07, 0.11], pants, 0.02, l);
+  g.setGloss(0.26);
   g.rbox([-0.2, 0.07, -0.12], [0.2, 0.55, 0.12], shirt, 0.03, s, { print: uni, printBack: cellUV(...backCell(team.id)) });
   g.scyl([0, 0.55, 0], 0.07, 0.06, Math.max(6, D.cyl >> 1), skin);
   g.rbox([-0.155, 0.6, -0.14], [0.155, 0.9, 0.14], skin, 0.07, D.head, { print: fc });
+  g.setGloss(0.62);
   hatGeo(g, team.hat, C.hat, C.trim, 0.9, D);
+  g.setGloss(0.26);
   for (const sx of [-1, 1]) {
     const x0 = sx > 0 ? 0.2 : -0.29, x1 = sx > 0 ? 0.29 : -0.2;
     g.rbox([x0, 0.31, -0.06], [x1, 0.44, 0.4], shirt, 0.025, l);
     g.rbox([x0 - 0.008, 0.29, 0.38], [x1 + 0.008, 0.45, 0.51], skin, 0.035, D.hand);
   }
   if (item) {
+    g.setGloss(0.5);
     const start = g.p.length, ic = hex(ITEM_COL[item]);
     if (item === 'towel') { g.rbox([0.27, 0.06, 0.4], [0.33, 0.44, 0.52], ic, 0.02, l); g.rbox([0.275, 0.12, 0.395], [0.325, 0.16, 0.525], hex(PAL.red), 0.01, 0); }
     else if (item === 'mat') g.rbox([0.28, 0.12, 0.3], [0.32, 0.46, 0.62], ic, 0.015, l);
@@ -237,6 +270,7 @@ function figureGeo(g, D, team, parts, item, face, cargo) {
     else g.rbox([0.23, 0.32, 0.4], [0.37, 0.46, 0.55], ic, 0.06, D.hand);
     cargo.push({ slot: ITEM_ORDER.indexOf(item), start, count: g.p.length - start });
   }
+  g.setGloss(0.24);
   for (let k = 0; k < 2; k++) {
     g.setPart(parts[1 + k]);
     const x0 = k === 0 ? 0.015 : -0.175;
@@ -252,13 +286,17 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   const tub = hex(C.tub), trim = hex(C.trim), inner = mix(hex(C.tub), [1, 1, 1], 0.7), iron = hex(PAL.darkGrey), seg = Math.max(12, D.cyl);
   // --- body: a studded chassis plate, the tub bowl (one moulded part), its rim and feet
   g.setPart(BODY);
+  g.setGloss(0.62);
   g.rbox([-0.5, 0.26, -0.8], [0.5, 0.38, 0.8], iron, 0.02, D.limb);
   if (D.stud) for (const z of [-0.7, 0.7]) for (const x of [-0.4, -0.2, 0, 0.2, 0.4]) g.stud([x, 0.38, z], 0.05, 0.03, Math.max(6, D.stud >> 1), iron);
+  g.setGloss(0.78);
   for (const z of [-0.6, 0.6]) g.rbox([-0.6, 0.27, z - 0.045], [0.6, 0.33, z + 0.045], hex(PAL.lightGrey), 0.02, D.limb);
   const L = 0.86, W = 0.42, y0 = 0.42, y1 = 1.0;
+  g.setGloss(0.62);
   loft(g, [[W * 0.62, L * 0.7, y0 - 0.02], [W * 0.8, L * 0.84, y0 + 0.06], [W * 0.93, L * 0.95, y0 + 0.28], [W, L, y1]], seg, tub, true);
+  g.setGloss(0.92);
   loft(g, [[W * 0.84, L * 0.88, y1 - 0.02], [W * 0.8, L * 0.84, y0 + 0.5], [W * 0.66, L * 0.74, y0 + 0.14]], seg, inner, false);
-  // rim: a flat ring with studs on top
+  // rim: a flat glazed ring with studs on top
   const ring = (rx, rz) => Array.from({ length: seg }, (_, i) => { const a = (i / seg) * Math.PI * 2; return [Math.sin(a) * rx, Math.cos(a) * rz]; });
   const o = ring(W * 1.07, L * 1.05), n = ring(W * 0.84, L * 0.88), yr = y1 + 0.05;
   for (let i = 0; i < seg; i++) {
@@ -277,9 +315,11 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
     g.stud([Math.sin(a) * W * 0.955, yr, Math.cos(a) * L * 0.965], 0.045, 0.03, Math.max(6, D.stud >> 1), trim);
   }
   // claw feet (Traditional) or a moulded skirt
+  g.setGloss(div.id === 'traditional' ? 0.78 : 0.62);
   if (div.id === 'traditional') for (const [x, z] of [[0.3, 0.6], [-0.3, 0.6], [0.3, -0.6], [-0.3, -0.6]]) g.rbox([x - 0.07, 0.36, z - 0.07], [x + 0.07, 0.5, z + 0.07], trim, 0.04, D.hand);
   else g.rbox([-0.36, 0.36, -0.7], [0.36, 0.47, 0.7], mul(tub, 0.85), 0.04, D.limb);
   // inset push bars at hand height: stay inside the paired R=0.95 m collision circles across full roll, pitch and drift yaw
+  g.setGloss(0.78);
   const bar = hex(PAL.lightGrey), barStart = g.p.length;
   g.rbox([-0.5, 0.96, -0.9], [0.5, 1.03, -0.84], bar, 0.02, D.limb);
   for (const sx of [-1, 1]) {
@@ -291,29 +331,38 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   }
   const barCount = g.p.length - barStart;
   // team colour band down each side
+  g.setGloss(0.62);
   for (const sx of [-1, 1]) g.rbox([sx * (W + 0.015) - 0.025, 0.7, -0.38], [sx * (W + 0.015) + 0.025, 0.8, 0.38], hex(C.flag), 0.015, D.limb);
-  // --- wheels: tyre and hub (pivot at the hub)
+  // --- wheels: matte rubber tyre and glossy hub (pivot at the hub)
   WHEEL.forEach((p) => {
     g.setPart(p);
+    g.setGloss(0.14);
     g.xcyl([0, 0, 0], 0.3, 0.075, seg, hex('#26262C'));
+    g.setGloss(0.78);
     g.xcyl([0, 0, 0], 0.18, 0.085, seg, hex(PAL.lightGrey), trim);
   });
   // --- flag on a pole (pivot at the pole base on the rim)
   g.setPart(FLAG);
+  g.setGloss(0.78);
   g.scyl([0, 0, 0], 0.025, 1.25, Math.max(6, D.cyl >> 1), hex(PAL.lightGrey));
+  g.setGloss(0.62);
   g.rbox([-0.012, 0.85, -0.56], [0.012, 1.2, 0], hex(C.flag), 0.008, Math.min(1, D.limb));
   // --- rubber duck on the rim
   g.setPart(DUCK);
+  g.setGloss(0.62);
   const yel = hex(PAL.yellow);
   g.rbox([-0.08, 0, -0.1], [0.08, 0.13, 0.09], yel, 0.06, D.hand);
   g.rbox([-0.055, 0.12, -0.01], [0.055, 0.23, 0.1], yel, 0.05, D.hand);
   g.rbox([-0.03, 0.16, 0.09], [0.03, 0.19, 0.15], hex(PAL.orange), 0.012, Math.min(1, D.limb));
   // --- captain (sits in the tub; torso pivot at the seat)
   g.setPart(CAP_T);
+  g.setGloss(0.26);
   g.rbox([-0.2, 0, -0.13], [0.2, 0.45, 0.13], hex(C.cap), 0.03, D.seg, { print: cellUV(...teamCell(team.id)), printBack: cellUV(...backCell(team.id)) });
   g.setPart(CAP_H);
   g.rbox([-0.15, 0.02, -0.14], [0.15, 0.31, 0.14], hex(C.skin), 0.07, D.head, { print: cellUV(...FACE_CELL.grit) });
+  g.setGloss(0.62);
   hatGeo(g, team.hat, C.hat, C.trim, 0.31, D);
+  g.setGloss(0.26);
   for (const part of [CAP_LA, CAP_RA]) {
     g.setPart(part);
     g.rbox([-0.045, -0.05, 0], [0.045, 0.06, 0.37], hex(C.cap), 0.02, D.limb);
@@ -329,7 +378,7 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
     const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
     wg.triN([Math.sin(a0) * W * 0.84, 0, Math.cos(a0) * L * 0.88], [Math.sin(a1) * W * 0.84, 0, Math.cos(a1) * L * 0.88], [0, 0, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], wcol);
   }
-  const geo = g.build(THREE, { parts: true });
+  const geo = g.build(THREE, { parts: true, gloss: true });
   geo.userData.cargo = cargo;
   geo.userData.pushBars = { start: barStart, count: barCount };
   return { geo, water: wg.build(THREE, { parts: true }) };
@@ -463,7 +512,7 @@ export class KartView {
     this.near = tagOwner(near.geo, OWNERS.VIEW); this.farGeo = tagOwner(far.geo, OWNERS.VIEW); far.water.dispose();
     this.pv = packed ? packPivots() : LEGACY_PIVOTS;
     const ghost = opts.ghost ? { transparent: true, alpha: 0.42, depthWrite: false } : {};
-    this.mat = tagOwner(partMat({ map: packed ? crewAtlas() : printAtlas(THREE), decal: true, ...ghost }), OWNERS.VIEW);
+    this.mat = tagOwner(partMat({ map: packed ? crewAtlas() : printAtlas(THREE), decal: true, vertGloss: true, ...ghost }), OWNERS.VIEW);
     this.mesh = new THREE.Mesh(this.near, this.mat);
     // Vertices are stored relative to different pivots. Bound every rigid pose for both
     // the chase and the sun camera, keeping the original centres for transparent sorting.
@@ -474,11 +523,9 @@ export class KartView {
       sphere.radius = 2.6 + 1.25 * (sphere.radius + c) + c;
     }
     this.mesh.matrixAutoUpdate = false;
-    // see-through water on the same part palette
-    // (opaque on Low: blending costs more than it shows at that size)
-    // (a moderate gloss: at 0.95 the sheet mirrored the sky at chase angles and read as an empty white tub)
+    // see-through water on Medium/High; opaque depth-to-sky sheen (WATER_LITE) on Low, same part palette
     // double-sided: the exported sheet faces down, so one-sided it was culled from above and every tub looked empty
-    const wm = tagOwner(partMat({ side: THREE.DoubleSide, ...(clearWater || opts.ghost ? { transparent: true, alpha: opts.ghost ? 0.3 : 0.86, depthWrite: false, gloss: 0.55, water: !opts.ghost } : { gloss: 0.55 }) }), OWNERS.VIEW);
+    const wm = tagOwner(partMat({ side: THREE.DoubleSide, ...(clearWater || opts.ghost ? { transparent: true, alpha: opts.ghost ? 0.3 : 0.86, depthWrite: false, gloss: 0.78, water: !opts.ghost } : { gloss: 0.78, waterOpaque: true }) }), OWNERS.VIEW);
     // the water steps aside with its tub
     wm.uniforms.uParts = this.mat.uniforms.uParts; wm.uniforms.uFade = this.mat.uniforms.uFade;
     this.water = new THREE.Mesh(tagOwner(near.water, OWNERS.VIEW), wm);
@@ -799,12 +846,8 @@ export class KartView {
       const mo = i * 4;
       this.footMeta[mo] = fnx; this.footMeta[mo + 1] = fny; this.footMeta[mo + 2] = fnz; this.footMeta[mo + 3] = st;
     }
-    // water surface: height from fill, tilt from the slosh state
-    const wy = 0.5 + P.water * fill;
-    // the water sheet tilts with the slosh state (exaggerated: at play size a true-to-sim tilt doesn't read)
-    // (narrowed a little so the tilted sheet stays inside the rim; flattened to nothing when empty)
-    const ws = fill > 0.02 ? 0.92 : 0.0001;
-    // and keeps moving after a push, a stop or a turn: a damped spring driven by the tub's acceleration and turn
+    // water surface: fit height, tapered footprint and two-axis slosh strictly inside the tub bowl
+    // and keep moving after a push, a stop or a turn: a damped spring driven by the tub's acceleration and turn
     const sl = this.slosh, tX = Math.max(-0.3, Math.min(0.3, this.acc * 0.03)), tZ = Math.max(-0.3, Math.min(0.3, -k.yawRate * Math.abs(v) * 0.03));
     if (dt > 0) {
       if (k.state === 'circle' && this.prevState !== 'circle') { sl[1] += 4.5; sl[3] -= 3.5; }
@@ -813,9 +856,10 @@ export class KartView {
       sl[1] += ((tX - sl[0]) * 70 - sl[1] * 4.5) * h; sl[0] += sl[1] * h;
       sl[3] += ((tZ - sl[2]) * 70 - sl[3] * 4.5) * h; sl[2] += sl[3] * h;
     }
-    const wx = Math.max(-0.34, Math.min(0.34, -w.tf * 1.8 + sl[0])), wz = Math.max(-0.34, Math.min(0.34, w.tr * 1.8 + sl[2]));
     const ripple = reduced ? 0 : Math.sin(mt * 9 + k.id) * Math.min(0.03, (Math.abs(sl[1]) + Math.abs(sl[3])) * 0.02);
-    this.setPart(WATER, 0, wy + ripple, 0, wx, 0, wz, ws, 1, ws);
+    const wp = solveWaterPose(P.bowl, w, sl, !!k.arena, !!k.out, ripple);
+    this.water.visible = wp.live;
+    this.setPart(WATER, 0, wp.y, 0, wp.rx, 0, wp.rz, wp.sx, 1, wp.sz);
     if (this.charge) {
       const ch = k.drift ? k.charge || 0 : 0, w = Math.min(1, ch / WARM_T), h = Math.max(0, Math.min(1, (ch - WARM_T) / (HOT_T - WARM_T))), u = this.charge.material.uniforms;
       u.uFill.value = Math.min(1, ch / HOT_T);
