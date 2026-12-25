@@ -88,6 +88,9 @@ const VERT_COMMON = `
   #endif
   #ifdef BEVEL
     attribute vec4 aEdge; varying vec4 vEdge;
+  #endif
+  #ifdef WATER_LITE
+    varying vec2 vWPos;
   #endif`;
 const FOG_V_MAIN = `vFog = clamp((-mv.z - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);`;
 
@@ -112,6 +115,9 @@ const FRAG_COMMON = `
   #endif
   #ifdef BEVEL
     varying vec4 vEdge;
+  #endif
+  #ifdef WATER_LITE
+    varying vec2 vWPos; uniform vec2 uWExt;
   #endif
   #if defined(WATERY) || defined(WATER_LITE) || defined(CHASE)
     uniform float uTime;
@@ -357,10 +363,11 @@ const FRAG_MAIN = `
       }
     #endif
     #if defined(WATERY) || defined(WATER_LITE)
-      // Sub-pixel waves settle to broad reflection; ripples steer the normal so glints track sun, view and shadow
+      // Sub-pixel waves settle to broad reflection; ripples are bounded by projected size, view facing and sun facing
       { vec2 q = vWorld.xz * 5.0;
         vec2 wave = sin(q * vec2(2.1, 2.4) + uTime * vec2(2.3, -1.9) + sin(q.yx * vec2(1.7, 1.3) + vec2(uTime, 0.0)));
-        float ra = 1.0 - smoothstep(0.15, 0.5, max(fwidth(q.x), fwidth(q.y)));
+        float ra = (1.0 - smoothstep(0.15, 0.5, max(fwidth(q.x), fwidth(q.y))))
+          * smoothstep(0.05, 0.35, dot(Ng, V)) * smoothstep(0.0, 0.2, dot(Ng, uSun));
         N = normalize(N + vec3(wave.x, 0.0, wave.y) * (0.095 * ra)); }
     #endif
     #ifdef USE_SHADOW
@@ -406,13 +413,23 @@ const FRAG_MAIN = `
     #endif
     #ifdef WATERY
       { float f = 1.0 - clamp(dot(N, V), 0.0, 1.0), f2 = f * f;
-        c = mix(c, uHemiSky, 0.18 * f2);
+        c = mix(c, uHemiSky * (0.72 + 0.28 * sh), (0.10 + 0.14 * sh) * f2);
         alpha *= mix(0.55, 1.0, f2); }
     #endif
     #ifdef WATER_LITE
-      // Opaque Low-tier bath water: deeper cool basin tone top-down, bounded sky reflection at grazing slosh/view angles
+      // Opaque Low-tier bath water: darker cool basin depth in the center, bounded angle-dependent sky reflection,
+      // and a thin pale waterline meniscus along the inner bowl wall (dims cleanly in shadow)
       { float f = 1.0 - clamp(dot(N, V), 0.0, 1.0), f2 = f * f;
-        c = mix(c * vec3(0.74, 0.88, 1.0), uHemiSky * 0.90 + vec3(0.04, 0.10, 0.16), 0.06 + 0.48 * f2); }
+        float cc = max(0.0, uWExt.y - uWExt.x);
+        vec2 wp = abs(vWPos);
+        float wr = uWExt.y > 0.79
+          ? clamp(length(vec2(wp.x, max(0.0, wp.y - cc))) / max(0.05, uWExt.x), 0.0, 1.0)
+          : clamp(length(vWPos / max(vec2(0.05), uWExt)), 0.0, 1.0);
+        vec3 deep = c * mix(vec3(0.46, 0.66, 0.86), vec3(0.84, 0.94, 1.02), wr * wr);
+        vec3 sky = uHemiSky * (0.72 + 0.18 * sh) + vec3(0.03, 0.08, 0.14);
+        c = mix(deep, sky, (0.06 + 0.46 * f2) * (0.65 + 0.35 * sh));
+        float rimLine = smoothstep(0.82, 0.96, wr);
+        c = mix(c, vec3(0.84, 0.95, 1.0) * (0.62 + 0.38 * sh), rimLine * 0.46); }
     #endif
     #ifdef FLASH
       // Localized, bounded edge impact accent: never bleaches dark coats or printed uniform bands
@@ -562,12 +579,19 @@ export function partMat(opts = {}) {
     #ifdef VERT_GLOSS
       vGloss = aGloss;
     #endif
+    #ifdef WATER_LITE
+      vWPos = position.xz;
+    #endif
     vWorld = wp.xyz; vNormal = normalize(mat3(modelMatrix) * mat3(pm) * normal);
     vec4 mv = viewMatrix * wp;
     ${FOG_V_MAIN}
     gl_Position = projectionMatrix * mv;`, `
     attribute float aPart;
-    uniform mat4 uParts[${MAX_PARTS}];`, { uParts: { value: mats }, uFlash: { value: new THREE.Vector3() }, uFade: { value: 0 }, uRim: { value: opts.rim ?? 0.35 }, uFill: { value: 0 } },
+    uniform mat4 uParts[${MAX_PARTS}];`, {
+    uParts: { value: mats }, uFlash: { value: new THREE.Vector3() }, uFade: { value: 0 },
+    uRim: { value: opts.rim ?? 0.35 }, uFill: { value: 0 },
+    ...(opts.waterOpaque ? { uWExt: { value: new THREE.Vector2(0.388, 0.828) } } : {}),
+  },
   `#define FLASH\n#define FADE\n#define RIM\nuniform vec3 uFlash; uniform float uFade; uniform float uRim; uniform float uFill;`);
   if (opts.vertGloss) m.defaultAttributeValues = { ...m.defaultAttributeValues, aGloss: [0] };
   a2c(m, opts);

@@ -281,6 +281,7 @@ export class Fx {
 
     this._frustum = new T.Frustum(); this._proj = new T.Matrix4(); this._sphere = new T.Sphere();
     this._m4 = new T.Matrix4(); this._v3 = new T.Vector3(); this._q = new T.Quaternion(); this._s3 = new T.Vector3(1, 1, 1);
+    this._up = new T.Vector3(0, 1, 0); this._n3 = new T.Vector3();
     this._litVis = []; this._slickVis = []; this._globeVis = [];
     this._litPrev = new Float64Array(MAX_LIT_ITEMS * 5); this._litPrevN = 0;
     this.stats = { litActive: 0, litSubmitted: 0, slickActive: 0, slickSubmitted: 0, globeActive: 0, globeSubmitted: 0 };
@@ -293,13 +294,18 @@ export class Fx {
       loofah: G((g) => g.ball([0, 0.2, 0], 0.22, hex('#D9B77A'), 6, 4)),
       bomb: G((g) => g.ball([0, 0.25, 0], 0.26, hex('#9B4DCA'), 6, 4)),
       slick: G((g) => {
-        // Concentric glossy bath-bomb slick: dark ink border, pale contrast ring, rich purple core so it reads in color and grayscale under course light/fog
-        const seg = 16, up = [0, 1, 0], core = hex('#9B4DCA'), ring = hex('#F1E6FF'), ink = hex('#1C1626');
-        const pt = (r, i) => { const a = (i / seg) * Math.PI * 2; return [Math.sin(a) * r, 0, Math.cos(a) * r]; };
+        // Shaped 6-lobed bath-bomb splash slick on shared lit worldMat: distinct lobed hazard silhouette
+        // (dark ink outline, bright contrast halo, deep violet core) that separates from fords, wet strips & circular rings even in grayscale
+        const seg = 36, up = [0, 1, 0], core = hex('#8B3DBA'), ring = hex('#F4ECFF'), ink = hex('#181322');
+        const lobe = (a) => 0.76 + 0.20 * Math.cos(6 * a) + 0.04 * Math.sin(3 * a + 0.6);
+        const pt = (r, i) => {
+          const a = (i / seg) * Math.PI * 2, s = r * lobe(a);
+          return [Math.sin(a) * s, 0, Math.cos(a) * s];
+        };
         for (let i = 0; i < seg; i++) {
           const j = (i + 1) % seg;
-          g.triN([0, 0, 0], pt(1.38, i), pt(1.38, j), up, up, up, core);
-          for (const [r0, r1, c] of [[1.38, 1.62, ring], [1.62, 1.9, ink]]) {
+          g.triN([0, 0, 0], pt(1.32, i), pt(1.32, j), up, up, up, core);
+          for (const [r0, r1, c] of [[1.32, 1.58, ring], [1.58, 1.92, ink]]) {
             const a0 = pt(r0, i), a1 = pt(r0, j), b0 = pt(r1, i), b1 = pt(r1, j);
             g.triN(a0, b0, b1, up, up, up, c);
             g.triN(a0, b1, a1, up, up, up, c);
@@ -313,7 +319,7 @@ export class Fx {
   mesh(kind, i) {
     const list = (this.pool[kind] ||= []);
     if (!list[i]) {
-      list[i] = { visible: false, culled: false, position: new this.T.Vector3(), rotation: new this.T.Euler(), scale: new this.T.Vector3(1, 1, 1) };
+      list[i] = { visible: false, culled: false, position: new this.T.Vector3(), rotation: new this.T.Euler(), quaternion: new this.T.Quaternion(), scale: new this.T.Vector3(1, 1, 1) };
     }
     return list[i];
   }
@@ -579,8 +585,11 @@ export class Fx {
       let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
       for (let i = 0; i < n; i++) {
         const m = buf[i].m, p = m.position, sc = m.scale.x, o = i * 16;
-        if (arr[o] !== sc || arr[o + 5] !== sc || arr[o + 10] !== sc || arr[o + 12] !== p.x || arr[o + 13] !== p.y || arr[o + 14] !== p.z) {
-          this._m4.compose(p, this._q, this._s3.setScalar(sc));
+        this._m4.compose(p, m.quaternion || this._q, this._s3.setScalar(sc));
+        const e = this._m4.elements;
+        let ch = false;
+        for (let k = 0; k < 16; k++) if (arr[o + k] !== e[k]) { ch = true; break; }
+        if (ch) {
           mesh.setMatrixAt(i, this._m4);
           dirty = true;
         }
@@ -639,12 +648,29 @@ export class Fx {
       let kind = o.type === 'soap' ? (o.loofah ? 'loofah' : 'soap') : o.type === 'bombArc' ? 'bomb' : o.type;
       if (!(kind in used)) continue;
       const m = this.mesh(kind, used[kind]++);
-      m.visible = true; m.rotation.y = 0; m.scale.setScalar(1);
+      m.visible = true; m.rotation.y = 0; m.quaternion.identity(); m.scale.setScalar(1);
       m._hero = !!me && (o.owner === me.id || o.target === me.id);
-      m.position.set(o.x, o.y + (kind === 'slick' ? 0.04 : 0), o.z);
+      m.position.set(o.x, o.y + (kind === 'slick' ? 0.055 : 0), o.z);
       if (kind === 'duck') { const c = track.at(o.s); m.rotation.y = Math.atan2(c.tx, c.tz); if (!reduced) m.position.y += Math.abs(Math.sin(o.t * 12)) * 0.12; }
       if (kind === 'soap' || kind === 'loofah') m.rotation.y = Math.atan2(o.vx, o.vz);
-      if (kind === 'slick') { m.scale.setScalar(reduced ? 1 : Math.min(1, 0.4 + o.t * 2)); if (live && this.rand() < 0.3) this.burst(o.x, o.y + 0.1, o.z, 1, [0.85, 0.65, 1], { kind: FX_KIND.bubble, speed: 0.6, up: 1.5, size: 0.16, life: 0.5, grav: 0, spread: 2.6 }); }
+      if (kind === 'slick') {
+        if (track && track.surface) {
+          const sf = track.surface(o.x, o.z, o.s), d = sf.d;
+          const pF = track.point(track.wrapS(sf.s + 0.8), d), pB = track.point(track.wrapS(sf.s - 0.8), d);
+          const pR = track.point(sf.s, d + 0.8), pL = track.point(sf.s, d - 0.8);
+          const ax = pF.x - pB.x, ay = pF.y - pB.y, az = pF.z - pB.z;
+          const bx = pR.x - pL.x, by = pR.y - pL.y, bz = pR.z - pL.z;
+          let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+          if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+          if (nx * nx + ny * ny + nz * nz > 1e-6) {
+            this._n3.set(nx, ny, nz).normalize();
+            m.quaternion.setFromUnitVectors(this._up, this._n3);
+          }
+          m.position.y = sf.h + 0.055;
+        }
+        m.scale.setScalar(reduced ? 1 : Math.min(1, 0.4 + o.t * 2));
+        if (live && this.rand() < 0.3) this.burst(o.x, o.y + 0.1, o.z, 1, [0.85, 0.65, 1], { kind: FX_KIND.bubble, speed: 0.6, up: 1.5, size: 0.16, life: 0.5, grav: 0, spread: 2.6 });
+      }
     }
     // shields and globes around tubs
     for (const k of race.karts) {

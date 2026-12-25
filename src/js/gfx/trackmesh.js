@@ -444,24 +444,26 @@ export function buildTrackWorld(THREE, track, env = {}) {
             if (r0 > l0 + 0.2 && r1 > l1 + 0.2) {
               paint.setGloss(0.86);
               paint.quad(P(c0, l0, 0.026), P(c0, r0, 0.026), P(c1, r1, 0.026), P(c1, l1, 0.026), alt ? wetA : wetB);
-              paint.setGloss(0.5);
               if (!onCheck) {
+                paint.setGloss(0.76);
                 const a0 = side < 0 ? r0 - 0.36 : l0, b0 = side < 0 ? r0 : l0 + 0.36;
                 const a1 = side < 0 ? r1 - 0.36 : l1, b1 = side < 0 ? r1 : l1 + 0.36;
                 paint.quad(P(c0, a0, 0.032), P(c0, b0, 0.032), P(c1, b1, 0.032), P(c1, a1, 0.032), alt ? foam : aqua);
               }
+              paint.setGloss(0.5);
             }
           } else {
             paint.setGloss(0.86);
             for (const [a0, b0, a1, b1] of [[-c0.wl + 0.73, -0.26, -c1.wl + 0.73, -0.26], [0.26, c0.wr - 0.73, 0.26, c1.wr - 0.73]]) {
               paint.quad(P(c0, a0, 0.026), P(c0, b0, 0.026), P(c1, b1, 0.026), P(c1, a1, 0.026), alt ? wetA : wetB);
             }
-            paint.setGloss(0.5);
             if (!onCheck) {
+              paint.setGloss(0.76);
               for (const [a0, b0, a1, b1] of [[-c0.wl + 0.73, -c0.wl + 1.11, -c1.wl + 0.73, -c1.wl + 1.11], [c0.wr - 1.11, c0.wr - 0.73, c1.wr - 1.11, c1.wr - 0.73]]) {
                 paint.quad(P(c0, a0, 0.032), P(c0, b0, 0.032), P(c1, b1, 0.032), P(c1, a1, 0.032), alt ? foam : aqua);
               }
             }
+            paint.setGloss(0.5);
           }
         }
       }
@@ -469,7 +471,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
       for (const [endS, markS] of [[entryS, entryS], [track.wrapS(exitS - 1.2), exitS]]) {
         const ch = Math.min(nChunks - 1, Math.floor(endS / step / CHUNK));
         const paint = geoFor('paint', paintMat, ch);
-        paint.setGloss(0.5);
+        paint.setGloss(0.76);
         const propG = geoFor('props', () => mat({ gloss: propGloss, nearFade: true }), ch);
         const c0 = track.at(endS), c1 = track.at(track.wrapS(endS + 1.2));
         const bands = signed ? [clampX(c0, zn.d0, zn.d1).concat(clampX(c1, zn.d0, zn.d1))]
@@ -482,6 +484,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
             paint.quad(P(c0, a0, 0.034), P(c0, b0, 0.034), P(c1, b1, 0.034), P(c1, a1, 0.034), k % 2 === 0 ? foam : aqua);
           }
         }
+        paint.setGloss(0.5);
         const cm = track.at(markS), yaw = Math.atan2(cm.tx, cm.tz);
         for (const sd of signed ? [side] : [-1, 1]) {
           const w = sd > 0 ? cm.wr : cm.wl, lim = sd > 0 ? cm.limR : cm.limL;

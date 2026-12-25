@@ -542,6 +542,7 @@ export class KartView {
     const wm = tagOwner(partMat({ side: THREE.DoubleSide, ...(clearWater || opts.ghost ? { transparent: true, alpha: opts.ghost ? 0.3 : 0.86, depthWrite: false, gloss: 0.78, water: !opts.ghost } : { gloss: 0.78, waterOpaque: true }) }), OWNERS.VIEW);
     // the water steps aside with its tub
     wm.uniforms.uParts = this.mat.uniforms.uParts; wm.uniforms.uFade = this.mat.uniforms.uFade;
+    if (wm.uniforms.uWExt) wm.uniforms.uWExt.value.set(this.pv.bowl.rxW, this.pv.bowl.rzW);
     this.water = new THREE.Mesh(tagOwner(near.water, OWNERS.VIEW), wm);
     this.water.renderOrder = 3;
     this.mesh.add(this.water);
