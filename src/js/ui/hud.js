@@ -240,26 +240,29 @@ export class Hud {
       el.parL.parentNode.classList.toggle('par', parShow);
     }
     // water gauge
+    const arenaOut = arena && (me.out || me.water.gal <= 0.2);
     const low = !arena && me.water.gal < MIN_FINISH_GAL;
-    const gal = Math.round(me.water.gal * 2) / 2;
-    const amount = arena && me.out ? 'OUT' : low && me.water.gal >= 9.5 ? '<10 GAL'
+    const arenaLow = arena && !arenaOut && me.water.gal <= 1.5;
+    const gal = me.water.gal < 1 ? Math.round(me.water.gal * 100) / 100 : Math.round(me.water.gal * 2) / 2;
+    const amount = arenaOut ? 'OUT' : low && me.water.gal >= 9.5 ? '<10 GAL'
+      : me.water.gal > 0 && me.water.gal < 0.25 ? me.water.gal.toFixed(2) + ' GAL'
       : me.water.gal > 0 && me.water.gal < 1 ? me.water.gal.toFixed(1) + ' GAL' : Math.round(me.water.gal) + ' GAL';
-    const label = (low ? 'LOW ' : '') + amount;
-    const refilling = !me.out && (me.water.refillFx || 0) > 0.15;
-    if (arena !== L.arena || low !== L.low || !!me.out !== L.out || refilling !== L.refilling) {
+    const label = (low || arenaLow ? 'LOW ' : '') + amount;
+    const refilling = !arenaOut && (me.water.refillFx || 0) > 0.15;
+    if (arena !== L.arena || low !== L.low || arenaLow !== L.arenaLow || arenaOut !== L.out || refilling !== L.refilling) {
       el.waterStatus.textContent = refilling ? 'Refilling water'
-        : arena ? (me.out ? 'Out of water' : 'Survive above 0.2 gallons')
+        : arena ? (arenaOut ? 'Out of water' : arenaLow ? 'Low water, above 0.2 gallons' : 'Survive above 0.2 gallons')
         : low ? 'Low water, below ten gallons' : 'Water at or above ten gallons';
       el.amount.parentNode.classList.toggle('refilling', refilling);
       el.amount.parentNode.dataset.refill = refilling ? '1' : '0';
     }
     // S1-15: the surface tilts with the slosh, and a spill says what caused it
-    const tilt = Math.round(Math.max(-TILT_MAX, Math.min(TILT_MAX, me.water.tf)) * 40), spilling = me.water.spillFx > SPILL_SHOW;
-    if (low !== L.low || label !== L.label || arena !== L.arena || gal !== L.gal || me.water.cap !== L.cap || tilt !== L.tilt || spilling !== L.spilling || refilling !== L.refilling) {
-      Object.assign(L, { gal, cap: me.water.cap, tilt, spilling, refilling, low, label, arena, out: !!me.out });
+    const tilt = Math.round(Math.max(-TILT_MAX, Math.min(TILT_MAX, me.water.tf)) * 40), spilling = !arenaOut && me.water.spillFx > SPILL_SHOW;
+    if (low !== L.low || arenaLow !== L.arenaLow || arenaOut !== L.out || label !== L.label || arena !== L.arena || gal !== L.gal || me.water.cap !== L.cap || tilt !== L.tilt || spilling !== L.spilling || refilling !== L.refilling) {
+      Object.assign(L, { gal, cap: me.water.cap, tilt, spilling, refilling, low, arenaLow, label, arena, out: arenaOut });
       el.water.setAttribute('aria-label', label);
-      el.amount.textContent = low ? 'LOW ' + amount.replace(' GAL','') : label;
-      this.drawWater(me.water, tilt / 40, spilling, low, arena, label, refilling);
+      el.amount.textContent = (low || arenaLow) ? 'LOW ' + amount.replace(' GAL', '') : label;
+      this.drawWater(me.water, tilt / 40, spilling, low, arena, label, refilling, arenaOut, arenaLow);
     }
     if (me.water.spillFx > SPILL_CALL && !(this.callT > 0) && !this.wrongWay && (L.spillN || 0) < SPILL_CALLS && race.time - (L.spillAt ?? -99) >= SPILL_GAP && race.phase === 'race' && !race.battle) {
       L.spillN = (L.spillN || 0) + 1; L.spillAt = race.time;
@@ -415,28 +418,31 @@ export class Hud {
     }
     g.strokeStyle = '#FFF6C8'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2);
   }
-  drawWater(w, tilt, spilling, low, arena, label, refilling = false) {
+  drawWater(w, tilt, spilling, low, arena, label, refilling = false, arenaOut = false, arenaLow = false) {
     const c = this.el.water, g = c.getContext('2d'), W = c.width, H = c.height;
     g.clearRect(0, 0, W, H);
-    const fill = w.cap ? w.gal / w.cap : 0;
+    const fill = w.cap ? Math.max(0, Math.min(1, w.gal / w.cap)) : 0;
+    const dry = arenaOut || w.gal <= 0.01, warnLow = low || arenaLow;
     // tub silhouette (side view): rim, bowl, claw feet
     const x0 = 12, x1 = W - 12, top = 18, bot = 70;
     g.save();
     g.beginPath(); g.moveTo(x0, top); g.lineTo(x1, top); g.quadraticCurveTo(x1 - 4, bot, x1 - 26, bot); g.lineTo(x0 + 26, bot); g.quadraticCurveTo(x0 + 4, bot, x0, top); g.closePath();
     g.fillStyle = '#E9E4DA'; g.fill();
     g.clip();
-    const wy = bot - (bot - top) * fill;
-    g.fillStyle = low ? '#E2574C' : '#3FA8C0';
-    // the surface leans with the slosh: water banks up behind the tub when it accelerates (tf < 0)
-    const lean = -tilt * TILT_SLOPE * (W / 2);
-    g.beginPath(); g.moveTo(0, wy - lean); g.lineTo(W, wy + lean); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
-    // stripes on the water (pattern cue, not colour alone)
-    g.fillStyle = 'rgba(255,255,255,0.28)'; for (let x = -20; x < W; x += 12) { g.beginPath(); g.moveTo(x, wy); g.lineTo(x + 6, wy); g.lineTo(x + 6 - 30, bot + 10); g.lineTo(x - 30, bot + 10); g.fill(); }
-    if (refilling) {
-      g.strokeStyle = '#E9FBFF'; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(0, wy - lean); g.lineTo(W, wy + lean); g.stroke();
+    if (!dry) {
+      const wy = bot - Math.max(4, (bot - top) * fill);
+      g.fillStyle = warnLow ? '#E2574C' : '#3FA8C0';
+      // the surface leans with the slosh: water banks up behind the tub when it accelerates (tf < 0)
+      const lean = -tilt * TILT_SLOPE * (W / 2);
+      g.beginPath(); g.moveTo(0, wy - lean); g.lineTo(W, wy + lean); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
+      // stripes on the water (pattern cue, not colour alone)
+      g.fillStyle = 'rgba(255,255,255,0.28)'; for (let x = -20; x < W; x += 12) { g.beginPath(); g.moveTo(x, wy); g.lineTo(x + 6, wy); g.lineTo(x + 6 - 30, bot + 10); g.lineTo(x - 30, bot + 10); g.fill(); }
+      if (refilling) {
+        g.strokeStyle = '#E9FBFF'; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(0, wy - lean); g.lineTo(W, wy + lean); g.stroke();
+      }
     }
-    if (low) {
+    if (warnLow) {
       // Cross the whole bowl even when there is too little liquid for a visible stripe.
       g.strokeStyle = '#401D26'; g.lineWidth = 3; g.beginPath();
       for (let x = -60; x < W; x += 14) {
@@ -461,7 +467,7 @@ export class Hud {
       g.beginPath(); g.roundRect(W / 2 - 42, 1, 84, 15, 4); g.fill(); g.stroke();
       g.fillStyle = '#E9FBFF'; g.font = 'bold 11px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('▲ +WATER', W / 2, 12); g.textAlign = 'left';
     } else if (spilling) { g.fillStyle = '#FF9A8C'; g.font = 'bold 12px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('SPILLING', W / 2, 14); }
-    g.fillStyle = '#FFFFFF'; g.font = '600 20px Jost, sans-serif'; g.textAlign = 'center';
+    g.fillStyle = '#FFFFFF'; g.font = (label.length > 9 ? '600 17px' : '600 20px') + ' Jost, sans-serif'; g.textAlign = 'center';
     g.fillText(label, W / 2, H - 5); g.textAlign = 'left';
   }
   drawItem(id, n, shield = 0) {

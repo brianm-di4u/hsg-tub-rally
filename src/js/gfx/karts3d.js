@@ -47,7 +47,7 @@ export function setCrewDetail(tier, camera) { DETAIL = CREW_DETAIL[tier] || CREW
 const LEGACY_PIVOTS = { wheels: [[0.56, 0.3, 0.6], [-0.56, 0.3, 0.6], [0.56, 0.3, -0.6], [-0.56, 0.3, -0.6]], flag: [-0.3, 1.0, -0.72], duck: [0.3, 1.05, 0.72],
   capT: [0, 0.72, -0.1], capRx: 0.05, capS: 1.12, capH: [0, 1.22, -0.06], headS: 1.2, arms: [[0.27, 1.12, -0.02], [-0.27, 1.12, -0.02]], armRx: -0.15,
   att: ATT_POS.map(([x, z, ry]) => [x, 0.63, z, ry]), water: 0.46,
-  bowl: { floor: 0.562, minY: 0.582, fullY: 0.905, rim: 0.975, rx0: 0.27, rx1: 0.342, rz0: 0.625, rz1: 0.742, rxW: 0.3528, rzW: 0.7568 },
+  bowl: { floor: 0.562, minY: 0.582, fullY: 0.905, rim: 0.975, rx0: 0.268, rx1: 0.336, rz0: 0.622, rz1: 0.728, rxW: 0.3528, rzW: 0.7568, linear: true },
   boot: { soleY: -0.63, heelZ: -0.07, toeZ: 0.17, footIn: 0.005, footOut: 0.185 }, palm: { y: 0.29, z: 0.51 } };
 function packPivots() {
   const P = crewPivots(), p = (n) => P[n].p;
@@ -65,22 +65,31 @@ export function solveWaterPose(bowl, w, sl, arena, out, ripple = 0) {
   if (!live) return { live: false, y: bowl.floor, rx: 0, rz: 0, sx: 0.0001, sz: 0.0001, maxY: bowl.floor, minY: bowl.floor };
   const fill = cap ? Math.max(0, Math.min(1, raw / cap)) : 0;
   const wy = bowl.minY + (bowl.fullY - bowl.minY) * fill;
-  const taper = Math.min(1, Math.pow(fill, 0.45));
-  const rx = bowl.rx0 + (bowl.rx1 - bowl.rx0) * taper, rz = bowl.rz0 + (bowl.rz1 - bowl.rz0) * taper;
-  const sx = rx / bowl.rxW, sz = rz / bowl.rzW;
   const hi = Math.max(0, bowl.rim - wy), lo = Math.max(0, wy - bowl.floor);
   const y = wy + Math.max(-lo * 0.25, Math.min(hi * 0.25, ripple));
   const avail = Math.max(0, Math.min(bowl.rim - y, y - bowl.floor) - 0.004);
+  const wallT = (h) => {
+    const t = Math.max(0, Math.min(1, (h - bowl.floor) / Math.max(0.01, bowl.rim - bowl.floor)));
+    return bowl.linear ? t : 1 - (1 - t) * (1 - t);
+  };
+  let taper = wallT(y);
+  let rx = bowl.rx0 + (bowl.rx1 - bowl.rx0) * taper, rz = bowl.rz0 + (bowl.rz1 - bowl.rz0) * taper;
   let wx = Math.max(-0.34, Math.min(0.34, -(w?.tf || 0) * 1.8 + (sl?.[0] || 0)));
   let wz = Math.max(-0.34, Math.min(0.34, (w?.tr || 0) * 1.8 + (sl?.[2] || 0)));
-  const peak = (a, b) => Math.abs(rz * Math.sin(a)) + Math.abs(rx * Math.cos(a) * Math.sin(b));
-  let exc = peak(wx, wz);
+  const peak = (a, b, rX, rZ) => Math.abs(rZ * Math.sin(a)) + Math.abs(rX * Math.cos(a) * Math.sin(b));
+  let exc = peak(wx, wz, rx, rz);
   if (exc > avail && exc > 1e-6) {
     const s = avail / exc;
     wx *= s; wz *= s;
-    exc = peak(wx, wz);
-    if (exc > avail && exc > 1e-6) { const s2 = avail / exc; wx *= s2; wz *= s2; exc = peak(wx, wz); }
+    exc = peak(wx, wz, rx, rz);
+    if (exc > avail && exc > 1e-6) { const s2 = avail / exc; wx *= s2; wz *= s2; exc = peak(wx, wz, rx, rz); }
   }
+  // Match lateral footprint to the narrower bowl radius at the lowest tilted edge so angled edges never pierce the wall
+  const loTaper = wallT(y - exc);
+  rx = bowl.rx0 + (bowl.rx1 - bowl.rx0) * loTaper;
+  rz = bowl.rz0 + (bowl.rz1 - bowl.rz0) * loTaper;
+  exc = peak(wx, wz, rx, rz);
+  const sx = rx / bowl.rxW, sz = rz / bowl.rzW;
   return { live: true, y, rx: wx, rz: wz, sx, sz, maxY: y + exc, minY: y - exc };
 }
 
@@ -295,7 +304,12 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   g.setGloss(0.62);
   loft(g, [[W * 0.62, L * 0.7, y0 - 0.02], [W * 0.8, L * 0.84, y0 + 0.06], [W * 0.93, L * 0.95, y0 + 0.28], [W, L, y1]], seg, tub, true);
   g.setGloss(0.92);
-  loft(g, [[W * 0.84, L * 0.88, y1 - 0.02], [W * 0.8, L * 0.84, y0 + 0.5], [W * 0.66, L * 0.74, y0 + 0.14]], seg, inner, false);
+  loft(g, [[W * 0.66, L * 0.74, y0 + 0.14], [W * 0.8, L * 0.84, y0 + 0.5], [W * 0.84, L * 0.88, y1 - 0.02]], seg, inner, false);
+  // solid enamel floor cap (+Y CCW winding) so empty fallback tubs close cleanly instead of exposing the chassis beneath
+  for (let i = 0; i < seg; i++) {
+    const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2, fy = y0 + 0.14;
+    g.triN([0, fy, 0], [Math.sin(a0) * W * 0.66, fy, Math.cos(a0) * L * 0.74], [Math.sin(a1) * W * 0.66, fy, Math.cos(a1) * L * 0.74], [0, 1, 0], [0, 1, 0], [0, 1, 0], inner);
+  }
   // rim: a flat glazed ring with studs on top
   const ring = (rx, rz) => Array.from({ length: seg }, (_, i) => { const a = (i / seg) * Math.PI * 2; return [Math.sin(a) * rx, Math.cos(a) * rz]; });
   const o = ring(W * 1.07, L * 1.05), n = ring(W * 0.84, L * 0.88), yr = y1 + 0.05;
