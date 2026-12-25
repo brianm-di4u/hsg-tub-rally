@@ -160,12 +160,17 @@ function stripLineComments(code) {
     if (c === ' ' || c === '\t') {
       let j = i;
       while (j < code.length && (code[j] === ' ' || code[j] === '\t')) j++;
-      const nxt = code[j] || '';
-      const dropAfter = lastTok === ',' || lastTok === ';' || lastTok === '(' || lastTok === '[' || lastTok === '{' || lastTok === ':';
+      const nxt = code[j] || '', n2 = code.slice(j, j + 2), p2 = out.slice(-2);
+      const dropAfter = lastTok === ',' || lastTok === ';' || lastTok === '(' || lastTok === '[' || lastTok === '{' || lastTok === ':'
+        || (p2 === '&&' && nxt !== '&') || (p2 === '||' && nxt !== '|') || (p2 === '??' && nxt !== '?' && nxt !== '.')
+        || p2 === '=>'
+        || (lastTok === '=' && nxt !== '=' && nxt !== '>');
       const dropBefore = nxt === ')' || nxt === ']' || nxt === '}' || nxt === ',' || nxt === ';' || nxt === '\n'
         || (nxt === '{' && (lastTok === ')' || lastTok === '>'))
         || (nxt === '=' && /[\w$)\]]/.test(lastTok))
-        || (lastTok === '=' && nxt !== '=' && nxt !== '>');
+        || (n2 === '&&' && lastTok !== '&') || (n2 === '||' && lastTok !== '|') || (n2 === '??' && lastTok !== '?')
+        || (n2 === '!=' && lastTok !== '!') || (n2 === '==' && lastTok !== '=' && lastTok !== '!' && lastTok !== '<' && lastTok !== '>')
+        || ((n2 === '<=' || n2 === '>=') && lastTok !== '<' && lastTok !== '>');
       if (dropAfter || dropBefore) { i = j; continue; }
       out += ' '; i = j; continue;
     }

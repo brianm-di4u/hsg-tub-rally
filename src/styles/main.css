@@ -208,6 +208,7 @@ body:not(.touch-on) .set-row.touch-only { display: none; }
 .stat { display: flex; align-items: center; gap: 8px; font: 700 13px var(--font-ui); }
 .stat span { width: 78px; }
 .stat i { flex: 1; height: 12px; border: 2px solid var(--ink); border-radius: 6px; background: rgba(0,0,0,0.35); overflow: hidden; }
+.stat-basis { margin: 4px 0 0; font: 600 11.5px/1.2 var(--font-ui); color: #d8e6f2; }
 .stat-note { margin: 6px 0 0; font: 600 12px var(--font-ui); }
 /* K-04: room under the caption, so its last line stays clear of the studs on the pinned buttons */
 .team-info { padding-bottom: 8px; }
@@ -621,8 +622,10 @@ body .hud-task:not(.show) { visibility:hidden }
   .scr-teams .team-grid { grid-template-columns:repeat(auto-fit,minmax(96px,1fr)) }
   .scr-teams .tcard { padding:4px; gap:1px }
   .team-grid .tcard .tsw { height:8px; border-width:2px }
+  .scr-teams .team-info { max-height:40dvh }
   .scr-teams .team-info h3 { font-size:17px; margin:0 }
   .scr-teams .team-info p { font-size:13px; line-height:1.17 }
+  .scr-teams .team-info .stat-basis { margin:2px 0 0; font-size:11px; line-height:1.15 }
   .scr-teams .stats { grid-template-columns:1fr 1fr; gap:2px 6px; margin-top:4px }
   .scr-teams .stat { font-size:12px; gap:2px }
   .scr-teams .stat span { width:62px }
@@ -630,10 +633,20 @@ body .hud-task:not(.show) { visibility:hidden }
   .panel .menu .mbtn { font-size:15px; padding:6px }
 }
 @media (max-height:640px) and (orientation:portrait) {
-  .screens.scr-title { grid-template-rows:19% minmax(0,1fr) }
+  .screens:is(.scr-title,.scr-teams) { grid-template-rows:19% minmax(0,1fr) }
   .scr-title .logo canvas { max-height:4.5dvh }
   .scr-title .logo canvas:first-child { max-height:3dvh }
   .scr-title .menu .mbtn,.scr-title .menu .mbtn:first-child { min-height:44px; font-size:15px }
+  .scr-teams .panel.teams { gap:4px }
+  .scr-teams .team-grid { flex:1 0 96px }
+  .scr-teams .team-info { max-height:42dvh }
+  .scr-teams .team-info h3 { font-size:15px; line-height:1.1 }
+  .scr-teams .team-info p { font-size:11.5px; line-height:1.12; margin:1px 0 }
+  .scr-teams .team-info .stat-basis { margin:1px 0 0; font-size:10.5px; line-height:1.1 }
+  .scr-teams .stats { margin-top:2px; gap:1px 6px }
+  .scr-teams .stat { font-size:11.5px }
+  .scr-teams .stat i { height:10px }
+  .scr-teams .team-info .stat-note { margin-top:2px; font-size:11px; line-height:1.12 }
 }
 @media (max-width:520px) {
   .screens .panel,.scr-teams .panel.teams { width:100%; padding:34px 8px 12px }

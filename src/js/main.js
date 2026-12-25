@@ -952,7 +952,7 @@ function selectMenu(act, data = {}) {
       break;
     }
     case 'fanVote': A.row.vote = data.id; showRowAwards(); qs('[data-act="fanVote"][aria-pressed="true"]')?.focus(); break;
-    case 'gp': case 'quick': case 'timetrial': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; sa.setupOpen = null; showTeams(s.lastTeam); break;
+    case 'gp': case 'quick': case 'timetrial': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: act === 'timetrial' ? 'scald' : lastClass() }; sa.setupOpen = null; showTeams(s.lastTeam); break;
     case 'daily': pushBookmark(makeBookmark('[data-act="daily"]')); show('daily', dailyView()); break;
     case 'dailyGo': {
       const p = A.dailyOffer;

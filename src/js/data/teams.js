@@ -9,7 +9,7 @@ export const GAL_KG = 3.785;
 export const REF_MASS = 85 + 80 + 38 * GAL_KG;
 export const DIVISIONS = {
   traditional: { id: 'traditional', name: 'Traditional', tub: 'Cast-iron tub', tubKg: 150, capGal: 42,
-    push: 0.99, top: 1.0, turn: 0.9, grip: 1.03, slosh: 0.86, rim: 1.08, blurb: 'Heavy cast iron. High top speed, wins every shove, slow off the line.' },
+    push: 0.99, top: 1.0, turn: 0.9, grip: 1.03, slosh: 0.86, rim: 1.08, blurb: 'Heavy build. High top speed, resists shoves when loaded, slow launch.' },
   modified: { id: 'modified', name: 'Modified', tub: 'Fiberglass tub', tubKg: 40, capGal: 34,
     push: 0.99, top: 0.974, turn: 1.12, grip: 0.98, slosh: 1.22, rim: 0.9, blurb: 'Light fiberglass. Jumps off the line and turns sharp, but sloshes.' },
   stock: { id: 'stock', name: 'Stock', tub: 'Provided tub', tubKg: 85, capGal: 38,
@@ -99,5 +99,17 @@ export function kartStats(teamId, classId, mods = {}) {
     team: t.id, div: d.id, tubKg: d.tubKg + 80, capGal: d.capGal,
     vTop: c.vTop * p('top'), push: p('push'), turn: p('turn'), grip: p('grip'), slosh: p('slosh'), rim: p('rim'), spill: c.spill ?? 1, wall: (c.wall ?? 1) * (t.perk.wall ?? 1),
     startBoost: t.perk.startBoost ?? 1, charge: t.perk.charge ?? 1, bump: t.perk.bump ?? 1,
+  };
+}
+
+// Full-tub Team Select bars derived from kartStats + loadedFactors (class-invariant, unclipped 14..95).
+export function teamCardBars(teamId, classId = 'soak') {
+  const cid = CLASSES[classId] ? classId : 'soak', cls = CLASSES[cid], st = kartStats(teamId, cid), lf = loadedFactors(st);
+  const pct = (v) => Math.round(Math.max(0.08, Math.min(1, v)) * 100);
+  const relTop = st.vTop / cls.vTop, loadedPush = st.push * lf.push, loadedTurn = st.turn * lf.turn;
+  return {
+    classId: cid, relTop, loadedPush, loadedTurn,
+    top: pct((relTop - 0.955) / 0.085), push: pct((loadedPush - 0.82) / 0.38),
+    handling: pct((loadedTurn - 0.75) / 0.52), water: pct((st.capGal / 44) * (1.02 - (st.slosh - 0.8))),
   };
 }

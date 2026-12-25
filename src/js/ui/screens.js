@@ -6,7 +6,7 @@ import { ITEMS } from '../sim/items.js';
 import { MIN_FINISH_GAL } from '../sim/water.js';
 import { POINTS } from '../sim/race.js';
 import { BADGE_TEAMS, TASKS } from '../sim/rules-real.js';
-import { TEAM_BY_ID, TEAMS, DIVISIONS, CLASSES, kartStats, loadedFactors } from '../data/teams.js';
+import { TEAM_BY_ID, TEAMS, DIVISIONS, CLASSES, teamCardBars } from '../data/teams.js';
 import { CUPS, CUP_BY_ID, TROPHY } from '../data/cups.js';
 import { factFor } from '../data/facts.js';
 import { MEDAL_NAMES, medalTimes } from '../sim/medals.js';
@@ -696,10 +696,14 @@ ${rivalsHelp()}
     const cur = TEAM_BY_ID[availableTeam(app.save, sel)];
     // C4-12: a cup win opens the first team still locked, in the order of the list (the same one the trophy uses)
     const next = TEAMS.filter((x) => !x.unlocked).find((x) => !app.save.unlocked.teams.includes(x.id));
-    const cid = CLASSES[app.flow?.classId] ? app.flow.classId : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak';
-    const cls = CLASSES[cid], st = kartStats(cur.id, cid), lf = loadedFactors(st), d = DIVISIONS[cur.div];
+    const isTrial = app.flow?.mode === 'timetrial';
+    const cid = isTrial ? 'scald' : CLASSES[app.flow?.classId] ? app.flow.classId : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak';
+    const bars = teamCardBars(cur.id, cid), d = DIVISIONS[cur.div];
+    const basis = isTrial ? 'Full-tub stats · Scald (Time Trial)' : 'Full-tub stats · within speed class';
+    const basisAria = isTrial ? 'Full-tub comparison (Scald, Time Trial): Push and Handling include full water weight.'
+      : 'Full-tub comparison (within speed class): Push and Handling include full water weight.';
     // S2-14: each bar says its value as text for a screen reader and a hover, and a caption says what a full Water bar means
-    const bar = (label, v) => { const pct = Math.round(Math.max(0.08, Math.min(1, v)) * 100); return `<div class="stat" role="img" aria-label="${label}: ${pct} out of 100" title="${label}: ${pct} out of 100"><span>${label}</span><i><b style="width:${pct}%"></b></i></div>`; };
+    const bar = (label, pct) => `<div class="stat" role="img" aria-label="${label}: ${pct} out of 100" title="${label}: ${pct} out of 100"><span>${label}</span><i><b style="width:${pct}%"></b></i></div>`;
     return `
     <div class="panel teams" role="dialog" aria-label="Choose your team">
       <canvas data-pixel="CHOOSE YOUR TEAM" data-scale="4"></canvas>
@@ -710,7 +714,8 @@ ${rivalsHelp()}
         <p><b>Captain:</b> ${cur.captain} · <b>Inspired by:</b> ${cur.archetype} (fictional team)</p>
         <p><b>${d.name} division</b>: ${d.tub}. ${d.blurb}</p>
         ${cur.sig ? `<p class="sig"><b>Signature:</b> ${cur.sig}</p>` : ''}
-        <div class="stats">${bar('Top speed', (st.vTop / cls.vTop - 0.955) / 0.085)}${bar('Push', (st.push * lf.push - 0.82) / 0.38)}${bar('Handling', (st.turn * lf.turn - 0.75) / 0.52)}${bar('Water', (st.capGal / 44) * (1.02 - (st.slosh - 0.8)))}</div>
+        <div class="stat-basis">${basis}</div>
+        <div class="stats" role="group" aria-label="${basisAria}">${bar('Top speed', bars.top)}${bar('Push', bars.push)}${bar('Handling', bars.handling)}${bar('Water', bars.water)}</div>
         <p class="stat-note">Water: a bigger tub holds more, but is heavier and slower to get going.</p>
       </div>
       <nav class="menu row">${btn('teamOk', 'Choose ' + cur.name.replace(/^The /, ''), 'autofocus')}${btn('back', 'Back', 'data-back')}</nav>
