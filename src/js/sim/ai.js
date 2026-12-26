@@ -26,9 +26,14 @@ function turnAhead(track, s, len) {
 export const ASSIST = { free: 0.25, gain: 1.6, max: 0.45 };
 export function assistSteer(track, k, inp, on) {
   if (!on || Math.abs(inp.steer) > ASSIST.free || k.air || k.state !== 'run') return inp;
-  const sT = k.s + 5 + 0.42 * Math.max(0, k.vf), c = track.at(sT), p = track.point(sT, track.a.line ? track.a.line[c.i] : 0);
-  const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw), ex = p.x - k.x, ez = p.z - k.z;
-  const err = Math.atan2(ex * -fz + ez * fx, Math.max(0.5, ex * fx + ez * fz));
+  const v = Math.max(0, k.vf), fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+  const aim = (s) => {
+    const c = track.at(s), ln = track.a.line ? track.a.line[c.i] : 0;
+    const p = track.point(s, clamp(ln, Math.min(0, -c.wl + 1.5), Math.max(0, c.wr - 1.5)));
+    const ex = p.x - k.x, ez = p.z - k.z;
+    return Math.atan2(ex * -fz + ez * fx, Math.max(0.5, ex * fx + ez * fz));
+  };
+  const err = aim(k.s + 5 + 0.42 * v) * 0.7 + aim(k.s + 8 + 0.8 * v) * 0.3;
   inp.steer = clamp(inp.steer + clamp(err * ASSIST.gain, -ASSIST.max, ASSIST.max), -1, 1);
   return inp;
 }
