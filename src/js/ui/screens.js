@@ -229,6 +229,7 @@ export class Screens {
     document.body.dataset.screen = name;
     this.root.querySelectorAll('canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
     this.root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
+    this.scores?.show();
     applyScroll(data.scroll);
     // the screen's own choice of first button wins over the first one in the page (S2-13)
     const first = (data.focus && this.root.querySelector(data.focus)) || this.root.querySelector('[autofocus]') || this.root.querySelector('button');
@@ -262,11 +263,19 @@ export class Screens {
       if (readSheet.scrollTop !== y || readingScreen) return true;
     }
     // a button that is not on screen (the Touch layout row without touch controls) cannot take the focus
-    const btns = [...this.root.querySelectorAll('button:not([disabled])')].filter((b) => b.getClientRects().length > 0);
+    const btns = [...this.root.querySelectorAll('button:not([disabled]),a[data-score]')].filter((b) => b.getClientRects().length > 0);
     if (!btns.length) return false;
     const cur = document.activeElement;
     let i = btns.indexOf(cur);
-    if (m.ok) { if (i >= 0) { btns[i].click(); return true; } return false; }
+    if (m.ok) {
+      if (i >= 0) {
+        const b = btns[i];
+        if (b.dataset.score && !b.href) this.scores?.activate(b);
+        else b.click();
+        return true;
+      }
+      return false;
+    }
     // Reflow-aware vertical row movement for the team grid (4 cols desktop / 3 cols mobile).
     if (this.cur === 'teams' && (m.up || m.down)) {
       const cards = [...this.root.querySelectorAll('.team-grid .tcard:not([disabled])')].filter((b) => b.getClientRects().length > 0);

@@ -39,11 +39,12 @@ import { initAudio, setAudio, wakeAudio, sfx, sfxPan, tubLoop, rivalLoop, rivalE
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
 import { factAt, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
 import { installHooks } from './hooks.js';
+import { connectScores, cupLegOk } from './scoreboard.js';
 
 export const App = {
   scene: 'boot', save: null, renderer: null, cam: null, hud: null, screens: null,
   track: null, world: null, sky: null, views: [], race: null, raceOpts: null,
-  paused: false, testPaused: false, glLost: false, hostHold: false, hostFocus: null,
+  paused: false, testPaused: false, glLost: false, hostHold: false, hostFocus: null, pendingFocus: null,
   acc: 0, time: 0, decoTime: 0, last: 0, loading: 0, prev: [], held: null,
   wrongWay: makeWrongWay(), navStack: [], camBearing: null, _pendingAlerts: [], _inFrame: false,
   reducedMotion: false, lastDraw: -1, drawn: 0, throttled: 0, steps: 0, ready: false, lookBack: false,
@@ -71,6 +72,7 @@ function activeFocusSel() {
   const e = document.activeElement;
   if (!e || !sr()?.contains(e) || !e.dataset) return null;
   const d = e.dataset;
+  if (d.score) return `[data-score="${d.score}"]`;
   if (d.act === 'set' && d.k && d.v) return `[data-k="${d.k}"][data-v="${d.v}"]`;
   if (d.act === 'raceOpt' && d.k && d.v) return `[data-act="raceOpt"][data-k="${d.k}"][data-v="${d.v}"]`;
   if (d.act === 'mirror' && d.v) return `[data-act="mirror"][data-v="${d.v}"]`;
@@ -127,10 +129,14 @@ async function boot() {
   document.documentElement.classList.toggle('android', IS_ANDROID);
   await resumeSaves();
   A.save = loadSave(); A.saveProblem = saveProblem(); A.saveError = saveMessage(A.saveProblem);
+  const scrApp = { save: A.save, onMenu, cup: null, get glLost() { return A.glLost; }, get hostHold() { return A.hostHold; } };
+  A.screens = new Screens($('#screens'), scrApp);
+  A.scores = connectScores(window, A.screens, { hold: setHostHold, isBlocked: () => !!A.glLost });
   A.loading++;
   await loadScript('vendor/three-r186.min.js');
   await loadScript('assets/pack-core.js');
   await loadScript('assets/tracks.js');
+  refreshCup();
   A.loading--;
   const T = window.THREE;
   applyInputSettings(A.save.settings);
@@ -153,8 +159,6 @@ async function boot() {
   SHADOW_DIR = new T.Vector3();
   A.fx = new Fx(T, A.renderer.scene);
   A.frameEvents = []; A.hud = new Hud($('#hud'));
-  A.screens = new Screens($('#screens'), { save: A.save, onMenu });
-  A.screens.app = { save: A.save, onMenu, cup: savedCup() };
   initInput(onKey); initAudio(A.save.settings); applyMotion();
   motionQuery?.addEventListener ? motionQuery.addEventListener('change', applyMotion) : motionQuery?.addListener?.(applyMotion);
   A.audioState = audioState;
@@ -181,6 +185,7 @@ async function boot() {
     applyTier(A.tier, true);
     setAudioHold('gl', false);
     showGlNotice('');
+    restorePendingFocus();
   });
   document.addEventListener('visibilitychange', () => document.hidden ? onAway() : onBack());
   window.addEventListener('pagehide', e => { if (!e.persisted) leaveSave(); onAway(); });
@@ -338,7 +343,7 @@ const live = (id) => id === txQ, foc = (e) => e?.focus({ preventScroll: true }),
 const host = () => qs('.sheet,.team-grid,.title-wrap .menu') || sr()?.firstElementChild || sr();
 const el = (t, c, txt, a, fn) => { const e = document.createElement(t); if (c) e.className = c; if (txt) e.textContent = txt; for (const k in a) e.setAttribute(k, a[k]); if (fn) { e.type = 'button'; e.onclick = fn; } return e; };
 const mk = (t, a, fn) => el('button', 'mbtn', t, a, fn);
-const beg = () => { const tx = { id: ++txQ, d: 0 }; txA = tx; App.loading++; sr()?.firstElementChild?.setAttribute('aria-busy', 'true'); return tx; };
+const beg = () => { const tx = { id: ++txQ, d: 0, localOnly: !!App.debugAction }; txA = tx; App.loading++; sr()?.firstElementChild?.setAttribute('aria-busy', 'true'); return tx; };
 const end = (tx) => { if (!tx || tx.d) return; tx.d = 1; App.loading = Math.max(0, App.loading - 1); if (txA === tx) { txA = null; sr()?.firstElementChild?.removeAttribute('aria-busy'); } };
 const cancelTx = () => { txQ++; end(txA); App.transition = null; };
 const clrErr = () => { fail = null; qs('[data-load-error]')?.remove(); };
@@ -481,6 +486,7 @@ function climbTier(tier) {
 export async function startRace(opts = {}, tx) {
   tx ||= beg();
   const A = App, o = { track: 'bathhouse-row', team: availableTeam(A.save, A.save.lastTeam), classId: lastClass(), laps: 3, seed: (Math.random() * 1e9) | 0, mode: 'quick', ...opts };
+  if (A.debugAction || tx.localOnly || A.held || (o.daily && A.dateOverride)) o.localOnly = true;
   if (window.__TEST__ && opts.seed == null) o.seed = 7;
   o.mirror = opts.mirror ?? (o.daily ? false : mirrorOn() && o.mode !== 'battle' && o.mode !== 'row');
   // S2-01: first-run tips (not Row, Water Fight or autoplay)
@@ -497,7 +503,7 @@ export async function startRace(opts = {}, tx) {
     if (tx.onFail) return (tx.onFail(e), null);
     throw e;
   }
-  end(tx); clrErr(); disarmResetSave(); tx.commit?.(o); A.raceOpts = o; setPreview(null);
+  end(tx); clrErr(); disarmResetSave(); tx.commit?.(o); A.raceOpts = o; A.pendingFocus = null; A.scores?.clear(); setPreview(null);
   if (window.TR_FINALE?.endPodium) window.TR_FINALE.endPodium();
   // C4-03: a race that held its frame rate with room to spare lets this scene be built one tier higher
   const up = A.governor.climb((A.save.settings.quality || 'auto') === 'auto');
@@ -590,6 +596,8 @@ function setScene(name) { App.scene = name; document.body.dataset.scene = name; 
 function gotoTitle() {
   cancelTx(); clrErr(); disarmResetSave(); resetWrongWay();
   App.navStack = [];
+  App.pendingFocus = null;
+  App.scores?.clear();
   if (App.backGuard) App.backGuard.disarm();
   if (window.TR_FINALE?.endPodium) window.TR_FINALE.endPodium();
   clearKarts();
@@ -644,8 +652,14 @@ function audioFrame(r, dt, live) {
 function pauseRace() {
   if (App.scene === 'race' && App.race && App.race.phase !== 'done' && !App.paused) togglePause(true);
 }
+function restorePendingFocus() {
+  const el = App.pendingFocus;
+  if (!el || App.hostHold || App.glLost || document.hidden) return;
+  App.pendingFocus = null;
+  if (el.isConnected && typeof el.focus === 'function') foc(el);
+}
 function onAway() { resetWrongWay(); disarmResetSave(); releaseAllInputs(); if (!App.hostHold) pauseRace(); stopHaptics(); suspendAudio(); App.last = 0; App.acc = 0; }
-function onBack() { App.last = 0; App.acc = 0; App.lastDraw = -1; applyMotion(); resumeAudio(); }
+function onBack() { App.last = 0; App.acc = 0; App.lastDraw = -1; applyMotion(); resumeAudio(); restorePendingFocus(); }
 
 // Independent hold for a mounted host/portal modal (W2-B18): freezes clocks, simulation, inputs and audio without
 // disturbing Pause, glLost or screen state, and restores invoker focus on release.
@@ -655,14 +669,19 @@ export function setHostHold(on, invoker) {
   A.hostHold = next;
   if (next) {
     A.hostFocus = invoker || document.activeElement || null;
+    A.pendingFocus = null;
     A.acc = 0; A.last = 0;
     resetWrongWay(); disarmResetSave(); releaseAllInputs(); stopHaptics();
     setAudioHold('host', true);
   } else {
     A.last = 0; A.acc = 0; A.lastDraw = -1;
+    releaseAllInputs();
     setAudioHold('host', false);
     const el = A.hostFocus; A.hostFocus = null;
-    if (!A.glLost && !document.hidden && el && el.isConnected && typeof el.focus === 'function') foc(el);
+    if (el && el.isConnected && typeof el.focus === 'function') {
+      if (!A.glLost && !document.hidden) foc(el);
+      else A.pendingFocus = el;
+    }
   }
 }
 
@@ -897,6 +916,7 @@ function popNav() {
   }
 }
 function onMenu(act, data = {}) {
+  if (App.hostHold || App.scores?.busy) return;
   if (ASYNC.test(act) && txA) return txA.p;
   if (!ASYNC.test(act) && !STAY.test(act)) { cancelTx(); clrErr(); }
   const A = App;
@@ -947,7 +967,7 @@ function selectMenu(act, data = {}) {
     case 'battle': case 'row': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.row = null; A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
     case 'rowStart': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.semis.find((p) => p.includes(F.team)), tasks: A.row.bracket.tasks, label: 'Semifinal', round: 'semifinal', classId: A.row.classId || F.classId, seed: A.row.seed }, { f: 'Rules of the Row' }); break;
     case 'badge': go({ mode: 'row', track: 'bathhouse-row', team: BADGE_TEAMS.includes(F.team) ? F.team : 'engine-six', heatTeams: BADGE_TEAMS, stops: false, label: 'Battle of the Badge', exhibition: true, classId: A.row?.classId || F.classId }, { f: 'Battle of the Badge' }); break;
-    case 'rowIntroBack': show('rowIntro', { team: F.team, classId: A.row?.classId || F.classId, bracket: A.row.bracket, choosing: !A.row?.heats?.length }); break;
+    case 'rowIntroBack': A.scores?.clear(); show('rowIntro', { team: F.team, classId: A.row?.classId || F.classId, bracket: A.row.bracket, choosing: !A.row?.heats?.length }); break;
     case 'rowFinal': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.final, tasks: A.row.bracket.tasks, label: 'Final', round: 'final', classId: A.row.classId || F.classId, seed: (A.row.seed ?? 7) + 23 }, { f: 'Rules of the Row Final' }); break;
     case 'rowAwards': showRowAwards(); break;
     case 'rowRetry': {
@@ -1032,6 +1052,7 @@ function selectMenu(act, data = {}) {
       A.gp = { ...c, expected: c, recorded: c.round, eligible: c.eligible === true && !!c.runId && !c.id.startsWith('legacy-') };
       A.raceOpts = { team: c.team, classId: c.classId, seed: c.seed };
       A.flow = sa.flow = { mode: 'gp', team: c.team, classId: c.classId };
+      A.scores?.resume(A.gp, A.raceOpts);
       showStandings(); break;
     }
     case 'resume': togglePause(false); break;
@@ -1151,8 +1172,7 @@ function prepareLeg(r) {
     row.points += res.points; row.clean += res.clean ? 1 : 0; row.bribes += res.tickets || 0;
   }
   const o = App.raceOpts;
-  g.eligible = !!(g.eligible && sequential && !o.autoplay && !o.unranked && r.results.some(x => x.human && x.eligible) &&
-    r.trackId === g.tracks[g.round] && r.laps === 3 && r.results.length === 8);
+  g.eligible = !!(g.eligible && sequential && cupLegOk(g, r, o));
   g.runId ||= cupId();
   const next = { v: 1, id: g.id, revision: cupId(), cup: g.cup, name: g.name, tracks: g.tracks,
     round: g.round, table: g.table, rivals: g.rivals, team: o.team, classId: o.classId, seed: o.seed,
@@ -1185,6 +1205,7 @@ function showTrophy() {
   if (g.unsaved && storeCup(g.unsaved, g.expected)) { g.expected = g.unsaved; g.unsaved = null; }
   const current = loadCup();
   if (!saveProblem() && !sameCup(current, g.expected)) {
+    App.scores?.clear();
     show('trophy', { place, cupName: g.name, changed: true });
     App.gp = null;
     refreshCup();
@@ -1359,6 +1380,7 @@ function settleRace(r) {
     if (daily) record = null;
     const intent = { race: { token: r, won: humanWin(r), record, trial, daily, spilled: human?.spilled ?? me?.water.spilled ?? 0 },
       leg: r.mode === 'gp' ? prepareLeg(r) : null };
+    A.scores?.finish(r, A.raceOpts, A.gp);
     const describe = (saved, model) => {
       A.newRecord = !!saved.recordAccepted && (saved.hadBest || r.mode === 'timetrial');
       A.trialResult = trial ? { ...trial, ghost: undefined, medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, times: medalTimes(trial.track), parLap: parOf(trial.track).lap } : null;

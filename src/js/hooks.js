@@ -45,6 +45,7 @@ export function installHooks(App, api) {
     audioList,
     audioRender,
     setState(s = {}) {
+      if (App.raceOpts && s.kart) App.raceOpts.localOnly = true;
       if (s.settings) Object.assign(App.save.settings, s.settings);
       if (s.res) App.renderer.setMode(s.res);
       const r = App.race;
@@ -71,7 +72,7 @@ export function installHooks(App, api) {
     resume() { const wasPaused = App.paused; App.testPaused = false; App.paused = false; if (wasPaused) { if (App.screens.cur === 'pause') App.screens.hide(); clearDriveEdges(); } App.last = 0; App.acc = 0; return true; },
     async scene(name) {
       if (name === 'title') api.gotoTitle();
-      else if (name === 'race' || name === 'game') return api.startRace({ seed: App.nextSeed ?? 7 }).then(summary);
+      else if (name === 'race' || name === 'game') return api.startRace({ seed: App.nextSeed ?? 7, unranked: true }).then(summary);
       else if (['help', 'settings'].includes(name)) { if (App.scene !== 'title') api.gotoTitle(); App.screens.show(name); }
       else if (name === 'pause') { if (App.scene === 'race') { App.paused = true; App.screens.show('pause'); } }
       return summary();
@@ -79,6 +80,7 @@ export function installHooks(App, api) {
     async newGame(opts = {}) { await api.startRace({ seed: App.nextSeed ?? 7, ...opts, unranked: true }); return summary(); },
     act(name, ...args) {
       const r = App.race, k = r && r.player >= 0 ? r.karts[r.player] : null;
+      if (r && App.raceOpts && ['hit', 'input', 'water', 'teleport', 'skipCountdown'].includes(name)) App.raceOpts.localOnly = true;
       switch (name) {
         // held player input for following steps
         case 'input': App.held = args[0] || null; return true;
@@ -141,8 +143,16 @@ export function installHooks(App, api) {
           return true;
         }
         case 'menu': {
-          const pending = api.onMenu(args[0], args[1] || {});
-          return pending ? pending.then(() => App.screens.cur) : App.screens.cur;
+          const prev = App.debugAction;
+          App.debugAction = true;
+          try {
+            const pending = api.onMenu(args[0], args[1] || {});
+            if (pending && typeof pending.then === 'function') {
+              return pending.finally(() => { App.debugAction = prev; }).then(() => App.screens.cur);
+            }
+            App.debugAction = prev;
+            return App.screens.cur;
+          } catch (e) { App.debugAction = prev; throw e; }
         }
         case 'perfLab': return api.perfLab(args[0] || {});
         case 'labStats': return api.labStats();

@@ -160,17 +160,37 @@ function stripLineComments(code) {
     if (c === ' ' || c === '\t') {
       let j = i;
       while (j < code.length && (code[j] === ' ' || code[j] === '\t')) j++;
-      const nxt = code[j] || '', n2 = code.slice(j, j + 2), p2 = out.slice(-2);
+      const nxt = code[j] || '', n2 = code.slice(j, j + 2), p2 = out.slice(-2), tail = out.slice(-16);
+      const valEnd = /[\w$)\]]/.test(lastTok) && !REGEX_KW.test(tail);
       const dropAfter = lastTok === ',' || lastTok === ';' || lastTok === '(' || lastTok === '[' || lastTok === '{' || lastTok === ':'
         || (p2 === '&&' && nxt !== '&') || (p2 === '||' && nxt !== '|') || (p2 === '??' && nxt !== '?' && nxt !== '.')
         || p2 === '=>'
-        || (lastTok === '=' && nxt !== '=' && nxt !== '>');
+        || (lastTok === '=' && nxt !== '=' && nxt !== '>')
+        || (lastTok === '?' && nxt !== '.' && nxt !== '?')
+        || (lastTok === '+' && nxt !== '+' && nxt !== '=')
+        || (lastTok === '-' && nxt !== '-' && nxt !== '=' && nxt !== '>')
+        || (lastTok === '*' && nxt !== '*' && nxt !== '/' && nxt !== '=')
+        || (lastTok === '%' && nxt !== '=')
+        || (lastTok === '<' && nxt !== '<' && nxt !== '=' && nxt !== '!')
+        || (lastTok === '>' && nxt !== '>' && nxt !== '=')
+        || (lastTok === '}' && /^(?:else|catch|finally)\b/.test(code.slice(j, j + 8)))
+        || (/\breturn$/.test(tail) && /[\[{('"`:!~]/.test(nxt) && nxt !== ':');
       const dropBefore = nxt === ')' || nxt === ']' || nxt === '}' || nxt === ',' || nxt === ';' || nxt === '\n'
-        || (nxt === '{' && (lastTok === ')' || lastTok === '>'))
+        || (nxt === '{' && (lastTok === ')' || lastTok === '>' || /\b(?:else|try|finally|do)$/.test(tail)))
+        || (nxt === '(' && /\b(?:if|for|while|switch|catch)$/.test(tail))
         || (nxt === '=' && /[\w$)\]]/.test(lastTok))
+        || (n2 === '=>' && /[\w$)]/.test(lastTok))
         || (n2 === '&&' && lastTok !== '&') || (n2 === '||' && lastTok !== '|') || (n2 === '??' && lastTok !== '?')
         || (n2 === '!=' && lastTok !== '!') || (n2 === '==' && lastTok !== '=' && lastTok !== '!' && lastTok !== '<' && lastTok !== '>')
-        || ((n2 === '<=' || n2 === '>=') && lastTok !== '<' && lastTok !== '>');
+        || ((n2 === '<=' || n2 === '>=') && lastTok !== '<' && lastTok !== '>')
+        || (valEnd && nxt === '+' && lastTok !== '+' && !/\d[eE]$/.test(tail))
+        || (valEnd && nxt === '-' && lastTok !== '-' && n2 !== '--' && !/\d[eE]$/.test(tail))
+        || (valEnd && nxt === '*' && lastTok !== '*' && lastTok !== '/' && n2 !== '**')
+        || (valEnd && nxt === '%')
+        || (valEnd && nxt === '<' && lastTok !== '<' && n2 !== '<<')
+        || (valEnd && nxt === '>' && lastTok !== '>' && lastTok !== '=' && lastTok !== '-' && n2 !== '>>')
+        || (nxt === '?' && lastTok !== '?' && n2 !== '?.' && (valEnd || /['"`]/.test(lastTok)))
+        || (nxt === ':' && (valEnd || /['"`]/.test(lastTok)));
       if (dropAfter || dropBefore) { i = j; continue; }
       out += ' '; i = j; continue;
     }

@@ -836,8 +836,8 @@ body.touch-on.lefty .hud-warn[data-edge="behind"] { left:75% }
 .panel.results .rtable :is(th,td:nth-child(3)) { white-space:nowrap; font-variant-numeric:tabular-nums }
 .results td:nth-child(3) small { display:block }
 .panel.results>.menu.row,.records>.menu.row { flex-wrap:nowrap }
-.panel .menu.row .mbtn[data-score] { text-align:center; align-content:center; text-decoration:none }
-.panel .menu.row a[data-score]:focus { outline:3px solid white; outline-offset:1px }
+.panel .menu.row .mbtn[data-score] { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; text-decoration:none; scroll-margin:7px }
+.panel .menu.row a[data-score]:is(:focus,:focus-visible) { outline:3px solid white; outline-offset:1px; transform:none; z-index:1 }
 body[data-podium] .scr-results { justify-content:flex-start; background:linear-gradient(90deg,#0a101acc,transparent) }
 body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
 @media (orientation:portrait) {
