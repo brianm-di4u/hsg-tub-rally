@@ -823,7 +823,7 @@ export class KartView {
       if (k.d == null) nearRail = true;
       else {
         const i0 = track.wrap(Math.floor(track.wrapS(k.s) / track.step));
-        nearRail = Math.abs(k.d) + (circling ? 2.1 : 1.75) > Math.min(track.a.limL[i0], track.a.limR[i0]) - 0.35;
+        nearRail = Math.abs(k.d) + (circling ? 2.5 : 2.1) > Math.min(track.a.limL[i0], track.a.limR[i0]) - 0.35;
       }
     }
     const oEnv = circling ? s01(orbitU / 0.14) * s01((1 - orbitU) / 0.14) : 0;
@@ -857,52 +857,72 @@ export class KartView {
         fwx = cx; fwz = cz; fwy = fg.h; fnx = fg.nx; fny = fg.ny; fnz = fg.nz;
         return { fg, gap: Math.max(0, mn + dh - fg.h) };
       };
-      if (pushups) {
-        rxL = rxR = 1.32 - actPulse * 0.27;
-        const { fg } = plantBoth(hip0, 0), hWY = e[1] * hx + e[5] * hy + e[9] * hz + e[13];
-        const pwx = e[0] * (hx + sF * 0.5) + e[4] * hy + e[8] * (hz + cF * 0.5) + e[12], pwz = e[2] * (hx + sF * 0.5) + e[6] * hy + e[10] * (hz + cF * 0.5) + e[14];
-        const pR = fg.ny ? fg.h - (fg.nx * (pwx - fwx) + fg.nz * (pwz - fwz)) / fg.ny : fg.h;
-        const pLean = Math.max(1.05, Math.min(1.65, Math.acos(Math.max(-0.96, Math.min(0.96, (pR + 0.008 - hWY) / Math.hypot(palm.y, palm.z)))) - Math.atan2(palm.z, palm.y)));
-        const t = this.tmp;
-        t.q.setFromEuler(t.e.set(-this.pitch, 0, -this.roll, 'ZXY'));
-        t.qa.setFromEuler(t.e.set(pLean, face, (task.last || 0) * 0.025 * actPulse, 'YXZ'));
-        t.ea.setFromQuaternion(t.q.multiply(t.qa), 'YXZ');
-        leanF = t.ea.x; torsoRy = t.ea.y; torsoRz = t.ea.z;
-        fwx = (fwx + pwx) * 0.5; fwz = (fwz + pwz) * 0.5; fwy = (fg.h + pR) * 0.5; st = 0.95;
-      } else if (jacks) {
-        const lf = actPulse * 0.30, sp = actPulse * 0.32;
-        rzL = legRz + sp; rzR = legRz - sp; plantBoth(hip0, lf); st = Math.max(0.15, 1 - lf * 2.4);
-      } else if (task && !ring) {
-        plantBoth(hip0, 0);
-      } else if (k.air) {
-        const ap = Math.max(0, 1 - Math.abs(k.vy || 0) / 3.4);
-        leanF = Math.min(0.45, 0.12 + dp.leanBias * 0.6 + ap * 0.14);
-        rxL = -0.25 - 0.26 * ap + legRxC; rxR = 0.22 + 0.22 * ap + legRxC;
-        st = Math.max(0.08, 1 - plantBoth(hip0 + 0.04 * ap, tubLift > 0.02 ? 0.04 : 0, true).gap * 1.4);
-      } else {
-        leanF = circling ? 0.22 : Math.min(0.58, 0.12 + dp.leanBias + fill * 0.11 + Math.abs(v) * 0.018 + Math.max(-0.12, Math.min(0.24, this.acc * 0.03)) + (k.boostT > 0 ? 0.11 : 0) + landDip * 2.2);
-        const rp = ring ? tt * 9 : ph, runA = circling ? 1 : Math.max(0, Math.min(1, (Math.abs(v) - 0.5) / 2.5));
-        if (runA <= 0.01) { rxL = rxR = legRxC; plantBoth(hip0, 0); }
-        else {
-          const sp = rp * 2 + i * 1.7, cP = Math.cos(sp), sP = Math.sin(sp), amp = (0.55 + (k.boostT > 0 ? 0.14 : 0)) * runA;
-          rxL = amp * sP + legRxC; rxR = -amp * sP + legRxC;
-          if (Math.abs(cP) > STC) {
-            sampleSole(e, ax, hip0, az, rxL, face, rzL, boot, 1, SL); sampleSole(e, ax, hip0, az, rxR, face, rzR, boot, -1, SR);
-            const lf = cP > 0, sa = lf ? SL : SR, sw = lf ? SR : SL;
-            const fg = sampleFootGround(track, fc, pose, k, sa.lowX, sa.lowZ), dh = fg.h - sa.minY;
-            hx = ax + e[1] * dh; hy = hip0 + e[5] * dh; hz = az + e[9] * dh;
-            const swG = fg.ny ? fg.h - (fg.nx * (sw.lowX - sa.lowX) + fg.nz * (sw.lowZ - sa.lowZ)) / fg.ny : fg.h;
-            const wC = 0.045 * runA * Math.min(1, (Math.abs(cP) - STC) / 0.35 + 0.35);
-            const dS = sw.minY + dh < swG + wC ? Math.min(0.08, swG + wC - sw.minY - dh) : 0;
-            hxL = hx + (lf ? 0 : e[1] * dS); hyL = hy + (lf ? 0 : e[5] * dS); hzL = hz + (lf ? 0 : e[9] * dS);
-            hxR = hx + (lf ? e[1] * dS : 0); hyR = hy + (lf ? e[5] * dS : 0); hzR = hz + (lf ? e[9] * dS : 0);
-            fwx = sa.cx; fwz = sa.cz; fwy = fg.ny ? fg.h - (fg.nx * (sa.cx - sa.lowX) + fg.nz * (sa.cz - sa.lowZ)) / fg.ny : fg.h;
-            fnx = fg.nx; fny = fg.ny; fnz = fg.nz;
-          } else {
-            const lf = (0.055 + (k.boostT > 0 ? 0.025 : 0)) * dp.flightMul * runA * Math.sin((1 - Math.abs(cP) / STC) * Math.PI * 0.5);
-            plantBoth(hip0, lf); st = Math.max(0.25, 1 - lf * 7.5);
+      for (let pass = 0; pass < 2; pass++) {
+        hx = hxL = hxR = ax; hy = hyL = hyR = hip0; hz = hzL = hzR = az;
+        leanF = 0; torsoRy = face; torsoRz = legRz * 0.55; rxL = 0; rxR = 0; rzL = legRz; rzR = legRz;
+        fwx = e[0] * ax + e[8] * az + e[12]; fwz = e[2] * ax + e[10] * az + e[14]; fwy = pose.groundY; st = 1;
+        fnx = pose.gn ? pose.gn[0] : 0; fny = pose.gn ? pose.gn[1] : 1; fnz = pose.gn ? pose.gn[2] : 0;
+        if (pushups) {
+          rxL = rxR = 1.32 - actPulse * 0.27;
+          const { fg } = plantBoth(hip0, 0), hWY = e[1] * hx + e[5] * hy + e[9] * hz + e[13];
+          const pwx = e[0] * (hx + sF * 0.5) + e[4] * hy + e[8] * (hz + cF * 0.5) + e[12], pwz = e[2] * (hx + sF * 0.5) + e[6] * hy + e[10] * (hz + cF * 0.5) + e[14];
+          const pR = fg.ny ? fg.h - (fg.nx * (pwx - fwx) + fg.nz * (pwz - fwz)) / fg.ny : fg.h;
+          const pLean = Math.max(1.05, Math.min(1.65, Math.acos(Math.max(-0.96, Math.min(0.96, (pR + 0.008 - hWY) / Math.hypot(palm.y, palm.z)))) - Math.atan2(palm.z, palm.y)));
+          const t = this.tmp;
+          t.q.setFromEuler(t.e.set(-this.pitch, 0, -this.roll, 'ZXY'));
+          t.qa.setFromEuler(t.e.set(pLean, face, (task.last || 0) * 0.025 * actPulse, 'YXZ'));
+          t.ea.setFromQuaternion(t.q.multiply(t.qa), 'YXZ');
+          leanF = t.ea.x; torsoRy = t.ea.y; torsoRz = t.ea.z;
+          fwx = (fwx + pwx) * 0.5; fwz = (fwz + pwz) * 0.5; fwy = (fg.h + pR) * 0.5; st = 0.95;
+        } else if (jacks) {
+          const lf = actPulse * 0.30, sp = actPulse * 0.32;
+          rzL = legRz + sp; rzR = legRz - sp; plantBoth(hip0, lf); st = Math.max(0.15, 1 - lf * 2.4);
+        } else if (task && !ring) {
+          plantBoth(hip0, 0);
+        } else if (k.air) {
+          const ap = Math.max(0, 1 - Math.abs(k.vy || 0) / 3.4);
+          leanF = Math.min(0.45, 0.12 + dp.leanBias * 0.6 + ap * 0.14);
+          rxL = -0.25 - 0.26 * ap + legRxC; rxR = 0.22 + 0.22 * ap + legRxC;
+          st = Math.max(0.08, 1 - plantBoth(hip0 + 0.04 * ap, tubLift > 0.02 ? 0.04 : 0, true).gap * 1.4);
+        } else {
+          leanF = circling ? 0.22 : Math.min(0.58, 0.12 + dp.leanBias + fill * 0.11 + Math.abs(v) * 0.018 + Math.max(-0.12, Math.min(0.24, this.acc * 0.03)) + (k.boostT > 0 ? 0.11 : 0) + landDip * 2.2);
+          const rp = ring ? tt * 9 : ph, runA = circling ? 1 : Math.max(0, Math.min(1, (Math.abs(v) - 0.5) / 2.5));
+          if (runA <= 0.01) { rxL = rxR = legRxC; plantBoth(hip0, 0); }
+          else {
+            const sp = rp * 2 + i * 1.7, cP = Math.cos(sp), sP = Math.sin(sp), amp = (0.55 + (k.boostT > 0 ? 0.14 : 0)) * runA;
+            rxL = amp * sP + legRxC; rxR = -amp * sP + legRxC;
+            if (Math.abs(cP) > STC) {
+              sampleSole(e, ax, hip0, az, rxL, face, rzL, boot, 1, SL); sampleSole(e, ax, hip0, az, rxR, face, rzR, boot, -1, SR);
+              const lf = cP > 0, sa = lf ? SL : SR, sw = lf ? SR : SL;
+              const fg = sampleFootGround(track, fc, pose, k, sa.lowX, sa.lowZ), dh = fg.h - sa.minY;
+              hx = ax + e[1] * dh; hy = hip0 + e[5] * dh; hz = az + e[9] * dh;
+              const swG = fg.ny ? fg.h - (fg.nx * (sw.lowX - sa.lowX) + fg.nz * (sw.lowZ - sa.lowZ)) / fg.ny : fg.h;
+              const wC = 0.045 * runA * Math.min(1, (Math.abs(cP) - STC) / 0.35 + 0.35);
+              const dS = sw.minY + dh < swG + wC ? Math.min(0.08, swG + wC - sw.minY - dh) : 0;
+              hxL = hx + (lf ? 0 : e[1] * dS); hyL = hy + (lf ? 0 : e[5] * dS); hzL = hz + (lf ? 0 : e[9] * dS);
+              hxR = hx + (lf ? e[1] * dS : 0); hyR = hy + (lf ? e[5] * dS : 0); hzR = hz + (lf ? e[9] * dS : 0);
+              fwx = sa.cx; fwz = sa.cz; fwy = fg.ny ? fg.h - (fg.nx * (sa.cx - sa.lowX) + fg.nz * (sa.cz - sa.lowZ)) / fg.ny : fg.h;
+              fnx = fg.nx; fny = fg.ny; fnz = fg.nz;
+            } else {
+              const lf = (0.055 + (k.boostT > 0 ? 0.025 : 0)) * dp.flightMul * runA * Math.sin((1 - Math.abs(cP) / STC) * Math.PI * 0.5);
+              plantBoth(hip0, lf); st = Math.max(0.25, 1 - lf * 7.5);
+            }
           }
         }
+        if (pass > 0 || !nearRail) break;
+        // Clamp swung soles and support foot road-side of visible street rail (W2-S3-01 x W3-S5-06)
+        let maxOver = 0, inX = 0, inZ = 0;
+        const limCheck = (px, pz) => {
+          const sf = track.surface(px, pz, k.s);
+          if (sf.limType === 2) return;
+          const ov = sf.ad - (sf.lim - 0.35);
+          if (ov > maxOver) { maxOver = ov; const sgn = Math.sign(sf.d) || 1; inX = sgn * sf.c.tz; inZ = -sgn * sf.c.tx; }
+        };
+        limCheck(fwx, fwz); limCheck(SL.cx, SL.cz); limCheck(SR.cx, SR.cz);
+        if (maxOver <= 0.002) break;
+        const sx = inX * maxOver, sz = inZ * maxOver, det = e[0] * e[10] - e[8] * e[2];
+        if (Math.abs(det) > 1e-4) { ax += (e[10] * sx - e[8] * sz) / det; az += (-e[2] * sx + e[0] * sz) / det; }
+        else { ax += e[0] * sx + e[2] * sz; az += e[8] * sx + e[10] * sz; }
       }
       this.setPart(parts[0], hx, hy, hz, leanF, torsoRy, torsoRz);
       this.setPart(parts[1], hxL, hyL, hzL, rxL, face, rzL);

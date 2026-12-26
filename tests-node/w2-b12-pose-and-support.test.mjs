@@ -322,3 +322,41 @@ test('W4-S1-01: constructor-bound division & water-load bracing work safely on p
   trad.update(light, pose, DT, 1);
   assert.ok(heavyPitch > pitchOf(trad) + 0.05, 'heavy water load braces deeper than running light');
 });
+
+test('W2-S3-01 x W3-S5-06: circling crew beside Bathhouse Row rails keeps all soles and view.feet road-side (<= -0.25 m) and grounded (<= 3 cm)', async () => {
+  setupGlobals(true);
+  await loadCrew(THREE);
+
+  for (const [startS, dir] of [[50, -1], [36, 1]]) {
+    const race = makeRace(ROW_TRACK, { laps: 1, classId: 'soak', player: 'engine-six', count: 1, seed: 7, noItems: true });
+    for (let i = 0; i < 210; i++) stepRace(race, ROW_TRACK, [{ steer: 0, push: 1, brake: false, hop: false }], DT);
+    const k = race.karts[0];
+    const c = ROW_TRACK.at(startS), p = ROW_TRACK.point(startS, 0);
+    k.x = p.x; k.z = p.z; k.y = p.y; k.s = startS; k.d = 0; k.yaw = Math.atan2(c.tx, c.tz);
+    k.vf = 8; k.vl = dir * 9; k.state = 'run'; k.wallHold = 0;
+    for (let i = 0; i < 110; i++) {
+      if (i < 80) k.vl = dir * Math.max(Math.abs(k.vl), 9);
+      k.vf = Math.max(k.vf, 8);
+      stepRace(race, ROW_TRACK, [{ steer: 0, push: 1, brake: false, hop: false }], DT);
+    }
+    const view = new KartView(THREE, 'engine-six', { hero: true });
+    k.state = 'circle'; k.stateT = CIRCLE_T; k.vf = 0; k.vl = 0;
+    let maxFootOver = -Infinity, maxSolePen = 0;
+    for (let step = 0; step < 84; step++) {
+      stepRace(race, ROW_TRACK, [{ steer: 0, push: 0, brake: false, hop: false }], DT);
+      const pose = makePose(ROW_TRACK, k.x, k.z, k.yaw, k.s, k.y);
+      view.update(k, pose, DT, step * DT, false, ROW_TRACK);
+      for (let i = 0; i < 4; i++) {
+        const fx = view.feet[i * 3], fz = view.feet[i * 3 + 2];
+        const sf = ROW_TRACK.surface(fx, fz, k.s);
+        maxFootOver = Math.max(maxFootOver, sf.ad - sf.lim);
+        const bL = partWorldBounds(view, 12 + i * 3), bR = partWorldBounds(view, 13 + i * 3);
+        const rL = ROW_TRACK.heightOnly(bL.lowX, bL.lowZ, k.s, 8), rR = ROW_TRACK.heightOnly(bR.lowX, bR.lowZ, k.s, 8);
+        maxSolePen = Math.max(maxSolePen, rL - bL.minY, rR - bR.minY);
+      }
+    }
+    assert.ok(maxFootOver <= -0.25, `s=${startS} dir=${dir} circling crew feet stay road-side of rail (${maxFootOver.toFixed(3)} <= -0.25)`);
+    assert.ok(maxSolePen <= 0.03, `s=${startS} dir=${dir} circling crew sole penetration ${(maxSolePen * 100).toFixed(2)} cm <= 3 cm`);
+  }
+});
+
