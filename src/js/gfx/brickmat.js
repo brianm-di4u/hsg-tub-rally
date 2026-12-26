@@ -567,14 +567,34 @@ function a2c(m, opts) { if (S.a2c && !opts.transparent) { m.alphaToCoverage = tr
 export const litMat = worldMat;
 
 export const MAX_PARTS = 24;
-// karts: each vertex follows one of up to MAX_PARTS rigid part matrices (aPart)
+export const MAX_ARMS = 8;
+// Shared analytic rigid arm articulation around each attendant's shoulder pivot (aArm = [shX, shY, shZ, slot1..8]).
+// Reused verbatim by partMat and shadows.partDepthMat so color and depth poses match identically within MAX_PARTS = 24.
+export const ARM_VS_DECL = `attribute vec4 aArm;\nuniform vec3 uArm[${MAX_ARMS}];`;
+export const armVsBody = (withNormal) => `
+    vec3 lp = position;${withNormal ? '\n    vec3 ln = normal;' : ''}
+    if (aArm.w > 0.5) {
+      vec3 ar = uArm[int(clamp(aArm.w - 0.5, 0.0, ${(MAX_ARMS - 1).toFixed(1)}))];
+      vec3 q = lp - aArm.xyz;
+      float cx = cos(ar.x), sx = sin(ar.x), cy = cos(ar.y), sy = sin(ar.y), cz = cos(ar.z), sz = sin(ar.z);
+      q = vec3(q.x, q.y * cx - q.z * sx, q.y * sx + q.z * cx);
+      q = vec3(q.x * cy + q.z * sy, q.y, -q.x * sy + q.z * cy);
+      q = vec3(q.x * cz - q.y * sz, q.x * sz + q.y * cz, q.z);
+      lp = aArm.xyz + q;${withNormal ? `
+      ln = vec3(ln.x, ln.y * cx - ln.z * sx, ln.y * sx + ln.z * cx);
+      ln = vec3(ln.x * cy + ln.z * sy, ln.y, -ln.x * sy + ln.z * cy);
+      ln = vec3(ln.x * cz - ln.y * sz, ln.x * sz + ln.y * cz, ln.z);` : ''}
+    }`;
+// karts: each vertex follows one of up to MAX_PARTS rigid part matrices (aPart) plus optional rigid shoulder arm pose (aArm)
 export function partMat(opts = {}) {
   const THREE = T();
-  const mats = [];
+  const mats = [], arms = [];
   for (let i = 0; i < MAX_PARTS; i++) mats.push(new THREE.Matrix4());
+  for (let i = 0; i < MAX_ARMS; i++) arms.push(new THREE.Vector3());
   const m = base({ gloss: 0.62, ...opts }, `
     mat4 pm = uParts[int(aPart + 0.5)];
-    vec4 wp = modelMatrix * pm * vec4(position, 1.0);
+    ${armVsBody(true)}
+    vec4 wp = modelMatrix * pm * vec4(lp, 1.0);
     vColor = color; vUv = uv;
     #ifdef VERT_GLOSS
       vGloss = aGloss;
@@ -582,17 +602,19 @@ export function partMat(opts = {}) {
     #ifdef WATER_LITE
       vWPos = position.xz;
     #endif
-    vWorld = wp.xyz; vNormal = normalize(mat3(modelMatrix) * mat3(pm) * normal);
+    vWorld = wp.xyz; vNormal = normalize(mat3(modelMatrix) * mat3(pm) * ln);
     vec4 mv = viewMatrix * wp;
     ${FOG_V_MAIN}
     gl_Position = projectionMatrix * mv;`, `
     attribute float aPart;
-    uniform mat4 uParts[${MAX_PARTS}];`, {
-    uParts: { value: mats }, uFlash: { value: new THREE.Vector3() }, uFade: { value: 0 },
+    uniform mat4 uParts[${MAX_PARTS}];
+    ${ARM_VS_DECL}`, {
+    uParts: { value: mats }, uArm: { value: arms }, uFlash: { value: new THREE.Vector3() }, uFade: { value: 0 },
     uRim: { value: opts.rim ?? 0.35 }, uFill: { value: 0 },
     ...(opts.waterOpaque ? { uWExt: { value: new THREE.Vector2(0.388, 0.828) } } : {}),
   },
   `#define FLASH\n#define FADE\n#define RIM\nuniform vec3 uFlash; uniform float uFade; uniform float uRim; uniform float uFill;`);
+  m.defaultAttributeValues = { ...m.defaultAttributeValues, aArm: [0, 0, 0, 0] };
   if (opts.vertGloss) m.defaultAttributeValues = { ...m.defaultAttributeValues, aGloss: [0] };
   a2c(m, opts);
   return m;

@@ -19,6 +19,52 @@ export function crewAvailable() { return !!(window.TR_CREW && window.TR_CREW_ATL
 export const crewReady = () => !!buf;
 export const crewAtlas = () => atlas;
 export const crewPivots = () => pack.pivots;
+export const crewShoulder = () => pack?.shoulder || [0.255, 0.55, 0];
+
+// Inset wrap-around push handles mounted to the chassis & side wall (shared by packed & fallback tubs).
+// Every corner, edge, midpoint and z = 0 crossing stays <= 0.9173 m < 0.95 m from the paired collision centers
+// at (0, +-0.7) across all combined +-0.22 rad roll, +-0.192 rad drift yaw and +-0.06 rad boost pitch poses.
+// Format: [minX, minY, minZ, maxX, maxY, maxZ, bevelBar]
+export const PUSH_HANDLES = [
+  [-0.46, 0.915, -0.97, 0.46, 0.965, -0.92, 1],   // rear cross-bar
+  [0.42, 0.34, -0.965, 0.46, 0.92, -0.925, 0],    // rear left upright
+  [-0.46, 0.34, -0.965, -0.42, 0.92, -0.925, 0],  // rear right upright
+  [0.38, 0.34, -0.96, 0.46, 0.385, -0.78, 0],     // rear left chassis tie
+  [-0.46, 0.34, -0.96, -0.38, 0.385, -0.78, 0],   // rear right chassis tie
+  [0.45, 0.835, -0.95, 0.485, 0.885, -0.28, 1],    // left side grip rail
+  [-0.485, 0.835, -0.95, -0.45, 0.885, -0.28, 1],  // right side grip rail
+  [0.45, 0.54, -0.32, 0.48, 0.845, -0.28, 0],      // left front drop return
+  [-0.48, 0.54, -0.32, -0.45, 0.845, -0.28, 0],    // right front drop return
+  [0.39, 0.84, -0.64, 0.46, 0.88, -0.60, 0],       // left mid wall lug
+  [-0.46, 0.84, -0.64, -0.39, 0.88, -0.60, 0],     // right mid wall lug
+  [0.37, 0.54, -0.32, 0.46, 0.58, -0.28, 0],       // left front wall lug
+  [-0.46, 0.54, -0.32, -0.37, 0.58, -0.28, 0],     // right front wall lug
+];
+
+// Analytic grip target polylines in kart body space for the free pushing mitten of att0..att3.
+// Each segment is [A, B, pref] where pref (+1/-1) selects the forward/outer intersection root.
+export const GRIP_RAILS = [0, 1, 2, 3].map((i) => {
+  const s = i % 2 === 0 ? 1 : -1;
+  return i < 2
+    ? [
+        [[s * 0.26, 0.94, -0.96], [s * 0.49, 0.94, -0.96], -1],
+        [[s * 0.49, 0.87, -0.95], [s * 0.49, 0.87, -0.58], -1],
+        [[s * 0.465, 0.87, -0.95], [s * 0.465, 0.54, -0.95], -1],
+      ]
+    : [
+        [[s * 0.502, 0.87, -0.78], [s * 0.502, 0.87, -0.28], 1],
+        [[s * 0.495, 0.86, -0.30], [s * 0.495, 0.54, -0.30], -1],
+      ];
+});
+
+const BOX_FACES = [
+  [1, 0, 0, [1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]],
+  [-1, 0, 0, [0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]],
+  [0, 1, 0, [0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]],
+  [0, -1, 0, [0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]],
+  [0, 0, 1, [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
+  [0, 0, -1, [1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
+];
 
 // inflate the geometry and decode the print atlas (once); resolves false when the pack can't be used
 export function loadCrew(THREE) {
@@ -67,7 +113,7 @@ export const SLOT_GLOSS = {
   item: 0.5, shirt: 0.26, cap: 0.26, skin: 0.26, pants: 0.24, shoe: 0.24, black: 0.22, tyre: 0.14,
 };
 
-// one team at one LOD → { geo, water } (BufferGeometries with aPart and aGloss), or null if the pack lacks it
+// one team at one LOD → { geo, water } (BufferGeometries with aPart, aGloss, aArm), or null if the pack lacks it
 export function buildCrewGeo(THREE, teamId, lod) {
   const L = pack && pack.lods[lod], T = pack && pack.teams[teamId], list = L && L.teams[teamId];
   if (!list || !T) return null;
@@ -80,20 +126,24 @@ export function buildCrewGeo(THREE, teamId, lod) {
   const slots = pack.slots.map((s) => (s === 'water' ? hexLin('#3F9FD8') : pal[s] ? hexLin(pal[s]) : null)), items = {};
   const slotGloss = pack.slots.map((s) => Math.round((SLOT_GLOSS[s] ?? 0.55) * 255));
   for (const [k, h] of Object.entries(T.items)) items[k] = hexLin(h);
-  const [ex, ey] = pack.empty, grey = hexLin('#9A9A9A');
+  const [ex, ey] = pack.empty, grey = hexLin('#9A9A9A'), sh = crewShoulder();
+  const barCol = hexLin(pal.hub || '#A0A5A9').map((c) => l2s(c * 0.92)), barGloss = Math.round(SLOT_GLOSS.hub * 255);
   const nodes = list.map(([pi, mk]) => ({ place: L.places[pi], m: meshView(lod, mk) }));
-  const build = (sel) => {
+  const build = (sel, withBars) => {
     const ns = nodes.filter(sel);
-    let nv = 0, ni = 0;
+    const barNV = withBars ? PUSH_HANDLES.length * 24 : 0, barNI = withBars ? PUSH_HANDLES.length * 36 : 0;
+    let nv = barNV, ni = barNI;
     for (const n of ns) { nv += n.m.nv; ni += n.m.ni; }
-    const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), part = new Float32Array(nv), gloss = new Uint8Array(nv);
+    const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), part = new Float32Array(nv), gloss = new Uint8Array(nv), arm = new Float32Array(nv * 4);
     const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
     const cargo = [];
     let v0 = 0, i0 = 0;
-    for (const { place: [pname, owner, role, M], m } of ns) {
+    for (const { place: [pname, owner, role, M, limb], m } of ns) {
       const pi = PART[pname], du = role === 't' ? T.print : role === 'h' ? T.faces[owner] || [0, 0] : null;
       const lodPrint = lod >= 2 && role === 't' && !!du;
       const baseLin = lodPrint ? (owner === 'cap' && pal.cap ? hexLin(pal.cap) : pal.shirt ? hexLin(pal.shirt) : null) : null;
+      const armSlot = limb && /^att[0-3]$/.test(owner) ? Number(owner[3]) * 2 + (limb > 0 ? 1 : 2) : 0;
+      const shX = limb ? limb * sh[0] : 0, shY = sh[1], shZ = sh[2];
       // RGB-coloured parts without a palette slot: hats/helmets get molded ABS, limbs/torsos subdued cloth/skin
       const rgbGloss = Math.round((pname === 'cap_head' || role === 'h' ? 0.62 : pname === 'body' ? 0.72 : role === 't' || pname.includes('_leg_') || pname.includes('_arm_') ? 0.26 : 0.58) * 255);
       for (let i = 0; i < m.nv; i++) {
@@ -127,10 +177,32 @@ export function buildCrewGeo(THREE, teamId, lod) {
         } else if (du && !(u < ex && w < ey)) { u += du[0]; w += du[1]; }
         uv[(v0 + i) * 2] = u; uv[(v0 + i) * 2 + 1] = w;
         part[v0 + i] = pi;
+        if (armSlot) { const ao = (v0 + i) * 4; arm[ao] = shX; arm[ao + 1] = shY; arm[ao + 2] = shZ; arm[ao + 3] = armSlot; }
       }
       if (role === 'i') cargo.push({ slot: Number(owner[3]), start: 3 * v0, count: 3 * m.nv });
       for (let i = 0; i < m.ni; i++) idx[i0 + i] = m.I[i] + v0;
       v0 += m.nv; i0 += m.ni;
+    }
+    const barStart = 3 * v0;
+    if (withBars) {
+      const eu = ex * 0.5, ev = ey * 0.5;
+      for (const b of PUSH_HANDLES) {
+        const xs = [b[0], b[3]], ys = [b[1], b[4]], zs = [b[2], b[5]];
+        for (const [nx, ny, nz, c0, c1, c2, c3] of BOX_FACES) {
+          const baseV = v0;
+          for (const [ix, iy, iz] of [c0, c1, c2, c3]) {
+            const o = v0 * 3;
+            pos[o] = xs[ix]; pos[o + 1] = ys[iy]; pos[o + 2] = zs[iz];
+            nrm[o] = nx; nrm[o + 1] = ny; nrm[o + 2] = nz;
+            col[o] = barCol[0]; col[o + 1] = barCol[1]; col[o + 2] = barCol[2];
+            uv[v0 * 2] = eu; uv[v0 * 2 + 1] = ev;
+            part[v0] = 0; gloss[v0] = barGloss;
+            v0++;
+          }
+          idx[i0++] = baseV; idx[i0++] = baseV + 1; idx[i0++] = baseV + 2;
+          idx[i0++] = baseV; idx[i0++] = baseV + 2; idx[i0++] = baseV + 3;
+        }
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -139,10 +211,12 @@ export function buildCrewGeo(THREE, teamId, lod) {
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setAttribute('aPart', new THREE.BufferAttribute(part, 1));
     g.setAttribute('aGloss', new THREE.BufferAttribute(gloss, 1, true));
+    g.setAttribute('aArm', new THREE.BufferAttribute(arm, 4));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.userData.cargo = cargo;
+    if (withBars) g.userData.pushBars = { start: barStart, count: 3 * barNV };
     g.computeBoundingSphere();
     return g;
   };
-  return { geo: build((n) => n.place[0] !== 'water'), water: build((n) => n.place[0] === 'water'), tris: nodes.reduce((s, n) => s + n.m.ni / 3, 0) };
+  return { geo: build((n) => n.place[0] !== 'water', true), water: build((n) => n.place[0] === 'water', false), tris: nodes.reduce((s, n) => s + n.m.ni / 3, 0) + PUSH_HANDLES.length * 12 };
 }

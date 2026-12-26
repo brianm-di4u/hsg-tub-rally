@@ -670,7 +670,7 @@ def assemble(lod, meta, coll, team=None, preview=False, offset=Vector((0, 0, 0))
                 if share(('hand', side)) not in cache:
                     F.hand(p, a, side)
                 put(p, wr, pre + 'hand_' + sfx, handM, a.mats, key=share(('hand', side)))
-            if side == 1:
+            if side == (1 if i % 2 == 0 else -1):
                 p = Part(pre + 'item')
                 F.item(p, a, F.ITEMS[i], I4, {it: 'slot:item' for it in F.ITEMS})
                 o = put(p, F.GRIP, pre + 'item', handM @ T(0, F.GRIP[1], F.GRIP[2] - F.WRIST_Z), a.mats)

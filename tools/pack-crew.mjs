@@ -235,7 +235,7 @@ if (GEOMETRY_ONLY) {
 }
 
 const round = (a, d = 5) => a.map((x) => +x.toFixed(d));
-const out = { v: 1, slots: null, empty: null, teams: {}, pivots: null, lods: {} };
+const out = { v: 1, slots: null, empty: null, teams: {}, pivots: null, shoulder: null, lods: {} };
 
 for (const lod of LODS) {
   const sharedMeta = JSON.parse(fs.readFileSync(path.join(SRC, `shared-lod${lod}.json`), 'utf8'));
@@ -273,17 +273,39 @@ for (const lod of LODS) {
       if (!n) throw new Error(`${team} lod${lod}: no pivot node ${part}`);
       return nodeMat(n);
     };
+    if (!out.shoulder && sharedByName.att0_arm_l) {
+      const shM = mul(inv(pivot('att0_torso')), nodeMat(sharedByName.att0_arm_l));
+      out.shoulder = round([shM[9], shM[10], shM[11]], 5);
+    }
     const list = [];
     for (const name of Object.keys(meta.nodes).sort()) {
       const nd = meta.nodes[name];
       const n = glbNode(name, nd.src);
       if (!n || n.mesh == null) throw new Error(`${team} lod${lod}: node ${name} (${nd.src}) missing`);
-      const local = round(mul(inv(pivot(nd.part)), nodeMat(n)));
-      if (!local.every(Number.isFinite)) throw new Error(`${team} lod${lod}: non-finite transform for ${name}`);
-      // Keep the entire item node (including non-item paint slots) distinct from the gripping hand.
+      // Keep the entire item node (including non-item paint slots) distinct from the gripping hand,
+      // and tag attendant arm/cuff/hand/item placements with their shoulder side (1 = left, -1 = right).
+      // Right-side runners (att1, att3) carry their Rule 7 article on their outer right hand so their
+      // inner left hand is free to grip the inset tub rail symmetrically with att0/att2.
       const owner = (name.match(/^(att\d|cap)_/) || [])[1] || '', role = /^att[0-3]_item(?:_|$)/.test(name) ? 'i' : name.endsWith('_torso') ? 't' : name.endsWith('_head') ? 'h' : '';
-      const key = JSON.stringify([nd.part, owner, role, local]);
-      if (!placeKey.has(key)) { placeKey.set(key, L.places.length); L.places.push([nd.part, owner, role, local]); }
+      let nm = nodeMat(n), limb = 0;
+      if (/^att[0-3]_(?:arm|hand)_l(?:_|$)/.test(name)) limb = 1;
+      else if (/^att[0-3]_(?:arm|hand)_r(?:_|$)/.test(name)) limb = -1;
+      else if (role === 'i') {
+        const ai = Number(owner[3]);
+        if (ai % 2 === 1) {
+          const al = sharedByName[`att${ai}_arm_l`], ar = sharedByName[`att${ai}_arm_r`];
+          if (!al || !ar) throw new Error(`${team} lod${lod}: missing arm pivots for ${name}`);
+          nm = mul(nodeMat(ar), mul(inv(nodeMat(al)), nm));
+          limb = -1;
+        } else {
+          limb = 1;
+        }
+      }
+      const local = round(mul(inv(pivot(nd.part)), nm));
+      if (!local.every(Number.isFinite)) throw new Error(`${team} lod${lod}: non-finite transform for ${name}`);
+      const entry = limb ? [nd.part, owner, role, local, limb] : [nd.part, owner, role, local];
+      const key = JSON.stringify(entry);
+      if (!placeKey.has(key)) { placeKey.set(key, L.places.length); L.places.push(entry); }
       const mk = nd.src === 'team' ? meshKey(tg, `t:${team}:`, n.mesh, 1) : meshKey(sg, 's:', n.mesh, 0);
       list.push([placeKey.get(key), mk]);
     }

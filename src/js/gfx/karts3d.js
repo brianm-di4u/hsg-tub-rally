@@ -12,7 +12,7 @@ import { TASKS } from '../sim/rules-real.js';
 import { Geo, hex, mul, mix } from './geom.js';
 import { partMat, MAX_PARTS, shadowsOn, PAL } from './brickmat.js';
 import { partDepthMat } from './shadows.js';
-import { crewReady, buildCrewGeo, crewAtlas, crewPivots } from './crew3d.js';
+import { crewReady, buildCrewGeo, crewAtlas, crewPivots, crewShoulder, PUSH_HANDLES, GRIP_RAILS } from './crew3d.js';
 import { OWNERS, tagOwner, disposeOnce, disposeTree } from './dispose.js';
 import { TEAM_BY_ID, TEAMS, DIVISIONS } from '../data/teams.js';
 
@@ -48,14 +48,16 @@ const LEGACY_PIVOTS = { wheels: [[0.56, 0.3, 0.6], [-0.56, 0.3, 0.6], [0.56, 0.3
   capT: [0, 0.72, -0.1], capRx: 0.05, capS: 1.12, capH: [0, 1.22, -0.06], headS: 1.2, arms: [[0.27, 1.12, -0.02], [-0.27, 1.12, -0.02]], armRx: -0.15,
   att: ATT_POS.map(([x, z, ry]) => [x, 0.63, z, ry]), water: 0.46,
   bowl: { floor: 0.562, minY: 0.582, fullY: 0.905, rim: 0.975, rx0: 0.268, rx1: 0.336, rz0: 0.622, rz1: 0.728, rxW: 0.3528, rzW: 0.7568, linear: true },
-  boot: { soleY: -0.63, heelZ: -0.07, toeZ: 0.17, footIn: 0.005, footOut: 0.185 }, palm: { y: 0.29, z: 0.51 } };
+  boot: { soleY: -0.63, heelZ: -0.07, toeZ: 0.17, footIn: 0.005, footOut: 0.185 }, palm: { y: 0.29, z: 0.51 },
+  arm: { shX: 0.245, shY: 0.375, shZ: 0, hx: 0.245, hy: 0.37, hz: 0.445 } };
 function packPivots() {
-  const P = crewPivots(), p = (n) => P[n].p;
+  const P = crewPivots(), p = (n) => P[n].p, sh = crewShoulder();
   return { wheels: [0, 1, 2, 3].map((i) => p('wheel_' + i)), flag: p('flag'), duck: p('duck'), capT: p('cap_torso'), capRx: P.cap_torso.r[0], capS: 1,
     capH: p('cap_head'), headS: 1, arms: [p('cap_arm_l'), p('cap_arm_r')], armRx: P.cap_arm_l.r[0],
     att: [0, 1, 2, 3].map((i) => [...p('att' + i + '_torso'), P['att' + i + '_torso'].r[1]]), water: 0.48,
     bowl: { floor: 0.525, minY: 0.548, fullY: 0.905, rim: 0.985, rx0: 0.23, rx1: 0.376, rz0: 0.65, rz1: 0.805, rxW: 0.388, rzW: 0.828 },
-    boot: { soleY: -0.58, heelZ: -0.089, toeZ: 0.122, footIn: 0.004, footOut: 0.186 }, palm: { y: 0.38, z: 0.412 } };
+    boot: { soleY: -0.58, heelZ: -0.089, toeZ: 0.122, footIn: 0.004, footOut: 0.186 }, palm: { y: 0.455, z: 0.41 },
+    arm: { shX: sh[0], shY: sh[1], shZ: sh[2], hx: 0.285, hy: 0.468, hz: 0.335 } };
 }
 // Fit the live water surface strictly inside the tapered tub bowl from floor to rim across full two-axis slosh,
 // keeping shallow loads (> 0.20 gal in Water Fight, > 0.01 gal in circuit) visibly legible as a sliver.
@@ -252,10 +254,12 @@ function hatGeo(g, style, col, trim, y, D) {
 
 // one brick figure in part space: torso part (hip, torso with uniform print, head with face print, hat, arms,
 // mitten hands, held item) and two legs (pivot at the hip)
-function figureGeo(g, D, team, parts, item, face, cargo) {
+function figureGeo(g, D, team, parts, item, face, cargo, attIdx) {
   const C = team.colors, skin = hex(C.skin), shirt = hex(C.shirt), pants = hex(PAL.black), shoe = hex('#2B2E33');
   const s = D.seg, l = D.limb, uni = cellUV(...teamCell(team.id)), fc = cellUV(...FACE_CELL[face]);
+  const itemSide = attIdx % 2 === 0 ? 1 : -1;
   g.setPart(parts[0]);
+  g.setArm(0, 0, 0, 0);
   g.setGloss(0.24);
   g.rbox([-0.19, -0.04, -0.11], [0.19, 0.07, 0.11], pants, 0.02, l);
   g.setGloss(0.26);
@@ -264,21 +268,27 @@ function figureGeo(g, D, team, parts, item, face, cargo) {
   g.rbox([-0.155, 0.6, -0.14], [0.155, 0.9, 0.14], skin, 0.07, D.head, { print: fc });
   g.setGloss(0.62);
   hatGeo(g, team.hat, C.hat, C.trim, 0.9, D);
-  g.setGloss(0.26);
-  for (const sx of [-1, 1]) {
-    const x0 = sx > 0 ? 0.2 : -0.29, x1 = sx > 0 ? 0.29 : -0.2;
+  const mx = (sx, a, b) => (sx > 0 ? [a, b] : [-b, -a]);
+  for (const sx of [1, -1]) {
+    g.setGloss(0.26);
+    g.setArm(sx * 0.245, 0.375, 0, attIdx * 2 + (sx > 0 ? 1 : 2));
+    const [x0, x1] = mx(sx, 0.2, 0.29);
     g.rbox([x0, 0.31, -0.06], [x1, 0.44, 0.4], shirt, 0.025, l);
     g.rbox([x0 - 0.008, 0.29, 0.38], [x1 + 0.008, 0.45, 0.51], skin, 0.035, D.hand);
+    if (item && sx === itemSide) {
+      g.setGloss(0.5);
+      const start = g.p.length, ic = hex(ITEM_COL[item]);
+      if (item === 'towel') {
+        const [a0, a1] = mx(sx, 0.27, 0.33), [b0, b1] = mx(sx, 0.275, 0.325);
+        g.rbox([a0, 0.06, 0.4], [a1, 0.44, 0.52], ic, 0.02, l);
+        g.rbox([b0, 0.12, 0.395], [b1, 0.16, 0.525], hex(PAL.red), 0.01, 0);
+      } else if (item === 'mat') { const [a0, a1] = mx(sx, 0.28, 0.32); g.rbox([a0, 0.12, 0.3], [a1, 0.46, 0.62], ic, 0.015, l); }
+      else if (item === 'soap') { const [a0, a1] = mx(sx, 0.24, 0.37); g.rbox([a0, 0.44, 0.41], [a1, 0.52, 0.53], ic, 0.03, D.hand); }
+      else { const [a0, a1] = mx(sx, 0.23, 0.37); g.rbox([a0, 0.32, 0.4], [a1, 0.46, 0.55], ic, 0.06, D.hand); }
+      cargo.push({ slot: ITEM_ORDER.indexOf(item), start, count: g.p.length - start });
+    }
   }
-  if (item) {
-    g.setGloss(0.5);
-    const start = g.p.length, ic = hex(ITEM_COL[item]);
-    if (item === 'towel') { g.rbox([0.27, 0.06, 0.4], [0.33, 0.44, 0.52], ic, 0.02, l); g.rbox([0.275, 0.12, 0.395], [0.325, 0.16, 0.525], hex(PAL.red), 0.01, 0); }
-    else if (item === 'mat') g.rbox([0.28, 0.12, 0.3], [0.32, 0.46, 0.62], ic, 0.015, l);
-    else if (item === 'soap') g.rbox([0.24, 0.44, 0.41], [0.37, 0.52, 0.53], ic, 0.03, D.hand);
-    else g.rbox([0.23, 0.32, 0.4], [0.37, 0.46, 0.55], ic, 0.06, D.hand);
-    cargo.push({ slot: ITEM_ORDER.indexOf(item), start, count: g.p.length - start });
-  }
+  g.setArm(0, 0, 0, 0);
   g.setGloss(0.24);
   for (let k = 0; k < 2; k++) {
     g.setPart(parts[1 + k]);
@@ -332,17 +342,10 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   g.setGloss(div.id === 'traditional' ? 0.78 : 0.62);
   if (div.id === 'traditional') for (const [x, z] of [[0.3, 0.6], [-0.3, 0.6], [0.3, -0.6], [-0.3, -0.6]]) g.rbox([x - 0.07, 0.36, z - 0.07], [x + 0.07, 0.5, z + 0.07], trim, 0.04, D.hand);
   else g.rbox([-0.36, 0.36, -0.7], [0.36, 0.47, 0.7], mul(tub, 0.85), 0.04, D.limb);
-  // inset push bars at hand height: stay inside the paired R=0.95 m collision circles across full roll, pitch and drift yaw
+  // inset wrap-around push handles: identical envelope to crew3d.js (<= 0.9173 m < 0.95 m across full roll, pitch and drift yaw)
   g.setGloss(0.78);
   const bar = hex(PAL.lightGrey), barStart = g.p.length;
-  g.rbox([-0.5, 0.96, -0.9], [0.5, 1.03, -0.84], bar, 0.02, D.limb);
-  for (const sx of [-1, 1]) {
-    g.rbox([sx * 0.48 - 0.025, 0.96, -0.62], [sx * 0.48 + 0.025, 1.03, -0.34], bar, 0.02, D.limb);
-    for (const z of [-0.57, -0.38]) g.rbox([sx * 0.48 - 0.02, 0.36, z - 0.02], [sx * 0.48 + 0.02, 0.97, z + 0.02], bar, 0.01, 0);
-    g.rbox([sx * 0.465 - 0.025, 0.36, -0.89], [sx * 0.465 + 0.025, 0.97, -0.85], bar, 0.01, 0);
-    g.rbox([Math.min(sx * 0.38, sx * 0.48), 0.36, -0.59], [Math.max(sx * 0.38, sx * 0.48), 0.41, -0.55], bar, 0.01, 0);
-    g.rbox([Math.min(sx * 0.38, sx * 0.48), 0.36, -0.4], [Math.max(sx * 0.38, sx * 0.48), 0.41, -0.36], bar, 0.01, 0);
-  }
+  for (const [x0, y0b, z0, x1, y1b, z1, bev] of PUSH_HANDLES) g.rbox([x0, y0b, z0], [x1, y1b, z1], bar, bev ? 0.015 : 0.01, bev ? D.limb : 0);
   const barCount = g.p.length - barStart;
   // team colour band down each side
   g.setGloss(0.62);
@@ -384,7 +387,7 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   }
   // --- attendants
   const cargo = [], faces = ['smile', 'shout', 'grin', 'smile'];
-  ATT.forEach((parts, i) => figureGeo(g, D, team, parts, ITEM_ORDER[i], faces[i], cargo));
+  ATT.forEach((parts, i) => figureGeo(g, D, team, parts, ITEM_ORDER[i], faces[i], cargo, i));
   // --- water surface (its own see-through mesh, same part palette)
   wg.setPart(WATER);
   const wcol = hex(PAL.transLightBlue);
@@ -392,7 +395,7 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
     const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
     wg.triN([Math.sin(a0) * W * 0.84, 0, Math.cos(a0) * L * 0.88], [Math.sin(a1) * W * 0.84, 0, Math.cos(a1) * L * 0.88], [0, 0, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], wcol);
   }
-  const geo = g.build(THREE, { parts: true, gloss: true });
+  const geo = g.build(THREE, { parts: true, gloss: true, arms: true });
   geo.userData.cargo = cargo;
   geo.userData.pushBars = { start: barStart, count: barCount };
   return { geo, water: wg.build(THREE, { parts: true }) };
@@ -509,6 +512,46 @@ function sampleFootGround(tr, c, p, k, wx, wz) {
   return c;
 }
 
+const GP = { x: 0, y: 0, z: 0, dist: 0, exact: false };
+function solveGripSeg(sx, sy, sz, L, A, B, pref, o) {
+  const dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2];
+  const fx = A[0] - sx, fy = A[1] - sy, fz = A[2] - sz;
+  const a = dx * dx + dy * dy + dz * dz, b = 2 * (fx * dx + fy * dy + fz * dz), c = fx * fx + fy * fy + fz * fz - L * L;
+  if (a < 1e-8) { o.x = A[0]; o.y = A[1]; o.z = A[2]; o.dist = Math.hypot(fx, fy, fz); o.exact = false; return; }
+  const disc = b * b - 4 * a * c;
+  if (disc >= 0) {
+    const sq = Math.sqrt(disc), t1 = (-b - sq) / (2 * a), t2 = (-b + sq) / (2 * a);
+    let t = -1;
+    if (pref > 0) { if (t2 >= 0 && t2 <= 1) t = t2; else if (t1 >= 0 && t1 <= 1) t = t1; }
+    else { if (t1 >= 0 && t1 <= 1) t = t1; else if (t2 >= 0 && t2 <= 1) t = t2; }
+    if (t >= 0) { o.x = A[0] + t * dx; o.y = A[1] + t * dy; o.z = A[2] + t * dz; o.dist = L; o.exact = true; return; }
+  }
+  const t = Math.max(0, Math.min(1, -b / (2 * a)));
+  o.x = A[0] + t * dx; o.y = A[1] + t * dy; o.z = A[2] + t * dz;
+  o.dist = Math.hypot(o.x - sx, o.y - sy, o.z - sz); o.exact = false;
+}
+function solveGripRail(sx, sy, sz, L, segs) {
+  let bx = 0, by = 0, bz = 0, bd = Infinity;
+  for (let j = 0; j < segs.length; j++) {
+    const [A, B, pref] = segs[j];
+    solveGripSeg(sx, sy, sz, L, A, B, pref, GP);
+    if (GP.exact) return GP;
+    const err = Math.abs(GP.dist - L);
+    if (err < bd) { bd = err; bx = GP.x; by = GP.y; bz = GP.z; }
+  }
+  GP.x = bx; GP.y = by; GP.z = bz; GP.exact = false;
+  return GP;
+}
+// Exact CPU mirror of brickmat.js/shadows.js armVsBody ZYX rigid shoulder rotation (used by geometry checks).
+export function evalArmVertex(lx, ly, lz, shX, shY, shZ, rx, ry, rz) {
+  let qx = lx - shX, qy = ly - shY, qz = lz - shZ;
+  const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+  let t = qy * cx - qz * sx; qz = qy * sx + qz * cx; qy = t;
+  t = qx * cy + qz * sy; qz = -qx * sy + qz * cy; qx = t;
+  t = qx * cz - qy * sz; qy = qx * sz + qy * cz; qx = t;
+  return [shX + qx, shY + qy, shZ + qz];
+}
+
 export class KartView {
   constructor(THREE, teamId, opts = {}) {
     this.THREE = THREE;
@@ -551,7 +594,7 @@ export class KartView {
     this.geo = { dispose: () => this.dispose() };
     if (!opts.ghost) {
       this.mesh.userData.caster = true;
-      this.mesh.userData.depthMat = tagOwner(partDepthMat(THREE, this.mat.uniforms.uParts, MAX_PARTS), OWNERS.VIEW);
+      this.mesh.userData.depthMat = tagOwner(partDepthMat(THREE, this.mat.uniforms.uParts, MAX_PARTS, this.mat.uniforms.uArm), OWNERS.VIEW);
       this.mesh.userData.depthGeo = this.farGeo;
     }
     this.wheelA = 0; this.roll = 0; this.pitch = 0; this.driftVis = 0; this.circleA = 0;
@@ -563,7 +606,7 @@ export class KartView {
     this.feet = new Float32Array(12);
     this.footMeta = new Float32Array(16);
     this.footCache = [0, 1, 2, 3].map(() => ({ tr: null, x: 1e9, z: 1e9, s: -1, h: 0, nx: 0, ny: 1, nz: 0 }));
-    this.tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), v: new THREE.Vector3(), s: new THREE.Vector3(1, 1, 1), body: new THREE.Quaternion(), spin: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) };
+    this.tmp = { m: new THREE.Matrix4(), inv: new THREE.Matrix4(), q: new THREE.Quaternion(), qa: new THREE.Quaternion(), e: new THREE.Euler(), ea: new THREE.Euler(), v: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3(), s: new THREE.Vector3(1, 1, 1), body: new THREE.Quaternion(), spin: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) };
     // soft contact shadow + team/player ground ring (and player outline) combined in one anti-aliased quad draw
     const sg = tagOwner(new THREE.PlaneGeometry(2, 2), OWNERS.VIEW);
     sg.rotateX(-Math.PI / 2);
@@ -685,6 +728,9 @@ export class KartView {
     t.v.set(x, y, z); t.s.set(sx, sy, sz);
     this.mat.uniforms.uParts.value[i].compose(t.v, t.q, t.s);
   }
+  setArm(slot, rx = 0, ry = 0, rz = 0) {
+    this.mat.uniforms.uArm.value[slot].set(rx, ry, rz);
+  }
   // k: kart sim state (interpolated pose passed separately), dt: frame time
   update(k, pose, dt, time, reduced = false, track = null) {
     const { x, y, z, yaw } = pose;
@@ -799,7 +845,7 @@ export class KartView {
       }
       const cF = Math.cos(face), sF = Math.sin(face), legRz = -this.roll * cF * 0.85, legRxC = -this.pitch * cF + this.roll * sF * 0.45, fc = this.footCache[i];
       let hx = ax, hy = hip0, hz = az, hxL = ax, hyL = hip0, hzL = az, hxR = ax, hyR = hip0, hzR = az;
-      let leanF = 0, torsoRz = legRz * 0.55, rxL = 0, rxR = 0, rzL = legRz, rzR = legRz;
+      let leanF = 0, torsoRy = face, torsoRz = legRz * 0.55, rxL = 0, rxR = 0, rzL = legRz, rzR = legRz;
       let fwx = e[0] * ax + e[8] * az + e[12], fwz = e[2] * ax + e[10] * az + e[14], fwy = pose.groundY, st = 1;
       let fnx = pose.gn ? pose.gn[0] : 0, fny = pose.gn ? pose.gn[1] : 1, fnz = pose.gn ? pose.gn[2] : 0;
       const plantBoth = (bY, lf, mOnly = false) => {
@@ -813,15 +859,19 @@ export class KartView {
       };
       if (pushups) {
         rxL = rxR = 1.32 - actPulse * 0.27;
-        torsoRz = -this.roll * cF + (task.last || 0) * 0.025 * actPulse;
         const { fg } = plantBoth(hip0, 0), hWY = e[1] * hx + e[5] * hy + e[9] * hz + e[13];
         const pwx = e[0] * (hx + sF * 0.5) + e[4] * hy + e[8] * (hz + cF * 0.5) + e[12], pwz = e[2] * (hx + sF * 0.5) + e[6] * hy + e[10] * (hz + cF * 0.5) + e[14];
         const pR = fg.ny ? fg.h - (fg.nx * (pwx - fwx) + fg.nz * (pwz - fwz)) / fg.ny : fg.h;
-        leanF = Math.max(1.05, Math.min(1.65, Math.acos(Math.max(-0.96, Math.min(0.96, (pR + 0.012 - hWY) / Math.hypot(palm.y, palm.z)))) - Math.atan2(palm.z, palm.y) - this.pitch * cF + this.roll * sF));
+        const pLean = Math.max(1.05, Math.min(1.65, Math.acos(Math.max(-0.96, Math.min(0.96, (pR + 0.008 - hWY) / Math.hypot(palm.y, palm.z)))) - Math.atan2(palm.z, palm.y)));
+        const t = this.tmp;
+        t.q.setFromEuler(t.e.set(-this.pitch, 0, -this.roll, 'ZXY'));
+        t.qa.setFromEuler(t.e.set(pLean, face, (task.last || 0) * 0.025 * actPulse, 'YXZ'));
+        t.ea.setFromQuaternion(t.q.multiply(t.qa), 'YXZ');
+        leanF = t.ea.x; torsoRy = t.ea.y; torsoRz = t.ea.z;
         fwx = (fwx + pwx) * 0.5; fwz = (fwz + pwz) * 0.5; fwy = (fg.h + pR) * 0.5; st = 0.95;
       } else if (jacks) {
-        const lf = actPulse * 0.28, sp = actPulse * 0.35;
-        rzL = legRz - sp; rzR = legRz + sp; plantBoth(hip0, lf); st = Math.max(0.15, 1 - lf * 2.4);
+        const lf = actPulse * 0.30, sp = actPulse * 0.32;
+        rzL = legRz + sp; rzR = legRz - sp; plantBoth(hip0, lf); st = Math.max(0.15, 1 - lf * 2.4);
       } else if (task && !ring) {
         plantBoth(hip0, 0);
       } else if (k.air) {
@@ -854,9 +904,42 @@ export class KartView {
           }
         }
       }
-      this.setPart(parts[0], hx, hy, hz, leanF, face, torsoRz);
+      this.setPart(parts[0], hx, hy, hz, leanF, torsoRy, torsoRz);
       this.setPart(parts[1], hxL, hyL, hzL, rxL, face, rzL);
       this.setPart(parts[2], hxR, hyR, hzR, rxR, face, rzR);
+      const sideSign = i % 2 === 0 ? 1 : -1;
+      const slotL = i * 2, slotR = slotL + 1;
+      const carrySlot = sideSign > 0 ? slotL : slotR;
+      const freeSlot = sideSign > 0 ? slotR : slotL;
+      if (jacks) {
+        const oRx = 0.72 - actPulse * 2.15, iRx = 0.72 - actPulse * 2.28;
+        const oRy = actPulse * sideSign * 0.16, iRy = actPulse * sideSign * 0.18;
+        const oRz = -actPulse * sideSign * 0.48, iRz = -actPulse * sideSign * 0.36;
+        this.setArm(carrySlot, oRx, oRy, oRz);
+        this.setArm(freeSlot, iRx, iRy, iRz);
+      } else if (pushups || (task && !ring)) {
+        this.setArm(slotL, 0, 0, 0);
+        this.setArm(slotR, 0, 0, 0);
+      } else {
+        const gripW = circling ? Math.max(0, 1 - oEnv * 2.5) : 1;
+        this.setArm(carrySlot, 0, 0, 0);
+        if (gripW <= 0.001) {
+          this.setArm(freeSlot, 0, 0, 0);
+        } else {
+          const ar = P.arm, fs = -sideSign, t = this.tmp;
+          const mT = this.mat.uniforms.uParts.value[parts[0]];
+          t.v.set(fs * ar.shX, ar.shY, ar.shZ).applyMatrix4(mT);
+          const rdx = fs * (ar.hx - ar.shX), rdy = ar.hy - ar.shY, rdz = ar.hz - ar.shZ;
+          const armL = Math.hypot(rdx, rdy, rdz);
+          const gp = solveGripRail(t.v.x, t.v.y, t.v.z, armL, GRIP_RAILS[i]);
+          t.inv.copy(mT).invert();
+          t.v2.set(gp.x, gp.y, gp.z).applyMatrix4(t.inv).sub(t.v.set(fs * ar.shX, ar.shY, ar.shZ)).normalize();
+          t.v3.set(rdx, rdy, rdz).normalize();
+          t.qa.setFromUnitVectors(t.v3, t.v2);
+          t.ea.setFromQuaternion(t.qa, 'ZYX');
+          this.setArm(freeSlot, t.ea.x * gripW, t.ea.y * gripW, t.ea.z * gripW);
+        }
+      }
       this.feet[i * 3] = fwx; this.feet[i * 3 + 1] = fwy + 0.035; this.feet[i * 3 + 2] = fwz;
       const mo = i * 4;
       this.footMeta[mo] = fnx; this.footMeta[mo + 1] = fny; this.footMeta[mo + 2] = fnz; this.footMeta[mo + 3] = st;

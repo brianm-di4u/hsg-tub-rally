@@ -174,9 +174,35 @@ def rim(p, kn, cols):
     p.add(bm, None, cols.get('rim', cols['trim']), recalc=True)
 
 
+# Inset wrap-around push handles (game space [minX, minY, minZ, maxX, maxY, maxZ]); kept inside the paired
+# R=0.95 m collision circles at (0, +-0.7) across +-0.22 rad roll, +-0.192 rad drift yaw and +-0.06 rad pitch.
+PUSH_HANDLES = (
+    (-0.46, 0.915, -0.97, 0.46, 0.965, -0.92),
+    (0.42, 0.34, -0.965, 0.46, 0.92, -0.925),
+    (-0.46, 0.34, -0.965, -0.42, 0.92, -0.925),
+    (0.38, 0.34, -0.96, 0.46, 0.385, -0.78),
+    (-0.46, 0.34, -0.96, -0.38, 0.385, -0.78),
+    (0.45, 0.835, -0.95, 0.485, 0.885, -0.28),
+    (-0.485, 0.835, -0.95, -0.45, 0.885, -0.28),
+    (0.45, 0.54, -0.32, 0.48, 0.845, -0.28),
+    (-0.48, 0.54, -0.32, -0.45, 0.845, -0.28),
+    (0.39, 0.84, -0.64, 0.46, 0.88, -0.60),
+    (-0.46, 0.84, -0.64, -0.39, 0.88, -0.60),
+    (0.37, 0.54, -0.32, 0.46, 0.58, -0.28),
+    (-0.46, 0.54, -0.32, -0.37, 0.58, -0.28),
+)
+
+
+def push_handles(p, c):
+    """Inset metallic push rails and chassis/wall brackets in Blender coordinates (Z up, forward -Y)."""
+    for x0, y0, z0, x1, y1, z1 in PUSH_HANDLES:
+        cx, cy, cz = g2b((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+        bx(p, (x1 - x0, z1 - z0, y1 - y0), (cx, cy, cz), 'light_grey')
+
+
 def body(p, c):
-    """The kart body node: studded chassis plate, axle blocks and bosses, and the shell. The feet or the
-    skirt are separate nodes (feet() for traditional, skirt() for modified and stock)."""
+    """The kart body node: studded chassis plate, axle blocks and bosses, shell and inset push handles. The feet
+    or the skirt are separate nodes (feet() for traditional, skirt() for modified and stock)."""
     kn, detail, cols = c.kn, c.detail, c.col
     if detail == 'full':
         plate(p, kn, 3, 5, M=T(0, 0, CHASSIS_TOP - PLATE), mat=IRON)
@@ -190,6 +216,7 @@ def body(p, c):
         bx(p, (3 * PITCH - 2 * GAP, 5 * PITCH - 2 * GAP, PLATE), (0, 0, CHASSIS_TOP - PLATE / 2), IRON,
            skip=('-z',) if detail == 'blocks' else ())
     shell(p, kn, detail, cols)
+    push_handles(p, c)
 
 
 def feet(p, c):

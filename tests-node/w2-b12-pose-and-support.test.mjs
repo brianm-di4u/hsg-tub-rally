@@ -195,8 +195,9 @@ test('W3-S5-06: planted soles, flight clearance, turn roll contact, Push-ups toe
         const rL = ROW_TRACK.heightOnly(bL.cx, bL.cz, 100, 8), rR = ROW_TRACK.heightOnly(bR.cx, bR.cz, 100, 8);
         assert.ok(Math.abs(Math.min(bL.minY - rL, bR.minY - rR)) <= 0.03, `${label} pushups ${actLabel} att${i} toes within 3cm`);
         assert.ok(bL.minY >= rL - 0.03 && bR.minY >= rR - 0.03, `${label} pushups ${actLabel} att${i} no buried boots`);
-        // Check free palm vertices on torso (right hand lx < -0.19, lz > 0.25) sit plausibly on/near road without burying
-        const palmB = partWorldBounds(view, 11 + i * 3, (lx, ly, lz) => lz > 0.25 && ly > 0.22 && ly < 0.56 && lx < -0.19);
+        // Check each runner's free inner palm vertices (right hand on att0/2, left hand on att1/3) sit within 3cm of road
+        const freeSide = i % 2 === 0 ? -1 : 1;
+        const palmB = partWorldBounds(view, 11 + i * 3, (lx, ly, lz) => lz > 0.25 && ly > 0.22 && ly < 0.56 && lx * freeSide > 0.19);
         const rP = ROW_TRACK.heightOnly(palmB.lowX, palmB.lowZ, 100, 8);
         assert.ok(Math.abs(palmB.minY - rP) <= 0.03, `${label} pushups ${actLabel} att${i} palms within 3cm of road (got ${(palmB.minY - rP).toFixed(4)})`);
       }

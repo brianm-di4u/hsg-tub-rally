@@ -4,7 +4,7 @@
 // USE_SHADOW). Only meshes flagged userData.caster draw into it: buildings, walls, props, landmarks and tubs; the
 // ground and road only receive. A caster may draw a cheaper userData.depthGeo (tubs use their far model: a texel is
 // ~8 cm, coarser than any crew detail), and `skip` (a name regex) leaves a kind out on a tier. The map's centre snaps to whole texels so edges don't crawl as the camera moves.
-import { shadowUniforms } from './brickmat.js';
+import { shadowUniforms, ARM_VS_DECL, armVsBody, MAX_ARMS } from './brickmat.js';
 import { OWNERS, tagOwner, disposeOnce } from './dispose.js';
 
 const PACK = `
@@ -24,12 +24,16 @@ export function depthMat(THREE) {
     #endif
     }`, fragmentShader: PACK, side: THREE.DoubleSide });
 }
-// karts: the same rigid-part matrices as their colour material (shared uniform object)
-export function partDepthMat(THREE, uParts, n) {
-  return new THREE.ShaderMaterial({ uniforms: { uParts },
-    vertexShader: `attribute float aPart; uniform mat4 uParts[${n}];
-      void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * uParts[int(aPart + 0.5)] * vec4(position, 1.0); }`,
+// karts: the same rigid-part matrices and analytic arm poses as their colour material (shared uniform objects)
+export function partDepthMat(THREE, uParts, n, uArm) {
+  const arms = uArm || { value: Array.from({ length: MAX_ARMS }, () => new THREE.Vector3()) };
+  const m = new THREE.ShaderMaterial({ uniforms: { uParts, uArm: arms },
+    vertexShader: `attribute float aPart; uniform mat4 uParts[${n}]; ${ARM_VS_DECL}
+      void main() { ${armVsBody(false)}
+        gl_Position = projectionMatrix * viewMatrix * modelMatrix * uParts[int(aPart + 0.5)] * vec4(lp, 1.0); }`,
     fragmentShader: PACK, side: THREE.DoubleSide });
+  m.defaultAttributeValues = { aArm: [0, 0, 0, 0] };
+  return m;
 }
 
 // S4-09: a low sun (dusk, sunset) lays the shadow map's texels across the ground at a long slant, so its stair-stepped
