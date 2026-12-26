@@ -65,6 +65,9 @@ export const tests = [
     viewports: ['desktop'],
     async run(t) {
       await start(t);
+      // Mirror Test 1's single-rival hold so the reduced-motion ceremony is measured before the race closes to the 3D podium
+      await t.game('step', 230);
+      await t.page.evaluate(() => { const k = TR_APP.App.race.karts[0]; k.state = 'rescue'; k.stateT = 1e9; });
       await toLine(t);
       await t.waitFrames(3);
       const n = (await fin(t)).ceremony.beads;
