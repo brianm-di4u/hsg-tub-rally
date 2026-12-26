@@ -186,6 +186,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
       let vn = vx * tnx + vz * tnz;
       let vt = vx * c.tx + vz * c.tz;
       if (vn > 0) {
+        const vnIn = vn;
         const soft = s2.limType === LIMIT.SOFT;
         // the first tick of a touch
         const fresh = k.wallHold <= 0;
@@ -211,6 +212,11 @@ export function stepKart(k, inp, track, dt, env = {}) {
         const tyaw = Math.atan2(c.tx * Math.sign(vt || 1), c.tz * Math.sign(vt || 1));
         let dy = tyaw - k.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         k.yaw += dy * Math.min(1, dt * WALL_ALIGN);
+        // keep steep low-speed street-rail alignment flush as tubReach shrinks with yaw
+        if (!soft && vnIn <= 3 && Math.abs(dy) > 0.5) {
+          const lim2 = track.legalCenterLim(s2, k.yaw);
+          if (lim2 > lim) { const p2 = track.point(s2.s, side * lim2); k.x = p2.x; k.z = p2.z; }
+        }
       }
     }
   }

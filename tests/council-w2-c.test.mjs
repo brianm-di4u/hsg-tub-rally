@@ -15,17 +15,19 @@ const SHOTS = 'screenshots/council/wave-2/shots';
 const shot = async (t, name) => { await t.shot(name); fs.mkdirSync(SHOTS, { recursive: true }); await t.page.screenshot({ path: `${SHOTS}/${name}-${t.viewport}.png` }); };
 const track = (id) => new Track(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'tracks', id + '.json'), 'utf8')));
 
-// A tub on the verge of Bathhouse Row's first walled stretch (wall at 15 m), nose `deg` degrees toward it, push held.
+// A tub 1 m road-side of Bathhouse Row's first curbed street rail, nose `deg` degrees toward it, push held.
 function wallRun(vin, deg, secs = 6, team = 'engine-six', cls = 'soak') {
-  const tr = track('bathhouse-row'), s0 = 20, c = tr.at(s0), p = tr.point(s0, 14);
-  const k = makeKart(0, team, cls, { x: p.x, z: p.z, y: p.y, yaw: Math.atan2(c.tx, c.tz) - deg * Math.PI / 180, s: s0 }, { human: true });
+  const tr = track('bathhouse-row'), s0 = 20, c = tr.at(s0), yaw0 = Math.atan2(c.tx, c.tz) - deg * Math.PI / 180;
+  const ref = tr.point(s0, 1), wallD = tr.legalCenterLim(tr.surface(ref.x, ref.z, s0), yaw0), p = tr.point(s0, wallD - 1);
+  const k = makeKart(0, team, cls, { x: p.x, z: p.z, y: p.y, yaw: yaw0, s: s0 }, { human: true });
   k.vf = vin;
   let contact = null, vContact = 0, vHalf = 0, swap = false, run = 0, longestUnder3 = 0;
   const speeds = [];
   for (let i = 0; i < secs * 60; i++) {
     stepKart(k, { steer: 0, push: 1 }, tr, DT);
     const sp = Math.hypot(k.vf, k.vl);
-    if (contact == null && k.d > 14.95) { contact = i; vContact = sp; }
+    const sf = tr.surface(k.x, k.z, k.s);
+    if (contact == null && (k.d >= tr.legalCenterLim(sf, k.yaw) - 0.05 || k.events.some((e) => e.type === 'wall'))) { contact = i; vContact = sp; }
     if (contact != null && i === contact + 30) vHalf = sp;
     for (const e of k.events) if (e.type === 'swap') swap = true;
     if (contact != null) { if (sp < 3) { run++; longestUnder3 = Math.max(longestUnder3, run); } else run = 0; }
