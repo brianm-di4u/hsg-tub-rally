@@ -123,7 +123,7 @@ export const tests = [
       t.expect((await text(t, '.panel.standings thead th')).includes('Gap'), 'the column is named');
       const body = await text(t, '.panel.standings p');
       const leader = TEAMS.find((x) => x.id === IDS[0]).name;
-      t.expect(body.includes('To catch ' + leader + ', outscore them by more than 12 points over the last 2 races.'), 'the line for the cup: ' + body);
+      t.expect(body.includes('To catch ' + leader + ', outscore them by more than 12 points and pass the teams ahead over the last 2 races.'), 'the line for the cup: ' + body);
       await shot(t, 'S3-10', 'standings');
       await t.checkLayout({ allowScrollY: true });
       await show(rows.map((r, i) => ({ ...r, human: i === 1 })), 3, 4); await t.waitFrames(2);
