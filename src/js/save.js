@@ -279,7 +279,7 @@ export function createSaveWriter(opts = {}) {
         // Keep the original raw finishT < rounded stored best.race boundary.
         if (!old || c.finishT < old.race) {
           // the ghost follows the fastest time on the course in any class, never clobbering a faster saved trial ghost
-          const fastest = Math.min(Infinity, ...bestEntries(out, track).map((e) => e.rec.race), out.trial[track]?.race ?? Infinity, out.ghosts[track]?.total ?? Infinity);
+          const fastest = Math.min(Infinity, ...bestEntries(out, track).map((e) => e.rec.race), out.trial[track]?.race ?? Infinity);
           c.info.recordAccepted = true; c.info.hadBest = !!old;
           (out.bests[track] = out.bests[track] || {})[cls] = copy(c.value);
           if (c.ghost && c.finishT < fastest) out.ghosts[track] = copy(c.ghost);
