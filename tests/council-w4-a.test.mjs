@@ -332,7 +332,8 @@ export const tests = [
       await shot(t, 'C4-10', 'hint');
       await t.game('scene', 'help'); await t.waitFrames(3);
       if (t.viewport === 'desktop' && (await t.page.locator('[data-act="helpAll"]').getAttribute('aria-expanded')) !== 'true') { await t.page.locator('[data-act="helpAll"]').click(); await t.waitFrames(2); }
-      t.expect(/Press and hold Push in the last half second before SCRUB!/.test(await t.page.evaluate(() => document.querySelector('.panel.help').textContent)), 'How to Play says it too');
+      const helpText = await t.page.evaluate(() => document.querySelector('.panel.help').textContent);
+      t.expect(/Wait through READY and SET, then press and hold Push in the final 0\.45 s before SCRUB!/.test(helpText) && !/\bTap Push\b/i.test(helpText), 'How to Play says it too');
     },
   },
   // ---------------------------------------------------------------- C4-11
