@@ -10,8 +10,25 @@ import { buildProp } from './props.js';
 import { OWNERS, tagOwner, disposeOnce } from './dispose.js';
 import { makeRng } from '../rng.js';
 import { WARM_T, HOT_T } from '../sim/kart.js';
+import { SLICK_R, roadNormal } from '../sim/items.js';
 
-const MAXP = 600, MAX_LIT_ITEMS = 64, MAX_LIT_VERTS = 8192, MAX_SLICKS = 32, MAX_GLOBES = 12;
+const MAXP = 600, MAX_LIT_ITEMS = 64, MAX_LIT_VERTS = 8192, MAX_SLICKS = 16, MAX_GLOBES = 12;
+const SLICK_SEG = 36, SLICK_SETTLE_T = 4 / 60, MAX_SLICK_VERTS = MAX_SLICKS * 972, SLICK_HOVER = 0.048;
+const SLICK_SIN = new Float32Array(SLICK_SEG), SLICK_COS = new Float32Array(SLICK_SEG);
+const SLICK_LOBE = new Float32Array(SLICK_SEG), SLICK_ROUT = new Float32Array(SLICK_SEG);
+for (let i = 0; i < SLICK_SEG; i++) {
+  const a = (i / SLICK_SEG) * Math.PI * 2;
+  SLICK_SIN[i] = Math.sin(a); SLICK_COS[i] = Math.cos(a);
+  SLICK_LOBE[i] = 0.76 + 0.20 * Math.cos(6 * a) + 0.04 * Math.sin(3 * a + 0.6);
+  SLICK_ROUT[i] = i % 3 === 0 ? SLICK_R - 0.035 : SLICK_R;
+}
+const SLICK_CORE = hex('#8B3DBA'), SLICK_RING = hex('#F4ECFF'), SLICK_INK = hex('#181322');
+export function slickEase(liveT, armed, reduced = false) {
+  if (!armed) return 0;
+  if (reduced) return 1;
+  const u = Math.min(1, Math.max(0, liveT / SLICK_SETTLE_T));
+  return 1 - (1 - u) ** 3;
+}
 const LIT_KINDS = ['loofah', 'soap', 'duck', 'bomb'];
 const LIT_RAD = { loofah: 1.2, soap: 1.2, duck: 1.4, bomb: 1.2 };
 const LIT_CY = { loofah: 0.2, soap: 0.08, duck: 0.35, bomb: 0.25 };
@@ -269,9 +286,20 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     this.litMesh.name = 'fx-lit'; this.litMesh.visible = false; this.litMesh.frustumCulled = true;
     this.group.add(this.litMesh);
 
-    this.slickMesh = new T.InstancedMesh(this.geos.slick, this.mats.slick, MAX_SLICKS);
+    const sg = tagOwner(new T.BufferGeometry(), OWNERS.SESSION);
+    this._sPos = new Float32Array(MAX_SLICK_VERTS * 3);
+    this._sNor = new Float32Array(MAX_SLICK_VERTS * 3);
+    this._sCol = new Float32Array(MAX_SLICK_VERTS * 3);
+    this._sUv = new Float32Array(MAX_SLICK_VERTS * 2);
+    sg.setAttribute('position', new T.BufferAttribute(this._sPos, 3).setUsage(T.DynamicDrawUsage));
+    sg.setAttribute('normal', new T.BufferAttribute(this._sNor, 3).setUsage(T.DynamicDrawUsage));
+    sg.setAttribute('color', new T.BufferAttribute(this._sCol, 3).setUsage(T.DynamicDrawUsage));
+    sg.setAttribute('uv', new T.BufferAttribute(this._sUv, 2).setUsage(T.DynamicDrawUsage));
+    sg.setDrawRange(0, 0);
+    sg.boundingSphere = new T.Sphere(new T.Vector3(), 1);
+    this.slickMesh = new T.Mesh(sg, this.mats.slick);
     this.slickMesh.name = 'fx-slick'; this.slickMesh.visible = false; this.slickMesh.count = 0;
-    this.slickMesh.frustumCulled = true; this.slickMesh.boundingSphere = new T.Sphere(new T.Vector3(), 1);
+    this.slickMesh.frustumCulled = true;
     this.group.add(this.slickMesh);
 
     this.globeMesh = new T.InstancedMesh(this.geos.globe, this.mats.globe, MAX_GLOBES);
@@ -284,6 +312,9 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     this._up = new T.Vector3(0, 1, 0); this._n3 = new T.Vector3();
     this._litVis = []; this._slickVis = []; this._globeVis = [];
     this._litPrev = new Float64Array(MAX_LIT_ITEMS * 5); this._litPrevN = 0;
+    this._slickPrev = new Float64Array(MAX_SLICKS * 5); this._slickPrevN = 0;
+    this._sRA = new Float32Array(SLICK_SEG); this._sRB = new Float32Array(SLICK_SEG); this._sRC = new Float32Array(SLICK_SEG);
+    this._slickCache = new WeakMap();
     this.stats = { litActive: 0, litSubmitted: 0, slickActive: 0, slickSubmitted: 0, globeActive: 0, globeSubmitted: 0 };
   }
   buildGeos() {
@@ -294,22 +325,24 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
       loofah: G((g) => g.ball([0, 0.2, 0], 0.22, hex('#D9B77A'), 6, 4)),
       bomb: G((g) => g.ball([0, 0.25, 0], 0.26, hex('#9B4DCA'), 6, 4)),
       slick: G((g) => {
-        // Shaped 6-lobed bath-bomb splash slick on shared lit worldMat: distinct lobed hazard silhouette
-        // (dark ink outline, bright contrast halo, deep violet core) that separates from fords, wet strips & circular rings even in grayscale
-        const seg = 36, up = [0, 1, 0], core = hex('#8B3DBA'), ring = hex('#F4ECFF'), ink = hex('#181322');
-        const lobe = (a) => 0.76 + 0.20 * Math.cos(6 * a) + 0.04 * Math.sin(3 * a + 0.6);
-        const pt = (r, i) => {
-          const a = (i / seg) * Math.PI * 2, s = r * lobe(a);
-          return [Math.sin(a) * s, 0, Math.cos(a) * s];
+        // Settled armed bath-bomb splash template on shared lit worldMat: exact SLICK_R (2.0 m) notched outer boundary
+        // framing a 6-lobed inner splash (dark ink, bright contrast halo, deep violet core) readable in grayscale
+        const up = [0, 1, 0];
+        const pt = (r, i) => [SLICK_SIN[i] * r, 0, SLICK_COS[i] * r];
+        const band = (r0, r1, i, j, col, lobed) => {
+          const a0 = pt(lobed ? r0 * SLICK_LOBE[i] : r0, i), a1 = pt(lobed ? r0 * SLICK_LOBE[j] : r0, j);
+          const b0 = pt(lobed ? r1 * SLICK_LOBE[i] : r1[i], i), b1 = pt(lobed ? r1 * SLICK_LOBE[j] : r1[j], j);
+          g.triN(a0, b0, b1, up, up, up, col);
+          g.triN(a0, b1, a1, up, up, up, col);
         };
-        for (let i = 0; i < seg; i++) {
-          const j = (i + 1) % seg;
-          g.triN([0, 0, 0], pt(1.32, i), pt(1.32, j), up, up, up, core);
-          for (const [r0, r1, c] of [[1.32, 1.58, ring], [1.58, 1.92, ink]]) {
-            const a0 = pt(r0, i), a1 = pt(r0, j), b0 = pt(r1, i), b1 = pt(r1, j);
-            g.triN(a0, b0, b1, up, up, up, c);
-            g.triN(a0, b1, a1, up, up, up, c);
-          }
+        const rHaloOut = new Float32Array(SLICK_SEG).fill(1.89);
+        for (let i = 0; i < SLICK_SEG; i++) {
+          const j = (i + 1) % SLICK_SEG;
+          g.triN([0, 0, 0], pt(1.24 * SLICK_LOBE[i], i), pt(1.24 * SLICK_LOBE[j], j), up, up, up, SLICK_CORE);
+          band(1.24, 1.48, i, j, SLICK_RING, true);
+          band(1.48, 1.72, i, j, SLICK_INK, true);
+          band(1.80, rHaloOut, i, j, SLICK_RING, false);
+          band(1.89, SLICK_ROUT, i, j, SLICK_INK, false);
         }
       }),
       globe: new T.SphereGeometry(1.8, 10, 8),
@@ -420,6 +453,7 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     disposeOnce(this.points?.geometry, [OWNERS.SESSION]);
     disposeOnce(this.points?.material, [OWNERS.SESSION]);
     disposeOnce(this.litMesh?.geometry, [OWNERS.SESSION]);
+    disposeOnce(this.slickMesh?.geometry, [OWNERS.SESSION]);
     for (const geo of Object.values(this.geos || {})) disposeOnce(geo, [OWNERS.SESSION]);
     for (const mat of Object.values(this.mats || {})) disposeOnce(mat, [OWNERS.SESSION]);
     disposeOnce(this.bubbleTex, [OWNERS.SESSION]);
@@ -557,7 +591,122 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
       this.litMesh.visible = true;
     }
 
-    // 2. Transparent slicks & globes -> per-kind frustum-culled InstancedMeshes
+    // 2. Road-projected slicks -> one dynamic lit draw; globes -> frustum-culled InstancedMesh
+    const packSlicks = () => {
+      const list = this.pool.slick, buf = this._slickVis;
+      buf.length = 0;
+      let active = 0;
+      if (list) {
+        for (let i = 0; i < list.length; i++) {
+          const m = list[i];
+          if (!m.visible) continue;
+          active++;
+          const x = m.position.x, y = m.position.y, z = m.position.z;
+          const vis = inView(x, y, z, SLICK_R + 0.5);
+          m.culled = !vis;
+          if (!vis) continue;
+          buf.push({ m, pr: prio(x, y, z, m._hero) });
+        }
+      }
+      if (buf.length > MAX_SLICKS) buf.sort((a, b) => a.pr - b.pr);
+      const n = Math.min(buf.length, MAX_SLICKS);
+      if (n === 0) {
+        if (this._slickPrevN !== 0) { this._slickPrevN = 0; this.slickMesh.geometry.setDrawRange(0, 0); }
+        this.slickMesh.count = 0; this.slickMesh.visible = false;
+        return [active, 0];
+      }
+      let same = n === this._slickPrevN;
+      const prev = this._slickPrev;
+      if (same) {
+        for (let i = 0; i < n; i++) {
+          const sk = buf[i].m._slick, o = i * 5;
+          if (prev[o] !== sk.id || prev[o + 1] !== (sk.armed ? 1 : 0) || prev[o + 2] !== sk.inner || prev[o + 3] !== sk.x || prev[o + 4] !== sk.z) { same = false; break; }
+        }
+      }
+      if (!same) {
+        const dp = this._sPos, dn = this._sNor, dc = this._sCol, du = this._sUv;
+        let vOff = 0, minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        const putV = (x, y, z, nx, ny, nz, col) => {
+          const d3 = vOff * 3, d2 = vOff * 2;
+          dp[d3] = x; dp[d3 + 1] = y; dp[d3 + 2] = z;
+          dn[d3] = nx; dn[d3 + 1] = ny; dn[d3 + 2] = nz;
+          dc[d3] = col[0]; dc[d3 + 1] = col[1]; dc[d3 + 2] = col[2];
+          du[d2] = 0; du[d2 + 1] = 0;
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+          vOff++;
+        };
+        const hAt = (sf, wx, wz) => sf.h(wx, wz) + SLICK_HOVER;
+        const emitRing = (sf, sx, sz, nx, ny, nz, r0A, r1A, col, dash) => {
+          for (let i = 0; i < SLICK_SEG; i++) {
+            if (dash && i % 3 === 2) continue;
+            const j = (i + 1) % SLICK_SEG;
+            const ra0 = typeof r0A === 'number' ? r0A : r0A[i], ra1 = typeof r0A === 'number' ? r0A : r0A[j];
+            const rb0 = typeof r1A === 'number' ? r1A : r1A[i], rb1 = typeof r1A === 'number' ? r1A : r1A[j];
+            const ax0 = sx + SLICK_SIN[i] * ra0, az0 = sz + SLICK_COS[i] * ra0;
+            const ax1 = sx + SLICK_SIN[j] * ra1, az1 = sz + SLICK_COS[j] * ra1;
+            const bx0 = sx + SLICK_SIN[i] * rb0, bz0 = sz + SLICK_COS[i] * rb0;
+            const bx1 = sx + SLICK_SIN[j] * rb1, bz1 = sz + SLICK_COS[j] * rb1;
+            const ay0 = hAt(sf, ax0, az0), ay1 = hAt(sf, ax1, az1), by0 = hAt(sf, bx0, bz0), by1 = hAt(sf, bx1, bz1);
+            putV(ax0, ay0, az0, nx, ny, nz, col); putV(bx0, by0, bz0, nx, ny, nz, col); putV(bx1, by1, bz1, nx, ny, nz, col);
+            putV(ax0, ay0, az0, nx, ny, nz, col); putV(bx1, by1, bz1, nx, ny, nz, col); putV(ax1, ay1, az1, nx, ny, nz, col);
+          }
+        };
+        const rA = this._sRA, rB = this._sRB, rC = this._sRC;
+        for (let s = 0; s < n; s++) {
+          const sk = buf[s].m._slick, sf = sk.surf, sx = sk.x, sz = sk.z, [nx, ny, nz] = sf.gn;
+          const o = s * 5;
+          prev[o] = sk.id; prev[o + 1] = sk.armed ? 1 : 0; prev[o + 2] = sk.inner; prev[o + 3] = sx; prev[o + 4] = sz;
+          if (!sk.armed) {
+            // Pending: broken dashed outline at exact SLICK_R (2.0 m) + small center drop mark
+            emitRing(sf, sx, sz, nx, ny, nz, 1.74, 1.87, SLICK_RING, true);
+            emitRing(sf, sx, sz, nx, ny, nz, 1.87, SLICK_R, SLICK_INK, true);
+            const cy = sf.h0 + SLICK_HOVER;
+            for (let i = 0; i < SLICK_SEG; i += 3) {
+              const j = (i + 3) % SLICK_SEG;
+              const x0 = sx + SLICK_SIN[i] * 0.30, z0 = sz + SLICK_COS[i] * 0.30;
+              const x1 = sx + SLICK_SIN[j] * 0.30, z1 = sz + SLICK_COS[j] * 0.30;
+              putV(sx, cy, sz, nx, ny, nz, SLICK_INK);
+              putV(x0, hAt(sf, x0, z0), z0, nx, ny, nz, SLICK_INK);
+              putV(x1, hAt(sf, x1, z1), z1, nx, ny, nz, SLICK_INK);
+            }
+          } else {
+            // Armed: solid notched outer boundary at exact SLICK_R (2.0 m) + 4-tick cubic eased 6-lobed inner splash
+            emitRing(sf, sx, sz, nx, ny, nz, 1.80, 1.89, SLICK_RING, false);
+            emitRing(sf, sx, sz, nx, ny, nz, 1.89, SLICK_ROUT, SLICK_INK, false);
+            const sc = sk.inner, cy = sf.h0 + SLICK_HOVER;
+            for (let i = 0; i < SLICK_SEG; i++) {
+              const l = SLICK_LOBE[i] * sc;
+              rA[i] = 1.24 * l; rB[i] = 1.48 * l; rC[i] = 1.72 * l;
+            }
+            for (let i = 0; i < SLICK_SEG; i++) {
+              const j = (i + 1) % SLICK_SEG;
+              const x0 = sx + SLICK_SIN[i] * rA[i], z0 = sz + SLICK_COS[i] * rA[i];
+              const x1 = sx + SLICK_SIN[j] * rA[j], z1 = sz + SLICK_COS[j] * rA[j];
+              putV(sx, cy, sz, nx, ny, nz, SLICK_CORE);
+              putV(x0, hAt(sf, x0, z0), z0, nx, ny, nz, SLICK_CORE);
+              putV(x1, hAt(sf, x1, z1), z1, nx, ny, nz, SLICK_CORE);
+            }
+            emitRing(sf, sx, sz, nx, ny, nz, rA, rB, SLICK_RING, false);
+            emitRing(sf, sx, sz, nx, ny, nz, rB, rC, SLICK_INK, false);
+          }
+        }
+        this._slickPrevN = n;
+        const geo = this.slickMesh.geometry;
+        geo.setDrawRange(0, vOff);
+        geo.attributes.position.needsUpdate = true;
+        geo.attributes.normal.needsUpdate = true;
+        geo.attributes.color.needsUpdate = true;
+        geo.attributes.uv.needsUpdate = true;
+        const bcx = (minX + maxX) * 0.5, bcy = (minY + maxY) * 0.5, bcz = (minZ + maxZ) * 0.5;
+        geo.boundingSphere.center.set(bcx, bcy, bcz);
+        geo.boundingSphere.radius = Math.hypot(maxX - bcx, maxY - bcy, maxZ - bcz) + 0.5;
+      }
+      this.slickMesh.count = n;
+      this.slickMesh.visible = true;
+      return [active, n];
+    };
     const packInst = (kind, mesh, max, rad, buf) => {
       const list = this.pool[kind];
       buf.length = 0;
@@ -605,8 +754,22 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
       mesh.visible = true;
       return [active, n];
     };
-    [this.stats.slickActive, this.stats.slickSubmitted] = packInst('slick', this.slickMesh, MAX_SLICKS, 2.5, this._slickVis);
+    [this.stats.slickActive, this.stats.slickSubmitted] = packSlicks();
     [this.stats.globeActive, this.stats.globeSubmitted] = packInst('globe', this.globeMesh, MAX_GLOBES, 2.4, this._globeVis);
+  }
+  _slickSurface(o, track) {
+    const cached = this._slickCache.get(o);
+    if (cached && cached.track === track && cached.x === o.x && cached.z === o.z) return cached;
+    let h0 = o.y, gn = o.gn || [0, 1, 0], hs = o.s;
+    if (track?.surface) {
+      const sf = track.surface(o.x, o.z, o.s);
+      h0 = sf.h; hs = sf.s;
+      if (!o.gn) gn = roadNormal(track, sf.s, sf.d);
+    } else if (track?.heightOnly) h0 = track.heightOnly(o.x, o.z, hs, 8);
+    const h = (wx, wz) => (track?.heightOnly ? track.heightOnly(wx, wz, hs, 8) : track?.surface ? track.surface(wx, wz, hs).h : h0);
+    const res = { track, x: o.x, z: o.z, h0, gn, h };
+    this._slickCache.set(o, res);
+    return res;
   }
   update(race, track, dt, time, reduced, events = [], camera = null) {
     if (!race) return;
@@ -650,26 +813,21 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
       const m = this.mesh(kind, used[kind]++);
       m.visible = true; m.rotation.y = 0; m.quaternion.identity(); m.scale.setScalar(1);
       m._hero = !!me && (o.owner === me.id || o.target === me.id);
-      m.position.set(o.x, o.y + (kind === 'slick' ? 0.055 : 0), o.z);
+      m.position.set(o.x, o.y + (kind === 'slick' ? SLICK_HOVER : 0), o.z);
       if (kind === 'duck') { const c = track.at(o.s); m.rotation.y = Math.atan2(c.tx, c.tz); if (!reduced) m.position.y += Math.abs(Math.sin(o.t * 12)) * 0.12; }
       if (kind === 'soap' || kind === 'loofah') m.rotation.y = Math.atan2(o.vx, o.vz);
       if (kind === 'slick') {
-        if (track && track.surface) {
-          const sf = track.surface(o.x, o.z, o.s), d = sf.d;
-          const pF = track.point(track.wrapS(sf.s + 0.8), d), pB = track.point(track.wrapS(sf.s - 0.8), d);
-          const pR = track.point(sf.s, d + 0.8), pL = track.point(sf.s, d - 0.8);
-          const ax = pF.x - pB.x, ay = pF.y - pB.y, az = pF.z - pB.z;
-          const bx = pR.x - pL.x, by = pR.y - pL.y, bz = pR.z - pL.z;
-          let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-          if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
-          if (nx * nx + ny * ny + nz * nz > 1e-6) {
-            this._n3.set(nx, ny, nz).normalize();
-            m.quaternion.setFromUnitVectors(this._up, this._n3);
-          }
-          m.position.y = sf.h + 0.055;
-        }
-        m.scale.setScalar(reduced ? 1 : Math.min(1, 0.4 + o.t * 2));
-        if (live && this.rand() < 0.3) this.burst(o.x, o.y + 0.1, o.z, 1, [0.85, 0.65, 1], { kind: FX_KIND.bubble, speed: 0.6, up: 1.5, size: 0.16, life: 0.5, grav: 0, spread: 2.6 });
+        const armed = o.armed != null ? !!o.armed : !(o.arm > 0);
+        const liveT = o.liveT != null ? o.liveT : (armed ? (o.t ?? 1) : 0);
+        const ease = slickEase(liveT, armed, reduced);
+        const inner = armed ? 0.42 + 0.58 * ease : 0;
+        const surf = this._slickSurface(o, track);
+        this._n3.set(surf.gn[0], surf.gn[1], surf.gn[2]).normalize();
+        m.quaternion.setFromUnitVectors(this._up, this._n3);
+        m.position.set(o.x, surf.h0 + SLICK_HOVER, o.z);
+        m.scale.setScalar(1);
+        m._slick = { id: o.id || 0, armed, inner, ease, liveT, surf, x: o.x, z: o.z };
+        if (armed && live && this.rand() < 0.3) this.burst(o.x, surf.h0 + 0.1, o.z, 1, [0.85, 0.65, 1], { kind: FX_KIND.bubble, speed: 0.6, up: 1.5, size: 0.16, life: 0.5, grav: 0, spread: 2.6 });
       }
     }
     // shields and globes around tubs
@@ -804,9 +962,9 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     this.life.fill(0); this.ps.fill(0); this.pKind.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0;
     this.points.visible = false;
     for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m) => { m.visible = false; m.culled = false; });
-    this._litPrevN = 0;
+    this._litPrevN = 0; this._slickPrevN = 0;
     this.litMesh.geometry.setDrawRange(0, 0); this.litMesh.visible = false;
-    this.slickMesh.count = 0; this.slickMesh.visible = false;
+    this.slickMesh.geometry.setDrawRange(0, 0); this.slickMesh.count = 0; this.slickMesh.visible = false;
     this.globeMesh.count = 0; this.globeMesh.visible = false;
     this.stats.litActive = this.stats.litSubmitted = this.stats.slickActive = this.stats.slickSubmitted = this.stats.globeActive = this.stats.globeSubmitted = 0;
   }

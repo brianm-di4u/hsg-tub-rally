@@ -5,6 +5,19 @@ import { fumble, retired } from './kart.js';
 import { addWater, removeWater } from './water.js';
 import { LIMIT } from './track.js';
 
+export const SLICK_R = 2.0, SLICK_ARM = 0.3;
+export function roadNormal(track, s, d) {
+  if (!track || !track.point) return [0, 1, 0];
+  const pF = track.point(track.wrapS(s + 0.8), d), pB = track.point(track.wrapS(s - 0.8), d);
+  const pR = track.point(s, d + 0.8), pL = track.point(s, d - 0.8);
+  const ax = pF.x - pB.x, ay = pF.y - pB.y, az = pF.z - pB.z;
+  const bx = pR.x - pL.x, by = pR.y - pL.y, bz = pR.z - pL.z;
+  let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+  if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+  const l = Math.hypot(nx, ny, nz);
+  return l > 1e-6 ? [nx / l, ny / l, nz / l] : [0, 1, 0];
+}
+
 export const ITEMS = {
   duck: { name: 'Rubber Duck', kind: 'shot', tip: 'Homes in on the tub ahead.' },
   soap: { name: 'Bar of Soap', kind: 'shot', tip: 'Slides ahead. Hold Brake to drop it behind.' },
@@ -234,8 +247,11 @@ export function useItem(race, track, k, back = false) {
       break;
     }
     case 'bomb': {
-      if (back) spawn(S, { type: 'slick', owner: k.id, x: k.x - fx * 2.6, z: k.z - fz * 2.6, y: k.y, s: k.s, ttl: 22, arm: 0.3 });
-      else spawn(S, { type: 'bombArc', owner: k.id, x: k.x, z: k.z, y: k.y + 1, vx: fx * (k.vf + 14), vz: fz * (k.vf + 14), vy: 6, s: k.s, ttl: 3 });
+      if (back) {
+        const sx = k.x - fx * 2.6, sz = k.z - fz * 2.6;
+        const sf = track ? track.surface(sx, sz, k.s) : { h: k.y, s: k.s, d: k.d || 0 };
+        spawn(S, { type: 'slick', owner: k.id, x: sx, z: sz, y: sf.h, s: sf.s, ttl: 22, arm: SLICK_ARM, armed: false, landT: 0, liveT: 0, gn: roadNormal(track, sf.s, sf.d) });
+      } else spawn(S, { type: 'bombArc', owner: k.id, x: k.x, z: k.z, y: k.y + 1, vx: fx * (k.vf + 14), vz: fz * (k.vf + 14), vy: 6, s: k.s, ttl: 3 });
       break;
     }
     case 'loofah':
@@ -331,14 +347,25 @@ function stepObject(race, track, o, dt) {
   if (o.type === 'bombArc') {
     o.vy -= 22 * dt; o.x += o.vx * dt; o.z += o.vz * dt; o.y += o.vy * dt;
     const sf = track.surface(o.x, o.z, o.s); o.s = sf.s;
-    if (o.y <= sf.h) { o.type = 'slick'; o.y = sf.h; o.ttl = 22; o.arm = 0; }
+    if (o.y <= sf.h) {
+      o.type = 'slick'; o.y = sf.h; o.ttl = 22; o.arm = 0; o.armed = true; o.landT = 0; o.liveT = 0;
+      o.gn = roadNormal(track, sf.s, sf.d);
+    }
     return;
   }
   if (o.type === 'slick') {
-    o.arm = Math.max(0, (o.arm || 0) - dt);
-    if (o.arm > 0) return;
+    o.landT = (o.landT ?? o.t) + dt;
+    if (o.arm > 0) {
+      o.arm = Math.max(0, o.arm - dt);
+      if (o.arm <= 1e-6) o.arm = 0;
+      if (o.arm > 0) { o.armed = false; return; }
+      o.armed = true; o.liveT = 0;
+    } else {
+      o.armed = true;
+      o.liveT = (o.liveT ?? 0) + dt;
+    }
     for (const k of karts) {
-      if (!retired(k) && near(o, k, 2.0)) {
+      if (!retired(k) && near(o, k, SLICK_R)) {
         if (hitKart(race, o, k, 3.5)) k.yawRate += 4;
         if (o.dead) return;
       }

@@ -139,7 +139,7 @@ describe('W2-B17 (W3-S2-04) Low opaque water depth/meniscus, shadow-aware glints
     // Check outer-tip vs bay modulation specifically on outer-band peak triangles (r / 1.92 at angle multiples of 60 deg vs 30 deg)
     // With lobe(a) = 0.76 + 0.20*cos(6a) + 0.04*sin(3a+0.6), maxOuter ~ 1.92*1.00 = 1.92 and minOuter ~ 1.58*0.52 = 0.82 -> ratio > 1.8!
     const ratio = maxOuter / minOuter;
-    assert.ok(maxOuter >= 1.85 && maxOuter <= 1.96, `slick outer splash tips match hazard radius (${maxOuter.toFixed(3)} m)`);
+    assert.ok(maxOuter >= 1.96 && maxOuter <= 2.02, `slick outer perimeter matches exact 2.0 m hazard radius (${maxOuter.toFixed(3)} m)`);
     assert.ok(ratio >= 1.65, `slick has strong non-circular 6-lobed silhouette modulation (max/min=${ratio.toFixed(2)}, vs 1.20 for plain ring)`);
     assert.ok(bandLumas.dark > 60 && bandLumas.mid > 60 && bandLumas.bright > 60, `all 3 luminance bands populated (${JSON.stringify(bandLumas)})`);
 
