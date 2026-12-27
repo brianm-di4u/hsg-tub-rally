@@ -640,7 +640,7 @@ function sceneFor(o) {
 // Per-frame sound for a race: the player's tub, then the rivals placed by where the camera points.
 function audioFrame(r, dt, live) {
   const me = r.player >= 0 ? r.karts[r.player] : null;
-  tubLoop(me, dt, live && !me?.out && r.phase !== 'done');
+  tubLoop(me, dt, live && !me?.out && !me?.finished && r.phase !== 'done');
   const cam = App.renderer.camera;
   cam.getWorldDirection(SHADOW_DIR);
   // the camera's right on the ground (flipped with the picture)
@@ -859,6 +859,7 @@ function txGo(load, ok, f, d, retry, tx) {
     .catch(() => { const ok2 = live(tx.id); end(tx); if (ok2) errUI(f, d, retry); return null; }).finally(() => end(tx)));
 }
 function go(opts, x = {}, tx) {
+  releaseAllInputs();
   tx ||= beg(); tx.commit = x.commit;
   const f = x.f || TRACK_BY_ID[opts.track]?.name || 'Race', d = x.d || (opts.mode === 'timetrial' ? TMSG : RMSG);
   tx.onFail = () => errUI(f, d, x.retry || (() => go(opts, x)));
@@ -1247,6 +1248,7 @@ function emitIncomingAlert(e, r, me, view) {
 // One fixed simulation tick for the current race.
 // sounds, call-outs and camera shake from the player's sim events this step
 function playerFeedback(me, events = me.events) {
+  if (App._resultsShown) return;
   for (const e of events) {
     if (me.out && e.type !== 'drained') continue;
     if (e.type === 'drained') { releaseTouch(); $('#touch').style.display = 'none'; }
@@ -1286,6 +1288,7 @@ function playerFeedback(me, events = me.events) {
 }
 // test hooks that act on a kart outside a sim step (act('hit')) hand its events to the frame here, as a step would
 function kartEvents(k, first) {
+  if (App._resultsShown) return;
   const events = k.events.slice(first);
   for (const e of events) App.frameEvents.push({ k, e });
   const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
@@ -1312,17 +1315,17 @@ function stepOnce() {
   const r = App.race;
   if (!r || r.phase === 'done') return;
   App.prev = r.karts.map(poseOf);
-  const prevMeS = r.player >= 0 ? r.karts[r.player].s : null;
+  const me = r.player >= 0 ? r.karts[r.player] : null;
+  const prevMeS = me ? me.s : null;
   const inputs = [];
-  if (r.player >= 0) inputs[r.player] = App.held ? { ...App.held } : assistSteer(App.track, r.karts[r.player], mirrored(readIntent()), INPUT.steerAssist);
+  if (me) inputs[r.player] = me.finished ? (clearDriveEdges(), { steer: 0, push: 0, brake: false, hop: false }) : App.held ? { ...App.held } : assistSteer(App.track, me, mirrored(readIntent()), INPUT.steerAssist);
   // S2-04: Auto-push does not push through the countdown (it would be a false start every race); it takes over at SCRUB!
   if (r.phase === 'countdown' && INPUT.autoPush && !App.held && inputs[r.player]) inputs[r.player].push = 0;
   stepRace(r, App.track, inputs, DT);
   App.steps++;
-  if (App.rec && r.phase === 'race' && r.player >= 0 && !r.karts[r.player].finished) record(App.rec, r.karts[r.player], r.time);
+  if (App.rec && r.phase === 'race' && me && !me.finished) record(App.rec, me, r.time);
   // HUD call-outs and camera shake from sim events; effects get every kart's events for this frame
   for (const kk of r.karts) for (const e of kk.events) App.frameEvents.push({ k: kk, e });
-  const me = r.player >= 0 ? r.karts[r.player] : null;
   stepWrongWay(App.wrongWay, r, App.track, me, prevMeS, DT);
   App.hud.wrongWay = !!(App.wrongWay.active && !App.raceOpts?.autoplay);
   // the other tubs are heard too
@@ -1340,8 +1343,8 @@ function stepOnce() {
     if (r.phase === 'race' && r.time < DT * 0.5) sfx('go');
   }
   if (me) playerFeedback(me);
-  if (me && !me.out && !App.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
-  if (me && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: App.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty, wrongWay: !!App.hud.wrongWay, warn: !!App.hud.lastWarnId, daily: !!App.raceOpts?.daily }); }
+  if (me && !me.out && !me.finished && !App.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
+  if (me && !me.finished && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: App.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty, wrongWay: !!App.hud.wrongWay, warn: !!App.hud.lastWarnId, daily: !!App.raceOpts?.daily }); }
   for (const e of r.events) {
     if (me && e.kart === me.id && e.type === 'lap') { if (e.lap === r.laps) setIntensity(1); if (e.lap > r.laps) sfx('finish', r.finishOrder.indexOf(me.id) + 1 || me.place); else sfx(e.lap === r.laps ? 'finalLap' : 'lap'); }
     if (me && e.kart === me.id && e.type === 'lap') fl(e.lap === r.laps ? 'FINAL LAP!' : e.lap > r.laps ? 'FINISH!' : `LAP ${e.lap}`, 'lap', 1.4);
@@ -1358,7 +1361,7 @@ function settleRace(r) {
   const A = App;
   if (!A._resultsShown) {
     A._resultsShown = true;
-    resetWrongWay(); releaseAllInputs(); stopHaptics(); A.held = null; setIntensity(0);
+    resetWrongWay(); releaseAllInputs(); stopHaptics(); A.held = null; A.frameEvents.length = 0; $('#touch').style.display = 'none'; setIntensity(0);
     if (tch()) tch().tipFinish();
     playTheme('results');
     const me = r.player >= 0 ? r.karts[r.player] : null;
@@ -1457,8 +1460,10 @@ function frameStep(t) {
   // the finish line, the results or a quit ends the guard: step off its history entry
   if (A.backGuard.armed && !A.backGuard.isLive()) A.backGuard.disarm();
   if (A.scene === 'race' && r) {
+    const done = r.phase === 'done';
     if (!A.hostHold) {
-      if (A.skipped && r.mode === 'gp' && r.phase === 'race' && !held) {
+      if (done) A.acc = 0;
+      else if (A.skipped && r.mode === 'gp' && r.phase === 'race' && !held) {
         advanceFinish(r, A.track);
         A.prev = r.karts.map(poseOf);
         if (r.phase === 'done') settleRace(r);
@@ -1473,10 +1478,10 @@ function frameStep(t) {
     }
     const alpha = A.testPaused ? 1 : A.acc / DT;
     const poseDt = frozenDeco ? 0 : activeDt;
-    const live = !held && !A.paused && !A.testPaused && !(A.resumeT > 0) && !A.hostHold;
+    const live = !held && !A.paused && !A.testPaused && !(A.resumeT > 0) && !A.hostHold && r.phase !== 'done';
     drawRace(r, alpha, poseDt, held, activeDt);
     skipPrompt();
-    audioFrame(r, poseDt, live);
+    audioFrame(r, activeDt, live);
     const down = A.governor.frame(poseDt, live, A.cpuMs, r.phase !== 'countdown');
     if (r.phase === 'done') A.governor.endRace();
     if (down) stepTierDown(down);
@@ -1515,7 +1520,7 @@ function crowded(r) {
   return false;
 }
 function drawRace(r, alpha, dt, held, camDt = dt) {
-  const A = App, tr = A.track, watching = r.karts[r.player]?.out;
+  const A = App, tr = A.track, done = r.phase === 'done', watching = r.karts[r.player]?.out;
   if (watching && (!r.watch || r.watch.out)) { r.watch = r.karts.find(k => k.place === 1 && !k.out); A.cam.snap(); }
   const follow = watching && r.watch ? r.watch.id : r.player;
   for (let i = 0; i < r.karts.length; i++) {
@@ -1537,7 +1542,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
       contact.gn[0] = -hx / gl; contact.gn[1] = 2.4 / gl; contact.gn[2] = -hz / gl;
     }
     pose.groundY = contact.h; pose.gn = contact.gn;
-    view.update(k, pose, dt, A.motionTime, A.reducedMotion, tr);
+    view.update(k, pose, k.finished || done ? 0 : dt, A.motionTime, A.reducedMotion, tr);
     // a rival tub in the sightline from the chase camera to the player's tub steps aside (fades out over a short band,
     // since a half-faded tub that close reads as a ghost) so the player's own tub stays in view; never in close-ups
     if (i !== follow && follow >= 0) {
@@ -1555,7 +1560,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   const pv = A.views[r.player];
   if (pv && pv.marker) pv.marker.visible = r.phase !== 'countdown';
   drawGhost(A.ghost, A.ghostView, r, dt); drawGhost(A.par, A.parView, r, dt);
-  const lookBack = !watching && !held && (INPUT.back || INPUT.pad?.back);
+  const lookBack = !watching && !held && !done && !curS() && (INPUT.back || INPUT.pad?.back);
   if (A.camPose) {
     if (A._camGroundTr !== tr) {
       A._camGroundTr = tr;
@@ -1588,8 +1593,8 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   }
   A.fx.setScale(A.renderer.sceneSize.h || A.renderer.size.h);
   // effects hold still while paused, except when a review capture steps the frozen clock (motion strips)
-  A.fx.update(r, tr, dt, A.motionTime, A.reducedMotion, held ? [] : A.frameEvents, A.renderer.camera);
-  if (!held) A.frameEvents.length = 0;
+  A.fx.update(r, tr, dt, A.motionTime, A.reducedMotion, held || done ? [] : A.frameEvents, A.renderer.camera);
+  if (!held || done) A.frameEvents.length = 0;
   if (A.sky) A.sky.position.copy(A.renderer.camera.position).setY(0);
   const me = r.player >= 0 ? r.karts[r.player] : null;
   const view = A.camPose ? cameraBearing(A.renderer.camera, A.cam.yaw) : null;

@@ -611,8 +611,8 @@ export class Fx {
   update(race, track, dt, time, reduced, events = [], camera = null) {
     if (!race) return;
     if (!reduced) this.bobT += dt;
-    // continuous emitters only run while time moves (paused or frozen frames stay identical)
-    const live = !reduced && dt > 0;
+    // continuous emitters only run while time moves on an active race (paused, frozen, or settled frames emit nothing)
+    const live = !reduced && dt > 0 && race.phase !== 'done';
     // fractional 60 Hz emission budget: 120 Hz frames share one budget instead of doubling particle counts
     if (live) this.emitAcc = Math.min(10, (this.emitAcc || 0) + dt * 60);
     const reps = live ? Math.min(10, Math.floor(this.emitAcc + 1e-6)) : 0;
@@ -680,9 +680,9 @@ export class Fx {
         m.position.set(k.x + Math.sin(a) * 1.5, k.y + 0.6, k.z + Math.cos(a) * 1.5);
       }
       if (k.bubbleT > 0) { const m = this.mesh('globe', used.globe++); m.visible = true; m.rotation.y = 0; m.scale.setScalar(1); m._hero = k === me; m.position.set(k.x, k.y + 0.9, k.z); }
-      // particles from the tub
+      // particles from the tub (retired tubs stay quiet)
       const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
-      for (let rr = 0; rr < reps; rr++) {
+      if (!k.finished && !k.out) for (let rr = 0; rr < reps; rr++) {
       // a long frame's emissions are spread back along the tub's path and pre-aged, oldest first, so they lay a
       // trail instead of one clump at the tub
       const age = ((reps - 1 - rr) / reps) * dt;
@@ -763,6 +763,7 @@ export class Fx {
         }
       };
       for (const k of race.karts) {
+        if (race.phase === 'done' || k.finished || k.out) continue;
         const spray = k.sprayT > 0, thrust = k.boostT > 0 || k.hoseT > 0, driftSteam = k.drift && (k.stage || 0) >= 1, spill = (k.water?.spillFx || 0) > 0.12;
         if (!spray && !thrust && !driftSteam && !spill) continue;
         const x = Math.sin(k.yaw), z = Math.cos(k.yaw);

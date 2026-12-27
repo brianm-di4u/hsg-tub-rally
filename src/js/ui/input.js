@@ -135,10 +135,10 @@ export function pollGamepads() {
     if (used) { any = true; I.last = 'gamepad'; }
     // S5-29: a button or a hard stick push is a gesture that can start the sound
     if (Object.values(now).some(Boolean)) I.padPress = true;
-    pad.steer = ax || pad.steer; pad.push = pad.push || now.a || now.rt; pad.pushV = Math.max(pad.pushV, now.a ? 1 : rtV); pad.brake = pad.brake || now.b || now.lt;
-    pad.hop = pad.hop || now.rb; pad.back = pad.back || now.y; pad.item = pad.item || now.lb || now.x;
     const screenOpen = !!globalThis.document?.body?.dataset?.screen;
     if (!screenOpen) {
+      pad.steer = ax || pad.steer; pad.push = pad.push || now.a || now.rt; pad.pushV = Math.max(pad.pushV, now.a ? 1 : rtV); pad.brake = pad.brake || now.b || now.lt;
+      pad.hop = pad.hop || now.rb; pad.back = pad.back || now.y; pad.item = pad.item || now.lb || now.x;
       if ((now.lb || now.x) && !(prev.lb || prev.x)) edges.itemP = true;
       if (now.rb && !prev.rb) edges.hopP = true;
       if ((now.a && !prev.a) || (rtV > .5 && !(prev.rtV > .5))) edges.pushP = true;
@@ -167,7 +167,7 @@ export function initTouch(zone, btns) {
   let x0 = 0;
   touchEls = { zone, btns };
   zone.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || t.id != null) return;
+    if (e.pointerType === 'mouse' || t.id != null || document.body.dataset.screen) return;
     e.preventDefault(); t.id = e.pointerId; x0 = e.clientX; t.steer = 0;
     try { zone.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ }
     I.last = 'touch'; recompute();
