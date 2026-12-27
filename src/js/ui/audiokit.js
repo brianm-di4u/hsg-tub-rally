@@ -284,19 +284,21 @@ export function makeAudioKit(ctx, out, opt = {}) {
     start() { if (!timer) timer = setInterval(() => { if (ctx.state === 'running' && !held) scheduleUntil(ctx.currentTime + 0.25); }, 25); },
     stop() { if (timer) clearInterval(timer); timer = 0; },
     running() { return !!timer; },
-    // Pause card or hidden tab: fade both buses out and schedule nothing until release().
+    // Pause card, host dialog, graphics loss or hidden tab: fade both buses out and schedule nothing until release().
     hold(tc = 0.08) {
+      if (held && tc > 0) return;
       held = true;
       const t = ctx.currentTime;
-      musicBus.gain.cancelScheduledValues(t); musicBus.gain.setTargetAtTime(0, t, tc);
-      ambBus.gain.cancelScheduledValues(t); ambBus.gain.setTargetAtTime(0, t, tc);
+      for (const b of [musicBus, ambBus]) { b.gain.cancelScheduledValues(t); tc <= 0 ? b.gain.setValueAtTime(0, t) : b.gain.setTargetAtTime(0, t, tc); }
     },
     release(tc = 0.3) {
+      if (!held) return;
       held = false;
       const t = ctx.currentTime;
       musicBus.gain.cancelScheduledValues(t); musicBus.gain.setTargetAtTime(mLevel, t, tc);
       ambBus.gain.cancelScheduledValues(t); ambBus.gain.setTargetAtTime(aLevel, t, tc);
       if (cur && cur.t < t + 0.02) cur.t = t + 0.05;
+      if (scene) for (const sp of scene.spots) if (sp.next < t + 0.02) sp.next = t + rr(0.2, sp.d.every[1]);
     },
     get held() { return held; },
     // For tests and the settings: what each bus is set to right now.

@@ -81,7 +81,7 @@ function withContext(c, vol, fn) {
   try { return fn(); } finally { ({ rivalVoices, slide, rumble, tub, ctx, rev, comp, master, sfxBus, ambBus, musicLP, noiseBuf } = saved); }
 }
 
-const isSuspended = () => !!(state.hidden || state.glLost || (typeof document !== 'undefined' && document.hidden));
+const extHeld = () => !!(state.hidden || (typeof document !== 'undefined' && document.hidden) || state.glLost || state.hostHold);
 
 function silenceContinuous() {
   footPhase = null;
@@ -90,27 +90,23 @@ function silenceContinuous() {
   tubInfo.air = false; tubInfo.boost = 0; tubInfo.slosh = 0;
   rivalInfo.voices = [];
   if (!ctx) return;
-  const t = ctx.currentTime;
-  if (rumble) rumble.g.gain.setTargetAtTime(0, t, 0.02);
-  if (slide) slide.g.gain.setTargetAtTime(0, t, 0.02);
-  if (tub) { tub.boost.g.gain.setTargetAtTime(0, t, 0.02); tub.slosh.g.gain.setTargetAtTime(0, t, 0.02); }
-  if (rivalVoices) for (const v of rivalVoices) { v.id = -1; v.amp.gain.setTargetAtTime(0, t, 0.02); v.lg.gain.setTargetAtTime(0, t, 0.02); v.g = 0; v.p = 0; }
+  const t = ctx.currentTime, z = g => g.gain.setTargetAtTime(0, t, 0.02);
+  if (rumble) z(rumble.g);
+  if (slide) z(slide.g);
+  if (tub) { z(tub.boost.g); z(tub.slosh.g); }
+  if (rivalVoices) for (const v of rivalVoices) { v.id = -1; z(v.amp); z(v.lg); v.g = 0; v.p = 0; }
 }
 
 export function initAudio(settings) {
   state.on = settings.sound !== false; state.music = settings.music !== false; state.ambience = settings.ambience !== false; state.vol = settings.volume ?? 0.6; state.musicVol = settings.musicVol ?? 1;
-  const start = wakeAudio;
-  window.addEventListener('keydown', start, { once: false });
-  window.addEventListener('pointerdown', start, { once: false });
   // Safari has asked for the unlock inside touchend or click; either may be the first gesture it accepts.
-  window.addEventListener('touchend', start, { once: false });
-  window.addEventListener('click', start, { once: false });
+  for (const e of ['keydown', 'pointerdown', 'touchend', 'click']) window.addEventListener(e, wakeAudio);
 }
 
 // A gesture: the first one builds the audio, later ones wake it if the browser put it to sleep. A gamepad button press
 // is one too (S5-29), so a player who never touches the keyboard or the screen still hears the game.
 export function wakeAudio() {
-  if (isSuspended()) return;
+  if (extHeld()) return;
   if (!state.started) unlock();
   // iPad Safari can suspend an existing context while backgrounded. Resume it
   // inside the next user gesture instead of leaving a started game silent.
@@ -126,26 +122,28 @@ function unlock() {
     ctx = new AC();
     bindBuses(makeBuses(ctx, state.vol));
     master.gain.value = state.on ? state.vol * MASTER_K : 0;
-    kit = newKit(ctx, { music: state.music ? MUSIC_BUS * state.musicVol : 0, ambience: state.ambience ? AMBIENCE_BUS : 0 }); applyHold(); kit.music.intensity(state.intensity);
+    kit = newKit(ctx, { music: state.music ? MUSIC_BUS * state.musicVol : 0, ambience: state.ambience ? AMBIENCE_BUS : 0 });
+    kit.music.intensity(state.intensity);
     // a silent one-frame buffer on the gesture finishes the iOS unlock
     const silent = ctx.createBufferSource(); silent.buffer = ctx.createBuffer(1, 1, 22050); silent.connect(ctx.destination); silent.start(0);
-    if (!isSuspended()) kit.start();
     if (state.theme) kit.music.play(SCORES[state.theme] || null, { fade: FADE_MUSIC });
     if (state.scene) kit.amb.play(SCENES[state.scene] || null, { fade: FADE_AMB });
+    applyHold(true);
   } catch (e) { if (kit) kit.stop(); kit = null; if (ctx) ctx.close().catch(() => {}); ctx = null; }
 }
 
 // Music and ambience each have their own switch; the Sound switch (the master) silences everything.
 function applyLevels() { if (!kit) return; kit.music.level(state.music ? MUSIC_BUS * state.musicVol : 0); kit.amb.level(state.ambience ? AMBIENCE_BUS : 0); }
-// Under the pause card, host hold, graphics loss, or while hidden both buses fade out and nothing new is scheduled.
-function applyHold() {
+function syncCtx() {
+  if (!ctx) return;
+  if (extHeld()) { if (ctx.state === 'running') ctx.suspend().catch(() => {}); }
+  else if (ctx.state !== 'running') ctx.resume().catch(() => {});
+}
+// Under Pause/resume hold, host dialog, graphics loss, or while hidden: stop scheduler timer and hold both buses.
+function applyHold(imm) {
   if (!kit) return;
-  const hard = !!(state.hidden || state.glLost);
-  const wantHold = hard || !!state.muffle || !!state.hostHold;
-  if (hard) kit.stop();
-  else if (state.started) kit.start();
-  if (wantHold) kit.hold();
-  else if (kit.held) kit.release();
+  if (extHeld() || state.muffle) { kit.stop(); kit.hold(imm ? 0 : 0.08); }
+  else { kit.release(); if (state.started) kit.start(); }
 }
 export function setAudio(settings) {
   state.on = settings.sound !== false; state.music = settings.music !== false; state.ambience = settings.ambience !== false; state.vol = settings.volume ?? state.vol; state.musicVol = settings.musicVol ?? state.musicVol;
@@ -154,31 +152,24 @@ export function setAudio(settings) {
   applyLevels();
 }
 export function setMuffle(on) {
-  if (state.muffle === on) return;
-  state.muffle = on;
-  if (on) silenceContinuous();
+  const b = !!on;
+  if (state.muffle === b) return;
+  state.muffle = b;
+  if (b) silenceContinuous();
   applyHold();
 }
 export function setAudioHold(kind, on) {
-  const b = !!on;
-  if (kind === 'gl') {
-    if (state.glLost === b) return;
-    state.glLost = b;
-    if (b) { silenceContinuous(); applyHold(); if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); }
-    else { applyHold(); if (ctx && !isSuspended() && ctx.state !== 'running') ctx.resume().catch(() => {}); }
-  } else if (kind === 'host') {
-    if (state.hostHold === b) return;
-    state.hostHold = b;
-    if (b) silenceContinuous();
-    applyHold();
-  }
+  const k = kind === 'gl' ? 'glLost' : kind === 'host' ? 'hostHold' : '', b = !!on;
+  if (!k || state[k] === b) return;
+  state[k] = b;
+  if (b) silenceContinuous();
+  applyHold(); syncCtx();
 }
 // Page hidden: stop the clock so the rumble drone and the music scheduler do not run on in the background.
-export function suspendAudio() { state.hidden = true; silenceContinuous(); applyHold(); if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); }
+export function suspendAudio() { state.hidden = true; silenceContinuous(); applyHold(); syncCtx(); }
 export function resumeAudio() {
-  state.hidden = false; applyHold();
-  if (!ctx || isSuspended()) return;
-  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  if (typeof document !== 'undefined' && document.hidden) return;
+  state.hidden = false; applyHold(); syncCtx();
 }
 export function audioState() {
   return { started: state.started, on: state.on, music: state.music, musicVol: state.musicVol, ambience: state.ambience, muffled: state.muffle, hidden: state.hidden, glLost: state.glLost, hostHold: state.hostHold, schedulerRunning: !!(kit && kit.running()), theme: state.theme, scene: state.scene, intensity: state.intensity, ctx: ctx ? ctx.state : 'none', ducks: state.ducks, rivals: { ...rivalInfo, voices: rivalInfo.voices.slice() }, slide: { ...slideInfo }, tub: { ...tubInfo }, cues: state.cues.slice(), cueN: state.cueN,
@@ -345,14 +336,14 @@ function playCue(name, pos, ...a) { cueG = (CUE_TRIM[name] ?? 1) * (pos ? pos.ga
 function logCue(name, pos, a) { state.cueN++; state.cues.push(name + (a.length && a[0] !== undefined ? ':' + a.map(String).join(',') : '') + (pos ? '@' + pos.pan.toFixed(2) + '*' + pos.gain.toFixed(2) : '')); if (state.cues.length > 24) state.cues.shift(); }
 // A cue placed on one side (pan -0.7 to 0.7) without the distance a rival's cue has: the warning knows where the threat is.
 export function sfxPan(name, pan, ...a) {
-  if (!ctx || !state.on || isSuspended() || !SFX[name]) return;
+  if (!ctx || !state.on || extHeld() || !SFX[name]) return;
   const pos = { pan: Math.max(-MAX_PAN, Math.min(MAX_PAN, pan || 0)), gain: 1 };
   playCue(name, pos, ...a); logCue(name, pos, a);
 }
 // Dip the music under a big cue: DUCK_DB for about DUCK_MS, then back to its own level.
 function duckMusic() { if (kit) kit.music.duck(DUCK_DB, DUCK_MS); }
 export function sfx(name, ...a) {
-  if (!ctx || !state.on || isSuspended() || !SFX[name]) return;
+  if (!ctx || !state.on || extHeld() || !SFX[name]) return;
   playCue(name, null, ...a); logCue(name, null, a);
   if (DUCKS[name] && state.music) { duckMusic(); state.ducks++; }
   if (SWELLS[name]) crowdSwell(SWELLS[name]);
@@ -423,7 +414,7 @@ export function playScene(name) {
   if (kit) kit.amb.play(SCENES[name] || null, { fade: FADE_AMB });
 }
 export function tubLoop(k, dt, active) {
-  if (!ctx || !state.on) return;
+  if (!ctx || !state.on || extHeld()) return;
   ambUpdate(k, dt, active);
   if (!rumble) {
     const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -490,7 +481,7 @@ function rivalUpdate(list, when, record) {
 }
 // every frame of a race: rivals = all karts; `me` is the player's tub, or null when nothing should be heard
 export function rivalLoop(me, karts, active, dt) {
-  if (!ctx || !state.on || (!rivalVoices && !(active && me))) return;
+  if (!ctx || !state.on || extHeld() || (!rivalVoices && !(active && me))) return;
   const list = [];
   if (active && me) {
     const fx = Math.sin(me.yaw), fz = Math.cos(me.yaw);
@@ -517,7 +508,7 @@ export function rivalLoop(me, karts, active, dt) {
 let rivalPassT = 0;
 // a rival's sim event: heard if it is close enough, from its side, never twice for the same bump
 export function rivalEvent(me, k, e, time) {
-  if (!ctx || !state.on || isSuspended()) return;
+  if (!ctx || !state.on || extHeld()) return;
   const name = e.type === 'use' ? USE_CUE[e.item] : RIVAL_CUE[e.type];
   if (!name || (e.type === 'wall' && !(e.v > 4))) return;
   const sp = spatial(me, k, EVENT_RANGE), near = { pickup: 14, boost: 22 }[e.type] ?? EVENT_RANGE;

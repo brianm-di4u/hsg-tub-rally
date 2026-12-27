@@ -103,7 +103,7 @@ export const stickCurve = (a) => { const m = Math.abs(a); return m <= PAD_DEAD ?
 // Keep unconsumed controller edges separate. Losing permission or a connection
 // must not eat a key or a tap sampled before the next physics step.
 const padsSeen = new Map();
-let padError = false, denied = false;
+let padError = false, denied = false, padClear = false;
 export function pollGamepads() {
   I.padPress = false;
   let pads;
@@ -114,6 +114,10 @@ export function pollGamepads() {
     if (error?.name !== 'SecurityError' && !padError) { console.error(error); padError = true; }
   }
   if (!pads) denied = true;
+  if (padClear && pads) {
+    for (const p of pads) if (p && p.connected && !padsSeen.has(p.index)) padsSeen.set(p.index, null);
+    padClear = false;
+  }
   for (const device of padsSeen.values()) if (device) device.seen = false;
   let any = false;
   const pad = { steer: 0, push: false, pushV: 0, brake: false, hop: false, back: false, item: false };
@@ -214,6 +218,7 @@ export function releaseAllInputs() {
   for (const k in I.menu) I.menu[k] = false;
   I.pad = { steer: 0, push: false, pushV: 0, brake: false, hop: false, back: false, item: false };
   I.padPress = false;
+  padClear = true;
   for (const idx of padsSeen.keys()) padsSeen.set(idx, null);
   releaseTouch();
 }

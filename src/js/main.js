@@ -189,7 +189,7 @@ async function boot() {
   });
   document.addEventListener('visibilitychange', () => document.hidden ? onAway() : onBack());
   window.addEventListener('pagehide', e => { if (!e.persisted) leaveSave(); onAway(); });
-  window.addEventListener('pageshow', onBack);
+  window.addEventListener('pageshow', () => { if (!document.hidden) onBack(); });
   window.addEventListener('blur', () => { disarmResetSave(); releaseAllInputs(); if (!A.hostHold) pauseRace(); });
   installHooks(A, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(T), stepTierDown, setHostHold, backGuard: (o) => A.backGuard.state(o) });
   window.TR_APP = { App: A, KartView, setHostHold };
@@ -558,7 +558,7 @@ export async function startRace(opts = {}, tx) {
   }
   A.cam.snap(); A.acc = 0; clearDriveEdges();
   A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused; A.navStack = [];
-  setScene('race'); A.screens.hide(); setIntensity(0); playScene(sceneFor(o));
+  setScene('race'); A.screens.hide(); setMuffle(false); setIntensity(0); playScene(sceneFor(o));
   playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'));
   document.body.classList.add('racing'); A.hud.root.classList.add('on'); A.hud.clearCall(); resetWrongWay(); $('#touch').style.display = '';
   A.hud.last = {}; A.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
@@ -606,7 +606,7 @@ function gotoTitle() {
   App.frameEvents.length = 0;
   App.rec = null;
   App.race = null;
-  App.paused = false;
+  App.paused = false; App.resumeT = 0; setMuffle(false);
   setScene('title');
   setMirror(false);
   if (tch()) tch().tipStop();
@@ -659,7 +659,7 @@ function restorePendingFocus() {
   if (el.isConnected && typeof el.focus === 'function') foc(el);
 }
 function onAway() { resetWrongWay(); disarmResetSave(); releaseAllInputs(); if (!App.hostHold) pauseRace(); stopHaptics(); suspendAudio(); App.last = 0; App.acc = 0; }
-function onBack() { App.last = 0; App.acc = 0; App.lastDraw = -1; applyMotion(); resumeAudio(); restorePendingFocus(); }
+function onBack() { if (document.hidden) return; App.last = 0; App.acc = 0; App.lastDraw = -1; applyMotion(); resumeAudio(); restorePendingFocus(); }
 
 // Independent hold for a mounted host/portal modal (W2-B18): freezes clocks, simulation, inputs and audio without
 // disturbing Pause, glLost or screen state, and restores invoker focus on release.
@@ -741,7 +741,7 @@ function pauseGoalFor(r, o) {
 function togglePause(force) {
   if (App.scene !== 'race' || !App.race || App.race.phase === 'done') return;
   App.paused = force ?? !App.paused;
-  if (App.paused) { resetWrongWay(); releaseTouch(); stopHaptics(); App.acc = 0; if (App.hud.el.call.classList.contains('resuming')) App.hud.clearCall(); }
+  if (App.paused) { resetWrongWay(); releaseTouch(); stopHaptics(); App.acc = 0; setMuffle(true); if (App.hud.el.call.classList.contains('resuming')) App.hud.clearCall(); }
   else clearDriveEdges();
   if (App.paused) {
     App.resumeT = 0; App.navStack = [];
@@ -1440,11 +1440,12 @@ function frameStep(t) {
     else if (curS()) A.screens.nav(m);
     else if (m.ok && skipReady()) skipToResults();
   }
-  setMuffle((!!A.paused && A.scene === 'race') || !!A.hostHold);
+  const raceHeld = A.scene === 'race' && (!!A.paused || A.resumeT > 0);
+  setMuffle(raceHeld);
   showSaveStatus();
   const r = A.race;
   // Capture the hold before decrementing the countdown. Its final frame is still frozen.
-  const held = !!A.hostHold || (A.scene === 'race' && (A.paused || A.resumeT > 0));
+  const held = !!A.hostHold || raceHeld;
   const frozenDeco = held || (A.scene === 'race' && A.testPaused && A.clock == null);
   if (held !== A.visualHold) { A.visualHold = held; A.hud.root.classList.toggle('held', held); }
   const activeDt = held ? 0 : dt;
