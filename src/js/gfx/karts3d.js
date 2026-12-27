@@ -316,23 +316,21 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   g.setGloss(0.92);
   loft(g, [[W * 0.66, L * 0.74, y0 + 0.14], [W * 0.8, L * 0.84, y0 + 0.5], [W * 0.84, L * 0.88, y1 - 0.02]], seg, inner, false);
   // solid enamel floor cap (+Y CCW winding) so empty fallback tubs close cleanly instead of exposing the chassis beneath
+  const UP = [0, 1, 0], qd = (a, b, c, d, N) => { g.triN(a, b, c, N, N, N, trim); g.triN(a, c, d, N, N, N, trim); };
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2, fy = y0 + 0.14;
-    g.triN([0, fy, 0], [Math.sin(a0) * W * 0.66, fy, Math.cos(a0) * L * 0.74], [Math.sin(a1) * W * 0.66, fy, Math.cos(a1) * L * 0.74], [0, 1, 0], [0, 1, 0], [0, 1, 0], inner);
+    g.triN([0, fy, 0], [Math.sin(a0) * W * 0.66, fy, Math.cos(a0) * L * 0.74], [Math.sin(a1) * W * 0.66, fy, Math.cos(a1) * L * 0.74], UP, UP, UP, inner);
   }
   // rim: a flat glazed ring with studs on top
   const ring = (rx, rz) => Array.from({ length: seg }, (_, i) => { const a = (i / seg) * Math.PI * 2; return [Math.sin(a) * rx, Math.cos(a) * rz]; });
   const o = ring(W * 1.07, L * 1.05), n = ring(W * 0.84, L * 0.88), yr = y1 + 0.05;
   for (let i = 0; i < seg; i++) {
-    const j = (i + 1) % seg;
-    g.triN([o[i][0], yr, o[i][1]], [o[j][0], yr, o[j][1]], [n[j][0], yr, n[j][1]], [0, 1, 0], [0, 1, 0], [0, 1, 0], trim);
-    g.triN([o[i][0], yr, o[i][1]], [n[j][0], yr, n[j][1]], [n[i][0], yr, n[i][1]], [0, 1, 0], [0, 1, 0], [0, 1, 0], trim);
-    const mx = (n[i][0] + n[j][0]) / 2, mz = (n[i][1] + n[j][1]) / 2, ml = Math.hypot(mx, mz) || 1, IN = [-mx / ml, 0, -mz / ml];
-    g.triN([n[i][0], y1 - 0.03, n[i][1]], [n[i][0], yr, n[i][1]], [n[j][0], yr, n[j][1]], IN, IN, IN, trim);
-    g.triN([n[i][0], y1 - 0.03, n[i][1]], [n[j][0], yr, n[j][1]], [n[j][0], y1 - 0.03, n[j][1]], IN, IN, IN, trim);
-    const nx = (o[i][0] + o[j][0]) / 2, nz = (o[i][1] + o[j][1]) / 2, nl = Math.hypot(nx, nz) || 1, N = [nx / nl, 0, nz / nl];
-    g.triN([o[i][0], y1 - 0.02, o[i][1]], [o[j][0], y1 - 0.02, o[j][1]], [o[j][0], yr, o[j][1]], N, N, N, trim);
-    g.triN([o[i][0], y1 - 0.02, o[i][1]], [o[j][0], yr, o[j][1]], [o[i][0], yr, o[i][1]], N, N, N, trim);
+    const j = (i + 1) % seg, oi = o[i], oj = o[j], ni = n[i], nj = n[j];
+    qd([oi[0], yr, oi[1]], [oj[0], yr, oj[1]], [nj[0], yr, nj[1]], [ni[0], yr, ni[1]], UP);
+    const mx = ni[0] + nj[0], mz = ni[1] + nj[1], ml = Math.hypot(mx, mz) || 1, IN = [-mx / ml, 0, -mz / ml];
+    qd([ni[0], y1 - 0.03, ni[1]], [ni[0], yr, ni[1]], [nj[0], yr, nj[1]], [nj[0], y1 - 0.03, nj[1]], IN);
+    const nx = oi[0] + oj[0], nz = oi[1] + oj[1], nl = Math.hypot(nx, nz) || 1, N = [nx / nl, 0, nz / nl];
+    qd([oi[0], y1 - 0.02, oi[1]], [oj[0], y1 - 0.02, oj[1]], [oj[0], yr, oj[1]], [oi[0], yr, oi[1]], N);
   }
   if (D.stud) for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2 + 0.11;
@@ -619,32 +617,20 @@ export class KartView {
         uOutA: { value: 0 },
         uOutR: { value: new THREE.Vector2(0.8, 0.98) },
       },
-      vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      vertexShader: 'varying vec2 vP; void main(){vP=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
       fragmentShader: `varying vec2 vP;
-        uniform float uBlobA; uniform vec3 uRingCol; uniform float uRingA; uniform vec2 uRingR; uniform float uOutA; uniform vec2 uOutR;
-        void main() {
-          float r = length(vP);
-          if (r > 1.02) discard;
-          float t = clamp((r - 0.0625) / 0.9375, 0.0, 1.0);
-          float ba = t < 0.55 ? mix(1.0, 0.75, t / 0.55) : mix(0.75, 0.0, (t - 0.55) / 0.45);
-          vec3 col = vec3(0.0);
-          float a = ba * uBlobA;
-          float aa = max(fwidth(r), 0.005);
-          if (uOutA > 0.0) {
-            float oa = smoothstep(uOutR.x - aa, uOutR.x + aa, r) * (1.0 - smoothstep(uOutR.y - aa, uOutR.y + aa, r)) * uOutA;
-            float na = oa + a * (1.0 - oa);
-            col = na > 1e-4 ? (vec3(0.1176, 0.1059, 0.0941) * oa + col * a * (1.0 - oa)) / na : col;
-            a = na;
-          }
-          if (uRingA > 0.0) {
-            float ra = smoothstep(uRingR.x - aa, uRingR.x + aa, r) * (1.0 - smoothstep(uRingR.y - aa, uRingR.y + aa, r)) * uRingA;
-            float na = ra + a * (1.0 - ra);
-            col = na > 1e-4 ? (uRingCol * ra + col * a * (1.0 - ra)) / na : col;
-            a = na;
-          }
-          if (a < 0.003) discard;
-          gl_FragColor = vec4(col, a);
-        }`,
+uniform float uBlobA;uniform vec3 uRingCol;uniform float uRingA;uniform vec2 uRingR;uniform float uOutA;uniform vec2 uOutR;
+void main(){
+float r=length(vP);
+if(r>1.02)discard;
+float t=clamp((r-0.0625)/0.9375,0.0,1.0);
+float ba=t<0.55?mix(1.0,0.75,t/0.55):mix(0.75,0.0,(t-0.55)/0.45);
+vec3 col=vec3(0.0);float a=ba*uBlobA;float aa=max(fwidth(r),0.005);
+if(uOutA>0.0){float oa=smoothstep(uOutR.x-aa,uOutR.x+aa,r)*(1.0-smoothstep(uOutR.y-aa,uOutR.y+aa,r))*uOutA;float na=oa+a*(1.0-oa);col=na>1e-4?(vec3(0.1176,0.1059,0.0941)*oa+col*a*(1.0-oa))/na:col;a=na;}
+if(uRingA>0.0){float ra=smoothstep(uRingR.x-aa,uRingR.x+aa,r)*(1.0-smoothstep(uRingR.y-aa,uRingR.y+aa,r))*uRingA;float na=ra+a*(1.0-ra);col=na>1e-4?(uRingCol*ra+col*a*(1.0-ra))/na:col;a=na;}
+if(a<0.003)discard;
+gl_FragColor=vec4(col,a);
+}`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
     }), OWNERS.VIEW);
     this.shadow = new THREE.Mesh(sg, sm);
@@ -695,22 +681,20 @@ export class KartView {
     const THREE = this.THREE;
     const cm = tagOwner(new THREE.ShaderMaterial({
       uniforms: { uFill: { value: 0 }, uWarm: { value: WARM_T / HOT_T }, uStage: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 0 } },
-      vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform float uFill; uniform float uWarm; uniform float uStage; uniform vec3 uCol; uniform float uA; varying vec2 vP;
-        void main() {
-          float ang = abs(atan(vP.x, -vP.y)) / 3.14159265;
-          if (ang > uFill) discard;
-          float r = length(vP);
-          float rMax = uStage >= 1.5 ? 1.18 : uStage >= 0.5 ? 1.15 : 1.12;
-          if (r > rMax) discard;
-          bool warmNotch = abs(ang - uWarm) < 0.022;
-          bool hotNotch = uStage >= 1.5 && (abs(ang - 0.84) < 0.02 || abs(ang - 0.93) < 0.02);
-          bool rim = r < 1.024 || r > rMax - 0.024;
-          vec3 ink = vec3(0.08, 0.14, 0.22);
-          vec3 col = (warmNotch || hotNotch || rim) ? ink : uCol;
-          if (!rim && !warmNotch && !hotNotch && uStage >= 1.5 && r > 1.08 && r < 1.12) col = mix(col, vec3(1.0), 0.45);
-          gl_FragColor = vec4(col, uA);
-        }`,
+      vertexShader: 'varying vec2 vP; void main(){vP=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+      fragmentShader: `uniform float uFill;uniform float uWarm;uniform float uStage;uniform vec3 uCol;uniform float uA;varying vec2 vP;
+void main(){
+float ang=abs(atan(vP.x,-vP.y))/3.14159265;
+if(ang>uFill)discard;
+float r=length(vP);float rMax=uStage>=1.5?1.18:uStage>=0.5?1.15:1.12;
+if(r>rMax)discard;
+bool wn=abs(ang-uWarm)<0.022;
+bool hn=uStage>=1.5&&(abs(ang-0.84)<0.02||abs(ang-0.93)<0.02);
+bool rim=r<1.024||r>rMax-0.024;
+vec3 col=(wn||hn||rim)?vec3(0.08,0.14,0.22):uCol;
+if(!rim&&!wn&&!hn&&uStage>=1.5&&r>1.08&&r<1.12)col=mix(col,vec3(1.0),0.45);
+gl_FragColor=vec4(col,uA);
+}`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
     }), OWNERS.VIEW);
     this.charge = new THREE.Mesh(tagOwner(new THREE.RingGeometry(1.0, 1.18, 48).rotateX(-Math.PI / 2), OWNERS.VIEW), cm);
@@ -785,17 +769,21 @@ export class KartView {
     this.setPart(DUCK, P.duck[0], P.duck[1] + duckBob, P.duck[2], 0, 0.4, duckRock);
     // judge stops (Rules of the Row): driven by accepted progress, never idle elapsed time
     const task = k.state === 'judge' && k.task ? k.task : null, tt = task ? task.t : 0;
+    const beat = !task && k.state === 'run' && !k.air && !k.drift && k.taskBeat?.t > 0 ? k.taskBeat : null;
+    const toss = task?.id === 'toss', tA = toss ? (task.marker - 0.5) * 2 : 0;
+    const tT = toss ? Math.max(0, 1 - (task.actT ?? 1) / 0.24) : 0, tM = toss && task.missFx > 0 ? Math.min(1, task.missFx / 0.45) : 0, bP = beat ? beat.t / 0.24 : 0;
     const yodeling = !!(task && task.id === 'yodel' && task.hold > 0);
     const fl = k.state === 'circle' || k.state === 'rescue' || yodeling;
     // captain: steering arms and a lean
     const lean = -k.steer * 0.2;
     const ct = P.capT, ch = P.capH, cs = P.capS, hs = P.headS;
     this.setPart(CAP_T, ct[0], ct[1], ct[2], P.capRx, 0, lean, cs, cs, cs);
-    this.setPart(CAP_H, ch[0] + Math.sin(lean) * -(ch[1] - ct[1]), ch[1], ch[2], 0, -k.steer * 0.3, lean * 0.5, hs, hs, hs);
+    this.setPart(CAP_H, ch[0] + Math.sin(lean) * -(ch[1] - ct[1]), ch[1], ch[2], 0, -k.steer * 0.3 - tA * 0.35, lean * 0.5, hs, hs, hs);
     // arm swing relative to the rest pose (the code-built arms rest at -0.15 rad, the Blender arms reach forward)
     const armPhase = yodeling ? task.hold * 14 : mt * 14;
     const armWave = reduced ? 0 : Math.sin(armPhase) * (yodeling ? 0.5 : 0.6);
-    const armUp = fl ? -1.05 + armWave : 0, armDn = fl ? -1.05 - armWave : 0, [al, ar] = P.arms;
+    const cL = bP * (reduced ? 0.3 : 0.55) + (tT > 0 && !tM ? tT * 0.42 : 0) - tM * 0.24;
+    const armUp = fl ? -1.05 + armWave : -cL, armDn = fl ? -1.05 - armWave : -cL, [al, ar] = P.arms;
     this.setPart(CAP_LA, al[0], al[1], al[2], P.armRx + armUp - k.steer * 0.25, 0, 0);
     this.setPart(CAP_RA, ar[0], ar[1], ar[2], P.armRx + armDn + k.steer * 0.25, 0, 0);
     // attendants: push-run behind the tub, or circle it after a fumble (real rule 7)
@@ -877,6 +865,10 @@ export class KartView {
         } else if (jacks) {
           const lf = actPulse * 0.30, sp = actPulse * 0.32;
           rzL = legRz + sp; rzR = legRz - sp; plantBoth(hip0, lf); st = Math.max(0.15, 1 - lf * 2.4);
+        } else if (toss) {
+          plantBoth(hip0, 0);
+          if (i === 2) { torsoRy = face + tA * (reduced ? 0.14 : 0.24) * (1 - tM); leanF = tT * 0.16 - tM * 0.14; torsoRz += tM * (reduced ? 0.16 : Math.sin(tM * 18) * 0.2); }
+          else if (tM) leanF = -0.1 * tM;
         } else if (task && !ring) {
           plantBoth(hip0, 0);
         } else if (k.air) {
@@ -932,17 +924,19 @@ export class KartView {
       const carrySlot = sideSign > 0 ? slotL : slotR;
       const freeSlot = sideSign > 0 ? slotR : slotL;
       if (jacks) {
-        const oRx = 0.72 - actPulse * 2.15, iRx = 0.72 - actPulse * 2.28;
-        const oRy = actPulse * sideSign * 0.16, iRy = actPulse * sideSign * 0.18;
-        const oRz = -actPulse * sideSign * 0.48, iRz = -actPulse * sideSign * 0.36;
-        this.setArm(carrySlot, oRx, oRy, oRz);
-        this.setArm(freeSlot, iRx, iRy, iRz);
+        this.setArm(carrySlot, 0.72 - actPulse * 2.15, actPulse * sideSign * 0.16, -actPulse * sideSign * 0.48);
+        this.setArm(freeSlot, 0.72 - actPulse * 2.28, actPulse * sideSign * 0.18, -actPulse * sideSign * 0.36);
+      } else if (toss) {
+        const r = tM ? 0.22 * tM : -0.12 * tT;
+        if (i === 2) {
+          this.setArm(carrySlot, tM ? 0.35 * tM : tT ? -1.6 * tT : -0.55 - Math.abs(tA) * 0.22, tM ? 0 : tT ? -0.3 * tT : tA * 0.42, tM ? 0.32 * tM : tT ? 0.26 * tT : -0.18 * tA);
+          this.setArm(freeSlot, tM ? 0.2 * tM : -0.15 * tT, 0, 0);
+        } else { this.setArm(carrySlot, r, 0, 0); this.setArm(freeSlot, r, 0, 0); }
       } else if (pushups || (task && !ring)) {
-        this.setArm(slotL, 0, 0, 0);
-        this.setArm(slotR, 0, 0, 0);
+        this.setArm(slotL, 0, 0, 0); this.setArm(slotR, 0, 0, 0);
       } else {
-        const gripW = circling ? Math.max(0, 1 - oEnv * 2.5) : 1;
-        this.setArm(carrySlot, 0, 0, 0);
+        const gripW = circling ? Math.max(0, 1 - oEnv * 2.5) : 1, tb = i === 2 && beat?.id === 'toss' ? bP : 0;
+        this.setArm(carrySlot, tb ? -1.35 * tb : 0, 0, tb ? 0.22 * tb : 0);
         if (gripW <= 0.001) {
           this.setArm(freeSlot, 0, 0, 0);
         } else {

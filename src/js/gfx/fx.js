@@ -148,62 +148,62 @@ export class Fx {
         uFogNear: su.uFogNear || { value: 90 },
         uFogFar: su.uFogFar || { value: 330 },
       },
-      vertexShader: `attribute vec3 color; attribute float aSize; attribute float aKind;
-        varying vec3 vC; varying float vK; varying vec3 vSun; varying float vFog;
-        uniform float uScale; uniform vec3 uSun; uniform float uFogNear; uniform float uFogFar;
-        void main(){
-          vC = color; vK = aKind;
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          vec3 sv = (viewMatrix * vec4(uSun, 0.0)).xyz;
-          vSun = length(sv) > 0.001 ? normalize(sv) : vec3(-0.42, 0.56, 0.71);
-          vFog = clamp((-mv.z - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0);
-          gl_PointSize = min(aSize * uScale / max(1.0, -mv.z), uScale * 0.026) * smoothstep(1.5, 3.5, -mv.z);
-          gl_Position = projectionMatrix * mv;
-        }`,
+      vertexShader: `attribute vec3 color;attribute float aSize;attribute float aKind;
+varying vec3 vC;varying float vK;varying vec3 vSun;varying float vFog;
+uniform float uScale;uniform vec3 uSun;uniform float uFogNear;uniform float uFogFar;
+void main(){
+vC=color;vK=aKind;
+vec4 mv=modelViewMatrix*vec4(position,1.0);
+vec3 sv=(viewMatrix*vec4(uSun,0.0)).xyz;
+vSun=length(sv)>0.001?normalize(sv):vec3(-0.42,0.56,0.71);
+vFog=clamp((-mv.z-uFogNear)/max(1.0,uFogFar-uFogNear),0.0,1.0);
+gl_PointSize=min(aSize*uScale/max(1.0,-mv.z),uScale*0.026)*smoothstep(1.5,3.5,-mv.z);
+gl_Position=projectionMatrix*mv;
+}`,
       // 5 zero-raster silhouettes in one draw: 0 falling angular water facet, 1 expanding twin-lobe steam cloud,
       // 2 angular low-value impact chip, 3 hollow soap bubble with offset glint, 4 flat ticket fleck.
-      fragmentShader: `varying vec3 vC; varying float vK; varying vec3 vSun; varying float vFog;
-        uniform vec3 uLightTint; uniform float uAmb; uniform float uDiff; uniform vec3 uFogColor;
-        void main(){
-          vec2 p = vec2((gl_PointCoord.x - 0.5) * 2.0, (0.5 - gl_PointCoord.y) * 2.0);
-          vec3 n = vec3(0.0, 0.0, 1.0); vec3 col = vC; float a = 0.9; float spec = 0.0; float edge = 0.0;
-          if (vK < 0.5) {
-            float w = mix(0.62, 0.14, smoothstep(-0.35, 0.92, p.y));
-            float d = abs(p.x) / w + max(0.0, -p.y - 0.22) * 1.15;
-            if (d > 1.0 || p.y > 0.94 || p.y < -0.92) discard;
-            n = normalize(vec3(sign(p.x) * 0.55 + p.x * 0.25, 0.22 + p.y * 0.35, 0.78));
-            spec = pow(max(dot(n, normalize(vSun + vec3(0.0, 0.0, 1.0))), 0.0), 22.0) * 0.65;
-            edge = smoothstep(0.76, 1.0, d); a = 0.92;
-          } else if (vK < 1.5) {
-            float c1 = length((p - vec2(-0.36, -0.08)) * vec2(1.52, 1.72));
-            float c2 = length((p - vec2(0.36, -0.08)) * vec2(1.52, 1.72));
-            float c3 = length((p - vec2(0.0, 0.26)) * vec2(1.42, 1.62));
-            float m = min(min(c1, c2), c3);
-            if (m > 0.98) discard;
-            vec2 q = c1 <= c2 && c1 <= c3 ? p - vec2(-0.36, -0.08) : c2 <= c3 ? p - vec2(0.36, -0.08) : p - vec2(0.0, 0.26);
-            n = normalize(vec3(q.x * 1.1, q.y * 1.1 + 0.15, sqrt(max(0.05, 1.0 - m * m))));
-            edge = smoothstep(0.72, 0.98, m) * 0.65; a = mix(0.86, 0.74, smoothstep(0.7, 0.98, m));
-          } else if (vK < 2.5) {
-            vec2 q = vec2(p.x * 0.88 - p.y * 0.47, p.x * 0.47 + p.y * 0.88);
-            if (abs(q.x) > 0.82 || abs(q.y) > 0.46 || (q.x > 0.45 && q.y > 0.16)) discard;
-            n = normalize(vec3(q.x * 0.45, q.y * 0.75 + 0.2, 0.82));
-            edge = max(smoothstep(0.64, 0.82, abs(q.x)), smoothstep(0.32, 0.46, abs(q.y))) * 0.85; a = 0.95;
-          } else if (vK < 3.5) {
-            float r = length(p); if (r > 0.96) discard;
-            n = vec3(p.x, p.y, sqrt(max(0.0, 1.0 - r * r)));
-            float rim = smoothstep(0.58, 0.9, r); float gl = step(length(p - vec2(-0.34, 0.34)), 0.19);
-            spec = gl * 0.8; edge = smoothstep(0.78, 0.96, r) * 0.75; a = mix(0.45, 0.94, max(rim, gl));
-          } else {
-            if (abs(p.x) > 0.88 || abs(p.y) > 0.54) discard;
-            n = vec3(0.0, 0.25, 0.97);
-            if (p.x > 0.34 && abs(p.y) < 0.44) col = vec3(0.91, 0.88, 0.8);
-            edge = max(smoothstep(0.72, 0.88, abs(p.x)), smoothstep(0.4, 0.54, abs(p.y))); a = 0.96;
-          }
-          float ndl = max(dot(n, vSun), 0.0);
-          vec3 lit = (uAmb * 0.85 + 0.25 + uDiff * 0.75 * ndl) * uLightTint;
-          vec3 c = col * lit * (1.0 - 0.45 * edge) + vec3(spec) * uLightTint;
-          gl_FragColor = vec4(mix(c, uFogColor, vFog), a);
-        }`,
+      fragmentShader: `varying vec3 vC;varying float vK;varying vec3 vSun;varying float vFog;
+uniform vec3 uLightTint;uniform float uAmb;uniform float uDiff;uniform vec3 uFogColor;
+void main(){
+vec2 p=vec2((gl_PointCoord.x-0.5)*2.0,(0.5-gl_PointCoord.y)*2.0);
+vec3 n=vec3(0.0,0.0,1.0);vec3 col=vC;float a=0.9;float spec=0.0;float edge=0.0;
+if(vK<0.5){
+float w=mix(0.62,0.14,smoothstep(-0.35,0.92,p.y));
+float d=abs(p.x)/w+max(0.0,-p.y-0.22)*1.15;
+if(d>1.0||p.y>0.94||p.y<-0.92)discard;
+n=normalize(vec3(sign(p.x)*0.55+p.x*0.25,0.22+p.y*0.35,0.78));
+spec=pow(max(dot(n,normalize(vSun+vec3(0.0,0.0,1.0))),0.0),22.0)*0.65;
+edge=smoothstep(0.76,1.0,d);a=0.92;
+}else if(vK<1.5){
+float c1=length((p-vec2(-0.36,-0.08))*vec2(1.52,1.72));
+float c2=length((p-vec2(0.36,-0.08))*vec2(1.52,1.72));
+float c3=length((p-vec2(0.0,0.26))*vec2(1.42,1.62));
+float m=min(min(c1,c2),c3);
+if(m>0.98)discard;
+vec2 q=c1<=c2&&c1<=c3?p-vec2(-0.36,-0.08):c2<=c3?p-vec2(0.36,-0.08):p-vec2(0.0,0.26);
+n=normalize(vec3(q.x*1.1,q.y*1.1+0.15,sqrt(max(0.05,1.0-m*m))));
+edge=smoothstep(0.72,0.98,m)*0.65;a=mix(0.86,0.74,smoothstep(0.7,0.98,m));
+}else if(vK<2.5){
+vec2 q=vec2(p.x*0.88-p.y*0.47,p.x*0.47+p.y*0.88);
+if(abs(q.x)>0.82||abs(q.y)>0.46||(q.x>0.45&&q.y>0.16))discard;
+n=normalize(vec3(q.x*0.45,q.y*0.75+0.2,0.82));
+edge=max(smoothstep(0.64,0.82,abs(q.x)),smoothstep(0.32,0.46,abs(q.y)))*0.85;a=0.95;
+}else if(vK<3.5){
+float r=length(p);if(r>0.96)discard;
+n=vec3(p.x,p.y,sqrt(max(0.0,1.0-r*r)));
+float rim=smoothstep(0.58,0.9,r);float gl=step(length(p-vec2(-0.34,0.34)),0.19);
+spec=gl*0.8;edge=smoothstep(0.78,0.96,r)*0.75;a=mix(0.45,0.94,max(rim,gl));
+}else{
+if(abs(p.x)>0.88||abs(p.y)>0.54)discard;
+n=vec3(0.0,0.25,0.97);
+if(p.x>0.34&&abs(p.y)<0.44)col=vec3(0.91,0.88,0.8);
+edge=max(smoothstep(0.72,0.88,abs(p.x)),smoothstep(0.4,0.54,abs(p.y)));a=0.96;
+}
+float ndl=max(dot(n,vSun),0.0);
+vec3 lit=(uAmb*0.85+0.25+uDiff*0.75*ndl)*uLightTint;
+vec3 c=col*lit*(1.0-0.45*edge)+vec3(spec)*uLightTint;
+gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
+}`,
       transparent: true, depthWrite: false,
     });
     tagOwner(g, OWNERS.SESSION); tagOwner(pm, OWNERS.SESSION);

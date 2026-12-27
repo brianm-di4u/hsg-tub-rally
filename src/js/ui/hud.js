@@ -4,7 +4,7 @@
 import { pixelText } from './pixelfont.js';
 import { MIN_FINISH_GAL } from '../sim/water.js';
 import { TEAM_BY_ID } from '../data/teams.js';
-import { I, getBindings } from './input.js';
+import { I, getBindings, keyName } from './input.js';
 import { TASKS, TASK_LIMIT, TOSS_LO, TOSS_HI, TOSS_MISS } from '../sim/rules-real.js';
 import { ITEMS, incoming, projectThreat } from '../sim/items.js';
 
@@ -14,8 +14,6 @@ const ITEM_ICONS = { towel: '#F4F1EA', mat: '#3FA8C0', soap: '#F7B6CE', loofah: 
 const ITEM_NAMES = { towel: 'Towel', mat: 'Bath mat', soap: 'Soap', loofah: 'Loofah mitt' };
 // whole words that fit a 46 px pip
 const ITEM_LABELS = { towel: 'Towel', mat: 'Mat', soap: 'Soap', loofah: 'Loofah' };
-const KEY_NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt', Space: 'Space', Enter: 'Enter', Backspace: 'Backspace', Tab: 'Tab' };
-const fmtKey = (c) => KEY_NAMES[c] || String(c || '').replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
 
 // S1-15: the water gauge leans with the slosh (tilt in radians, at most TILT_MAX either way) and says SPILLING while the
 // spill glow is above SPILL_SHOW; a call-out names the cause when it passes SPILL_CALL, at most SPILL_CALLS a race and
@@ -39,19 +37,15 @@ export function fmtTime(t) {
 export class Hud {
   constructor(root) {
     this.root = root;
-    root.innerHTML = `
-      <div class="hud-tl"><canvas class="hud-lap" aria-hidden="true"></canvas><div class="hud-time" aria-hidden="true"><canvas class="hud-timec"></canvas></div></div>
-      <div class="hud-tr empty"><small class="hud-par" aria-hidden="true" hidden>GOLD</small><canvas class="hud-place" aria-hidden="true"></canvas></div>
-      <div class="hud-item" aria-hidden="true"><div class="bubble"><canvas class="item-icon" width="48" height="48"></canvas></div><div class="tickets"><span class="tk-ico"></span><b class="tk-n">0</b><small class="tk-l">tickets</small></div><small class="item-name" aria-hidden="true"></small></div>
-      <div class="hud-bl"><div class="hud-volume" aria-hidden="true"><canvas class="hud-water" width="150" height="96"></canvas><b></b></div><div class="hud-pips" aria-hidden="true"></div></div>
-      <div class="hud-effects" aria-hidden="true" hidden></div>
-      <div class="sr-only" role="status" id="item-status"></div>
-      <div class="sr-only" role="status" id="water-status"></div>
-      <canvas class="hud-map" width="150" height="150" aria-hidden="true"></canvas>
-      <div class="hud-center"><canvas class="hud-count" aria-hidden="true"></canvas><div class="hud-call" aria-hidden="true"></div><p class="hud-fact" aria-hidden="true"></p><p class="hud-start" aria-hidden="true"></p><p class="hud-lm" aria-hidden="true"></p><button type="button" class="hud-skip" hidden></button></div>
-      <div class="hud-warn" aria-hidden="true" hidden><b>INCOMING</b><span><i></i><i></i><i></i></span></div>
-      <div class="hud-task" role="status" aria-live="assertive"><b class="t-name"></b><span class="t-how"></span><span class="t-time" aria-hidden="true"></span><span class="sr-only t-sr"></span><canvas class="t-meter" width="220" height="26" aria-hidden="true"></canvas></div>
-      <div class="sr-only" aria-live="polite" id="hud-sr"></div>`;
+    root.innerHTML = `<div class="hud-tl"><canvas class="hud-lap" aria-hidden="true"></canvas><div class="hud-time" aria-hidden="true"><canvas class="hud-timec"></canvas></div></div>`
+      + `<div class="hud-tr empty"><small class="hud-par" aria-hidden="true" hidden>GOLD</small><canvas class="hud-place" aria-hidden="true"></canvas></div>`
+      + `<div class="hud-item" aria-hidden="true"><div class="bubble"><canvas class="item-icon" width="48" height="48"></canvas></div><div class="tickets"><span class="tk-ico"></span><b class="tk-n">0</b><small class="tk-l">tickets</small></div><small class="item-name" aria-hidden="true"></small></div>`
+      + `<div class="hud-bl"><div class="hud-volume" aria-hidden="true"><canvas class="hud-water" width="150" height="96"></canvas><b></b></div><div class="hud-pips" aria-hidden="true"></div></div>`
+      + `<div class="hud-effects" aria-hidden="true" hidden></div><div class="sr-only" role="status" id="item-status"></div><div class="sr-only" role="status" id="water-status"></div><canvas class="hud-map" width="150" height="150" aria-hidden="true"></canvas>`
+      + `<div class="hud-center"><canvas class="hud-count" aria-hidden="true"></canvas><div class="hud-call" aria-hidden="true"></div><p class="hud-fact" aria-hidden="true"></p><p class="hud-start" aria-hidden="true"></p><p class="hud-lm" aria-hidden="true"></p><button type="button" class="hud-skip" hidden></button></div>`
+      + `<div class="hud-warn" aria-hidden="true" hidden><b>INCOMING</b><span><i></i><i></i><i></i></span></div>`
+      + `<div class="hud-task" role="status" aria-live="assertive"><b class="t-name"></b><span class="t-how"></span><span class="t-time" aria-hidden="true"></span><span class="sr-only t-sr"></span><canvas class="t-meter" width="220" height="26" aria-hidden="true"></canvas></div>`
+      + `<div class="sr-only" aria-live="polite" id="hud-sr"></div>`;
     const q = (s) => root.querySelector(s);
     this.el = { itemStatus: q('#item-status'), effects: q('.hud-effects'), waterStatus: q('#water-status'), use: document.getElementById('t-item'), warn: q('.hud-warn'), lap: q('.hud-lap'), time: q('.hud-time'), timeC: q('.hud-timec'), place: q('.hud-place'), water: q('.hud-water'), amount: q('.hud-volume b'), pips: q('.hud-pips'), map: q('.hud-map'), count: q('.hud-count'), call: q('.hud-call'), fact: q('.hud-fact'), start: q('.hud-start'), lm: q('.hud-lm'), skipB: q('.hud-skip'), iname: q('.item-name'), icon: q('.item-icon'), tk: q('.tk-n'), tkL: q('.tk-l'), parL: q('.hud-par'), sr: q('#hud-sr'), item: q('.hud-item'), task: q('.hud-task'), tname: q('.t-name'), thow: q('.t-how'), timeLeft: q('.t-time'), tsr: q('.t-sr'), tmeter: q('.t-meter') };
     this.el.pips.innerHTML = Object.keys(ITEM_ICONS).map((k) => `<span class="pip pip-${k}" title="${ITEM_NAMES[k]}"><i></i><em>${ITEM_LABELS[k]}</em></span>`).join('');
@@ -273,10 +267,7 @@ export class Hud {
     const held = (it.towel ? 1 : 0) | (it.mat ? 2 : 0) | (it.soap ? 4 : 0) | (it.loofah ? 8 : 0);
     if (held !== L.held) {
       L.held = held;
-      el.pips.querySelector('.pip-towel').classList.toggle('lost', !it.towel);
-      el.pips.querySelector('.pip-mat').classList.toggle('lost', !it.mat);
-      el.pips.querySelector('.pip-soap').classList.toggle('lost', !it.soap);
-      el.pips.querySelector('.pip-loofah').classList.toggle('lost', !it.loofah);
+      for (const k of ['towel', 'mat', 'soap', 'loofah']) el.pips.querySelector('.pip-' + k).classList.toggle('lost', !it[k]);
     }
     // held item and tickets (heats without items have neither, so the orb and the counter are not shown)
     const noOrb = !!(race.noItems || me.out);
@@ -346,7 +337,10 @@ export class Hud {
     // Rules of the Row: the judges' task prompt and its meter
     const tk = race.phase === 'done' ? null : me.task;
     const binds = getBindings();
-    const tkey = tk ? `${tk.j}:${tk.id}:${I.last}:${(binds.push || [])[0] || ''}:${(binds.item || [])[0] || ''}:${(binds.hop || [])[0] || ''}:${(binds.left || [])[0] || ''}:${(binds.right || [])[0] || ''}` : '';
+    const key = (a) => I.last === 'touch' ? a : I.last === 'gamepad'
+      ? ({ ITEM: 'LB / X', PUSH: 'A / RT', HOP: 'RB', LEFT: '←', RIGHT: '→' }[a] || a)
+      : keyName((binds[a.toLowerCase()] || [])[0]);
+    const tkey = tk ? `${tk.j}:${tk.id}:${I.last}:${['push', 'item', 'hop', 'left', 'right'].map((k) => (binds[k] || [])[0] || '').join(':')}` : '';
     if (tkey !== L.task) {
       L.task = tkey;
       el.task.classList.toggle('show', !!tk);
@@ -354,9 +348,6 @@ export class Hud {
       if (tk) {
         if (!resuming) this.clearCall();
         const def = TASKS[tk.id];
-        const key = (a) => I.last === 'touch' ? a : I.last === 'gamepad'
-          ? ({ ITEM: 'LB / X', PUSH: 'A / RT', HOP: 'RB' }[a] || a)
-          : fmtKey((binds[a.toLowerCase()] || [])[0]);
         const prompt = {
           auto: 'Auto · crew circles the tub',
           timing: `Press ITEM over the blue bar (-${TOSS_MISS} s miss)`,
@@ -371,50 +362,55 @@ export class Hud {
         L.taskSr = el.tsr.textContent;
         L.taskTime = '';
       } else {
-        el.tname.textContent = '';
-        el.thow.textContent = '';
-        el.timeLeft.textContent = '';
-        el.tsr.textContent = '';
-        L.taskTime = '';
-        L.taskSr = '';
+        el.tname.textContent = el.thow.textContent = el.timeLeft.textContent = el.tsr.textContent = L.taskTime = L.taskSr = '';
       }
     }
     if (tk) {
       const def = TASKS[tk.id], limit = TASK_LIMIT[def.kind] ?? def.secs, left = Math.max(0, limit - tk.t);
       const miss = def.kind === 'timing' && tk.missFx > 0;
+      const nd = def.kind === 'alt' ? (tk.waitSteer ? -tk.waitSteer : tk.last ? -tk.last : 0) * (this.mirror ? -1 : 1) : 0;
       el.task.classList.toggle('miss', miss);
       const time = (miss ? `MISS -${TOSS_MISS} s · ` : '')
         + (def.need ? `${tk.n}/${def.need} · ` : def.kind === 'hold' ? `${Math.min(def.secs, tk.hold).toFixed(1)}/${def.secs.toFixed(1)} s · ` : '')
+        + (nd ? `Next ${nd < 0 ? '◀ ' + key('LEFT') : key('RIGHT') + ' ▶'} · ` : '')
         + `${left.toFixed(1)} s`;
       if (time !== L.taskTime) el.timeLeft.textContent = L.taskTime = time;
-      const sr = def.need && tk.n > 0 ? `${tk.n} of ${def.need}`
+      const sr = def.kind === 'alt' && nd ? (tk.n > 0 ? `${tk.n} of ${def.need}, next ${nd < 0 ? 'left' : 'right'}` : `Next ${nd < 0 ? 'left' : 'right'}`)
+        : def.need && tk.n > 0 ? `${tk.n} of ${def.need}`
         : def.kind === 'timing' && tk.misses > 0 ? `Miss ${tk.misses}, minus ${TOSS_MISS} s`
         : def.kind === 'hold' && tk.hold > 0 ? 'Holding'
         : L.taskSr;
       if (sr !== L.taskSr) el.tsr.textContent = L.taskSr = sr;
-      this.drawTask(tk);
+      this.drawTask(tk, nd);
     }
     // call-outs
     if (this.lmT > 0 && !tk && !lost && !wrongWay && !resuming) { this.lmT -= dt; if (this.lmT <= 0) el.lm.classList.remove('show'); }
     if (this.callT > 0 && !tk && !lost && !wrongWay) { this.callT -= dt; if (this.callT <= 0) el.call.className = 'hud-call'; }
   }
-  drawTask(tk) {
-    const c = this.el.tmeter, g = c.getContext('2d'), W = c.width, H = c.height, def = TASKS[tk.id];
+  drawTask(tk, nd = 0) {
+    const c = this.el.tmeter, g = c.getContext('2d'), W = c.width, H = c.height, def = TASKS[tk.id], fr = (x, y, w, h) => g.fillRect(x, y, w, h);
     g.clearRect(0, 0, W, H);
-    g.fillStyle = 'rgba(16,20,34,0.8)'; g.fillRect(0, 0, W, H);
-    let f = 0;
-    if (def.kind === 'mash' || def.kind === 'alt') f = tk.n / def.need;
-    else if (def.kind === 'hold') f = tk.hold / def.secs;
-    else if (def.kind === 'auto') f = tk.t / def.secs;
+    g.fillStyle = 'rgba(16,20,34,0.8)'; fr(0, 0, W, H);
+    const f = def.kind === 'mash' || def.kind === 'alt' ? tk.n / def.need : def.kind === 'hold' ? tk.hold / def.secs : def.kind === 'auto' ? tk.t / def.secs : 0;
     if (def.kind === 'timing') {
-      tk.shownMarker = tk.marker;
-      // the tub (shared open TOSS_LO..TOSS_HI band)
-      g.fillStyle = '#3FA8C0'; g.fillRect(W * TOSS_LO, 2, W * (TOSS_HI - TOSS_LO), H - 4);
-      // the soap
-      g.fillStyle = tk.missFx > 0 ? '#E2574C' : '#F7B6CE'; g.fillRect(W * tk.marker - 6, 3, 12, H - 6);
-      g.strokeStyle = '#2A1A10'; g.lineWidth = 2; g.strokeRect(W * tk.marker - 6, 3, 12, H - 6);
+      const m = tk.marker, inB = m > TOSS_LO && m < TOSS_HI, x0 = W * TOSS_LO, x1 = W * TOSS_HI, xm = W * m;
+      tk.shownMarker = m;
+      g.fillStyle = inB ? '#67D8EE' : '#3FA8C0'; fr(x0, 2, x1 - x0, H - 4);
+      g.fillStyle = '#101422'; fr(x0 - 1, 2, 2, H - 4); fr(x1 - 1, 2, 2, H - 4);
+      if (inB) { g.fillStyle = '#FFF6C8'; fr(x0 + 2, 2, x1 - x0 - 4, 3); fr(x0 + 2, H - 5, x1 - x0 - 4, 3); }
+      g.fillStyle = tk.missFx > 0 ? '#E2574C' : inB ? '#FFF6C8' : '#F7B6CE'; fr(xm - 4, 4, 8, H - 8);
+      g.strokeStyle = '#2A1A10'; g.lineWidth = 2; g.strokeRect(xm - 4, 4, 8, H - 8);
+      g.fillStyle = tk.missFx > 0 ? '#FFF6C8' : '#101422'; fr(xm - 1, 2, 2, H - 4);
+      if (tk.missFx > 0) { g.strokeStyle = '#FFF6C8'; g.beginPath(); g.moveTo(xm - 5, 5); g.lineTo(xm + 5, H - 5); g.moveTo(xm + 5, 5); g.lineTo(xm - 5, H - 5); g.stroke(); }
     } else {
-      g.fillStyle = '#F2A541'; g.fillRect(2, 2, (W - 4) * Math.min(1, f), H - 4);
+      g.fillStyle = '#F2A541'; fr(2, 2, (W - 4) * Math.min(1, f), H - 4);
+      if (def.kind === 'alt') {
+        for (const [x, on, dir] of [[2, nd <= 0, -1], [W - 22, nd >= 0, 1]]) {
+          g.fillStyle = on ? '#FFF6C8' : 'rgba(16,20,34,0.75)'; fr(x, 2, 20, H - 4);
+          g.fillStyle = on ? '#101422' : '#8EA6BC'; g.beginPath();
+          g.moveTo(x + 10 + dir * 5, H / 2); g.lineTo(x + 10 - dir * 4, 6); g.lineTo(x + 10 - dir * 4, H - 6); g.closePath(); g.fill();
+        }
+      }
     }
     g.strokeStyle = '#FFF6C8'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2);
   }
@@ -425,9 +421,9 @@ export class Hud {
     const dry = arenaOut || w.gal <= 0.01, warnLow = low || arenaLow;
     // tub silhouette (side view): rim, bowl, claw feet
     const x0 = 12, x1 = W - 12, top = 18, bot = 70;
+    const bowl = () => { g.beginPath(); g.moveTo(x0, top); g.lineTo(x1, top); g.quadraticCurveTo(x1 - 4, bot, x1 - 26, bot); g.lineTo(x0 + 26, bot); g.quadraticCurveTo(x0 + 4, bot, x0, top); g.closePath(); };
     g.save();
-    g.beginPath(); g.moveTo(x0, top); g.lineTo(x1, top); g.quadraticCurveTo(x1 - 4, bot, x1 - 26, bot); g.lineTo(x0 + 26, bot); g.quadraticCurveTo(x0 + 4, bot, x0, top); g.closePath();
-    g.fillStyle = '#E9E4DA'; g.fill();
+    bowl(); g.fillStyle = '#E9E4DA'; g.fill();
     g.clip();
     if (!dry) {
       const wy = bot - Math.max(4, (bot - top) * fill);
@@ -454,7 +450,7 @@ export class Hud {
     // 10-gallon line
     const ly = bot - (bot - top) * (MIN_FINISH_GAL / w.cap);
     g.restore();
-    g.strokeStyle = '#2A1A10'; g.lineWidth = 3; g.beginPath(); g.moveTo(x0, top); g.lineTo(x1, top); g.quadraticCurveTo(x1 - 4, bot, x1 - 26, bot); g.lineTo(x0 + 26, bot); g.quadraticCurveTo(x0 + 4, bot, x0, top); g.stroke();
+    g.strokeStyle = '#2A1A10'; g.lineWidth = 3; bowl(); g.stroke();
     if (!arena) {
       g.setLineDash([5, 3]); g.strokeStyle = '#FFF6C8'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0 + 4, ly); g.lineTo(x1 - 4, ly); g.stroke(); g.setLineDash([]);
       // the 10-gallon mark on its own dark tile inside the gauge, large enough to read at a glance on a phone
@@ -486,32 +482,32 @@ export class Hud {
     const c = this.el.map, vis = !c.hidden && c.style.display !== 'none';
     if (!vis) { this.last.map = 'hidden'; return; }
     let key = `${c.width}x${c.height}|${this.track?.id || ''}|${this.mapExtent || ''}|${this.mirror ? 1 : 0}|`;
+    const cl = (v) => Math.max(0, Math.min(1, v));
     if (race.row) {
       const rw = race.row, len = rw.len || 1, dm = rw.stops.reduce((m, _, j) => m | (me.stopDone?.[j] ? 1 << j : 0), 0);
       key += `row|${rw.s0}|${rw.s1}|${len}|${dm}|${rw.stops.map(st => Math.round((this.track.ds(rw.s0, st.s) / len) * 504)).join(',')}|`;
-      for (const k of race.karts) key += `${k.id}:${k === me ? 1 : 0}:${Math.round(Math.max(0, Math.min(1, k.rowDist / len)) * 504)},`;
+      for (const k of race.karts) key += `${k.id}:${k === me ? 1 : 0}:${Math.round(cl(k.rowDist / len) * 504)},`;
       if (key === this.last.map) return;
       this.last.map = key;
       const g = c.getContext('2d'), x0 = 16, x1 = 134, yM = 75, x = d => x0 + (x1 - x0) * (this.mirror ? 1 - d : d);
       g.clearRect(0, 0, c.width, c.height); g.lineCap = 'round';
-      g.strokeStyle = '#1A1410'; g.lineWidth = 10; g.beginPath(); g.moveTo(x0, yM); g.lineTo(x1, yM); g.stroke();
-      g.strokeStyle = '#F4F1EA'; g.lineWidth = 5; g.beginPath(); g.moveTo(x0, yM); g.lineTo(x1, yM); g.stroke();
+      for (const [st, w] of [['#1A1410', 10], ['#F4F1EA', 5]]) { g.strokeStyle = st; g.lineWidth = w; g.beginPath(); g.moveTo(x0, yM); g.lineTo(x1, yM); g.stroke(); }
       g.fillStyle = '#FFF6C8'; g.fillRect(x(0) - 1.5, yM - 8, 3, 16);
       const fx = x(1) - 4;
       for (let r = 0; r < 4; r++) for (let q = 0; q < 2; q++) { g.fillStyle = (r + q) % 2 ? '#1E1D1C' : '#F4F1EA'; g.fillRect(fx + q * 4, yM - 8 + r * 4, 4, 4); }
       g.strokeStyle = '#1A1410'; g.lineWidth = 1; g.strokeRect(fx, yM - 8, 8, 16);
       rw.stops.forEach((st, j) => {
-        const sx = x(Math.max(0, Math.min(1, this.track.ds(rw.s0, st.s) / len)));
+        const sx = x(cl(this.track.ds(rw.s0, st.s) / len));
         g.fillStyle = me.stopDone?.[j] ? 'rgba(113,221,240,0.45)' : '#71DDF0'; g.strokeStyle = '#1A1410'; g.lineWidth = 1.5;
         g.fillRect(sx - 3, yM - 15, 6, 30); g.strokeRect(sx - 3, yM - 15, 6, 30);
       });
       for (const k of race.karts) {
         if (k === me) continue;
         g.fillStyle = TEAM_BY_ID[k.team].colors.tub; g.strokeStyle = '#111'; g.lineWidth = 1.5;
-        g.beginPath(); g.arc(x(Math.max(0, Math.min(1, k.rowDist / len))), yM - 20 - (k.id % 2) * 10, 4.5, 0, 6.29); g.fill(); g.stroke();
+        g.beginPath(); g.arc(x(cl(k.rowDist / len)), yM - 20 - (k.id % 2) * 10, 4.5, 0, 6.29); g.fill(); g.stroke();
       }
       const dir = this.mirror ? -1 : 1;
-      g.save(); g.translate(x(Math.max(0, Math.min(1, me.rowDist / len))), yM);
+      g.save(); g.translate(x(cl(me.rowDist / len)), yM);
       g.fillStyle = '#FFF6C8'; g.strokeStyle = '#2A1A10'; g.lineWidth = 2; g.lineJoin = 'round';
       g.beginPath(); g.moveTo(dir * 8, 0); g.lineTo(-dir * 6, -6); g.lineTo(-dir * 6, 6); g.closePath(); g.fill(); g.stroke();
       g.restore();
@@ -539,7 +535,7 @@ export class Hud {
     g.drawImage(this.mapCache, 0, 0);
     for (let i = 0; i < pts.length; i += 3) {
       g.fillStyle = TEAM_BY_ID[pts[i + 2]].colors.tub; g.strokeStyle = '#111'; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(pts[i], pts[i + 1], 4, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.beginPath(); g.arc(pts[i], pts[i + 1], 4, 0, 6.29); g.fill(); g.stroke();
     }
     if (me.out) return;
     g.save(); g.translate(mx, mz); g.rotate(ma);
@@ -549,32 +545,30 @@ export class Hud {
   }
 }
 
-function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-
 // Item icons drawn in code (shape + colour, so they read without colour vision)
 export function drawItemIcon(g, id, cx, cy, r, activeCount = 0) {
   g.save(); g.translate(cx, cy); g.lineWidth = 2; g.strokeStyle = '#2A1A10';
-  const fillStroke = () => { g.fill(); g.stroke(); };
+  const fs = () => { g.fill(); g.stroke(); }, T = Math.PI * 2;
   switch (id) {
-    case 'duck': g.fillStyle = '#F5D547'; g.beginPath(); g.ellipse(0, 4, r * 0.75, r * 0.5, 0, 0, Math.PI * 2); fillStroke(); g.beginPath(); g.arc(r * 0.3, -r * 0.35, r * 0.38, 0, Math.PI * 2); fillStroke(); g.fillStyle = '#F07F22'; g.beginPath(); g.moveTo(r * 0.62, -r * 0.4); g.lineTo(r, -r * 0.3); g.lineTo(r * 0.62, -r * 0.18); fillStroke(); g.fillStyle = '#111'; g.fillRect(r * 0.32, -r * 0.5, 3, 3); break;
-    case 'soap': g.fillStyle = '#F7B6CE'; roundRect(g, -r * 0.8, -r * 0.45, r * 1.6, r * 0.9, 6); fillStroke(); g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(-r * 0.5, -r * 0.25, r * 0.6, 3); break;
-    case 'bomb': g.fillStyle = '#9B4DCA'; g.beginPath(); g.arc(0, 2, r * 0.75, 0, Math.PI * 2); fillStroke(); g.fillStyle = '#F5D547'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(Math.cos(i * 1.3) * r * 0.4, 2 + Math.sin(i * 1.3) * r * 0.4, 2.5, 0, Math.PI * 2); g.fill(); } break;
+    case 'duck': g.fillStyle = '#F5D547'; g.beginPath(); g.ellipse(0, 4, r * 0.75, r * 0.5, 0, 0, T); fs(); g.beginPath(); g.arc(r * 0.3, -r * 0.35, r * 0.38, 0, T); fs(); g.fillStyle = '#F07F22'; g.beginPath(); g.moveTo(r * 0.62, -r * 0.4); g.lineTo(r, -r * 0.3); g.lineTo(r * 0.62, -r * 0.18); fs(); g.fillStyle = '#111'; g.fillRect(r * 0.32, -r * 0.5, 3, 3); break;
+    case 'soap': g.fillStyle = '#F7B6CE'; g.beginPath(); g.roundRect(-r * 0.8, -r * 0.45, r * 1.6, r * 0.9, 6); fs(); g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(-r * 0.5, -r * 0.25, r * 0.6, 3); break;
+    case 'bomb': g.fillStyle = '#9B4DCA'; g.beginPath(); g.arc(0, 2, r * 0.75, 0, T); fs(); g.fillStyle = '#F5D547'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(Math.cos(i * 1.3) * r * 0.4, 2 + Math.sin(i * 1.3) * r * 0.4, 2.5, 0, T); g.fill(); } break;
     case 'loofah': {
       const live = activeCount > 0 ? Math.min(3, activeCount) : 3;
       for (let i = 0; i < 3; i++) {
         const a = i * 2.1 - 1.57;
-        g.beginPath(); g.arc(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, r * 0.42, 0, Math.PI * 2);
-        if (i < live) { g.setLineDash([]); g.fillStyle = '#D9B77A'; g.strokeStyle = '#2A1A10'; fillStroke(); }
+        g.beginPath(); g.arc(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, r * 0.42, 0, T);
+        if (i < live) { g.setLineDash([]); g.fillStyle = '#D9B77A'; g.strokeStyle = '#2A1A10'; fs(); }
         else { g.setLineDash([3, 2]); g.strokeStyle = 'rgba(233,251,255,0.75)'; g.stroke(); }
       }
       g.setLineDash([]);
       break;
     }
-    case 'towel': g.fillStyle = '#F4F1EA'; g.beginPath(); g.moveTo(-r, -r * 0.4); g.quadraticCurveTo(0, -r, r, -r * 0.2); g.lineTo(r * 0.6, r * 0.5); g.quadraticCurveTo(0, 0, -r * 0.8, r * 0.4); g.closePath(); fillStroke(); g.strokeStyle = '#C8322A'; g.beginPath(); g.moveTo(-r * 0.7, -r * 0.2); g.quadraticCurveTo(0, -r * 0.7, r * 0.75, -r * 0.05); g.stroke(); break;
-    case 'jet': case 'jet3': g.fillStyle = '#E9FBFF'; for (let i = 0; i < (id === 'jet3' ? 3 : 1); i++) { const ox = (i - (id === 'jet3' ? 1 : 0)) * r * 0.55; g.beginPath(); g.moveTo(ox, -r); g.quadraticCurveTo(ox + r * 0.5, 0, ox, r); g.quadraticCurveTo(ox - r * 0.5, 0, ox, -r); fillStroke(); } break;
-    case 'blaster': g.fillStyle = '#3FA8C0'; g.fillRect(-r * 0.9, -r * 0.35, r * 1.4, r * 0.55); g.strokeRect(-r * 0.9, -r * 0.35, r * 1.4, r * 0.55); g.fillStyle = '#F5D547'; g.fillRect(-r * 0.3, r * 0.2, r * 0.4, r * 0.55); g.strokeRect(-r * 0.3, r * 0.2, r * 0.4, r * 0.55); g.fillStyle = '#7FD3F0'; g.beginPath(); g.arc(r * 0.8, -r * 0.1, 4, 0, Math.PI * 2); g.fill(); break;
-    case 'bubble': g.fillStyle = 'rgba(190,240,255,0.7)'; g.beginPath(); g.arc(0, 0, r * 0.9, 0, Math.PI * 2); fillStroke(); g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(-r * 0.35, -r * 0.35, r * 0.2, 0, Math.PI * 2); g.fill(); break;
-    case 'hose': g.fillStyle = '#C8322A'; g.beginPath(); g.arc(0, 0, r * 0.8, 0, Math.PI * 2); fillStroke(); g.fillStyle = '#F2C230'; g.beginPath(); g.arc(0, 0, r * 0.35, 0, Math.PI * 2); fillStroke(); break;
+    case 'towel': g.fillStyle = '#F4F1EA'; g.beginPath(); g.moveTo(-r, -r * 0.4); g.quadraticCurveTo(0, -r, r, -r * 0.2); g.lineTo(r * 0.6, r * 0.5); g.quadraticCurveTo(0, 0, -r * 0.8, r * 0.4); g.closePath(); fs(); g.strokeStyle = '#C8322A'; g.beginPath(); g.moveTo(-r * 0.7, -r * 0.2); g.quadraticCurveTo(0, -r * 0.7, r * 0.75, -r * 0.05); g.stroke(); break;
+    case 'jet': case 'jet3': g.fillStyle = '#E9FBFF'; for (let i = 0; i < (id === 'jet3' ? 3 : 1); i++) { const ox = (i - (id === 'jet3' ? 1 : 0)) * r * 0.55; g.beginPath(); g.moveTo(ox, -r); g.quadraticCurveTo(ox + r * 0.5, 0, ox, r); g.quadraticCurveTo(ox - r * 0.5, 0, ox, -r); fs(); } break;
+    case 'blaster': g.fillStyle = '#3FA8C0'; g.fillRect(-r * 0.9, -r * 0.35, r * 1.4, r * 0.55); g.strokeRect(-r * 0.9, -r * 0.35, r * 1.4, r * 0.55); g.fillStyle = '#F5D547'; g.fillRect(-r * 0.3, r * 0.2, r * 0.4, r * 0.55); g.strokeRect(-r * 0.3, r * 0.2, r * 0.4, r * 0.55); g.fillStyle = '#7FD3F0'; g.beginPath(); g.arc(r * 0.8, -r * 0.1, 4, 0, T); g.fill(); break;
+    case 'bubble': g.fillStyle = 'rgba(190,240,255,0.7)'; g.beginPath(); g.arc(0, 0, r * 0.9, 0, T); fs(); g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(-r * 0.35, -r * 0.35, r * 0.2, 0, T); g.fill(); break;
+    case 'hose': g.fillStyle = '#C8322A'; g.beginPath(); g.arc(0, 0, r * 0.8, 0, T); fs(); g.fillStyle = '#F2C230'; g.beginPath(); g.arc(0, 0, r * 0.35, 0, T); fs(); break;
     default: g.fillStyle = '#ccc'; g.fillRect(-r / 2, -r / 2, r, r);
   }
   g.restore();

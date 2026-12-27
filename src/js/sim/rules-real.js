@@ -202,6 +202,7 @@ function stepTask(race, k, inp, drv, dt) {
       const m = T.shownMarker ?? T.marker;
       T.phase += dt;
       if (inp.item) {
+        T.actT = 0;
         if (m > TOSS_LO && m < TOSS_HI) T.ok = true;
         else {
           T.t += TOSS_MISS;
@@ -219,11 +220,13 @@ function stepTask(race, k, inp, drv, dt) {
   if (T.ok || T.failed) {
     k.stopDone[T.j] = true; k.task = null; k.state = 'run'; k.stateT = 0;
     if (T.failed) {
+      k.taskBeat = null;
       race.row.fails = (race.row.fails || 0) + 1;
       k.fumbleWhy = 'taskFail';
       fumble(k, race.rng.items, 3);
       k.events.push({ type: 'taskFail', task: T.id, item: k.dropped });
     } else {
+      k.taskBeat = { id: T.id, t: 0.24 };
       if (def.kind !== 'auto') k.tasksWon++;
       k.events.push({ type: 'taskDone', task: T.id });
     }
