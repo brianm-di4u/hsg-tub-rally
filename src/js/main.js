@@ -51,6 +51,10 @@ export const App = {
   get motionTime() { return this.reducedMotion ? 0 : this.decoTime; },
 };
 
+const clrBuf = () => { if (App.race) for (const k of App.race.karts) k.hopBuf = 0; };
+const dropAll = () => { clrBuf(); releaseAllInputs(); };
+const dropDrive = () => { clrBuf(); neutralizeDrive(); };
+
 function resetWrongWay() {
   App.wrongWay = makeWrongWay();
   App._pendingAlerts.length = 0;
@@ -172,7 +176,7 @@ async function boot() {
   $('#gl').addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     A.glLost = true; A.last = 0; A.acc = 0;
-    resetWrongWay(); disarmResetSave(); releaseAllInputs(); stopHaptics();
+    resetWrongWay(); disarmResetSave(); dropAll(); stopHaptics();
     setAudioHold('gl', true);
     if (A.scene === 'race' && A.race && A.race.phase !== 'done' && !A.paused && !A.testPaused && !A.hostHold) pauseRace();
     showGlNotice('Graphics were interrupted. Waiting for the browser to restore them...');
@@ -190,8 +194,8 @@ async function boot() {
   document.addEventListener('visibilitychange', () => document.hidden ? onAway() : onBack());
   window.addEventListener('pagehide', e => { if (!e.persisted) leaveSave(); onAway(); });
   window.addEventListener('pageshow', () => { if (!document.hidden) onBack(); });
-  window.addEventListener('blur', () => { disarmResetSave(); releaseAllInputs(); if (!A.hostHold) pauseRace(); });
-  installHooks(A, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(T), stepTierDown, setHostHold, backGuard: (o) => A.backGuard.state(o) });
+  window.addEventListener('blur', () => { disarmResetSave(); dropAll(); if (!A.hostHold) pauseRace(); });
+  installHooks(A, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(T), stepTierDown, setHostHold, dropDrive, backGuard: (o) => A.backGuard.state(o) });
   window.TR_APP = { App: A, KartView, setHostHold };
   // the finish ceremony and ambient motion
   await loadScript('assets/finale.js').catch((e) => console.warn(e.message));
@@ -556,7 +560,7 @@ export async function startRace(opts = {}, tx) {
       } catch { A.par = A.parView = null; }
     }
   }
-  A.cam.snap(); A.acc = 0; neutralizeDrive();
+  A.cam.snap(); A.acc = 0; dropDrive();
   A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused; A.navStack = [];
   setScene('race'); A.screens.hide(); setMuffle(false); setIntensity(0); playScene(sceneFor(o));
   playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'));
@@ -594,7 +598,7 @@ function poseOf(k) { return { x: k.x, y: k.y, z: k.z, yaw: k.yaw }; }
 function setScene(name) { App.scene = name; document.body.dataset.scene = name; }
 
 function gotoTitle() {
-  cancelTx(); clrErr(); disarmResetSave(); resetWrongWay(); neutralizeDrive();
+  cancelTx(); clrErr(); disarmResetSave(); resetWrongWay(); dropDrive();
   App.navStack = [];
   App.pendingFocus = null;
   App.scores?.clear();
@@ -652,7 +656,7 @@ function audioFrame(r, dt, live) {
 function pauseRace() {
   if (App.scene === 'race' && App.race && App.race.phase !== 'done') {
     if (!App.paused) togglePause(true);
-    else neutralizeDrive();
+    else dropDrive();
   }
 }
 function restorePendingFocus() {
@@ -661,7 +665,7 @@ function restorePendingFocus() {
   App.pendingFocus = null;
   if (el.isConnected && typeof el.focus === 'function') foc(el);
 }
-function onAway() { resetWrongWay(); disarmResetSave(); releaseAllInputs(); if (!App.hostHold) pauseRace(); stopHaptics(); suspendAudio(); App.last = 0; App.acc = 0; }
+function onAway() { resetWrongWay(); disarmResetSave(); dropAll(); if (!App.hostHold) pauseRace(); stopHaptics(); suspendAudio(); App.last = 0; App.acc = 0; }
 function onBack() { if (document.hidden) return; App.last = 0; App.acc = 0; App.lastDraw = -1; applyMotion(); resumeAudio(); restorePendingFocus(); }
 
 // Independent hold for a mounted host/portal modal (W2-B18): freezes clocks, simulation, inputs and audio without
@@ -674,11 +678,11 @@ export function setHostHold(on, invoker) {
     A.hostFocus = invoker || document.activeElement || null;
     A.pendingFocus = null;
     A.acc = 0; A.last = 0;
-    resetWrongWay(); disarmResetSave(); releaseAllInputs(); stopHaptics();
+    resetWrongWay(); disarmResetSave(); dropAll(); stopHaptics();
     setAudioHold('host', true);
   } else {
     A.last = 0; A.acc = 0; A.lastDraw = -1;
-    releaseAllInputs();
+    dropAll();
     setAudioHold('host', false);
     const el = A.hostFocus; A.hostFocus = null;
     if (el && el.isConnected && typeof el.focus === 'function') {
@@ -699,7 +703,7 @@ function backGuardLive() {
 // may be trying to leave) and the pause menu says how to leave. The next Back leaves the page.
 function backCaught() {
   disarmResetSave();
-  releaseAllInputs();
+  dropAll();
   if (!backGuardLive()) return;
   const cur = App.screens.cur;
   if (cur && cur !== 'pause') { const b = App.screens.root.querySelector('[data-back]'); if (b) b.click(); return; }
@@ -710,7 +714,7 @@ function backCaught() {
 // The Resume hold: the sim stands still, the camera and HUD live on, a 3-2-1 shows, and any key pressed meanwhile is forgotten.
 function resumeCountdown(dt) {
   App.resumeT = Math.max(0, App.resumeT - dt);
-  neutralizeDrive();
+  dropDrive();
   const n = Math.ceil(App.resumeT / (RESUME_HOLD / 3) - 1e-6);
   if (!n && App.hud.el.call.classList.contains('resuming')) App.hud.clearCall();
   if (n > 0 && n !== App.resumeN) { App.resumeN = n; fl('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
@@ -747,7 +751,7 @@ function togglePause(force) {
   const next = force ?? !A.paused;
   if (!next && (A.glLost || A.hostHold)) return;
   A.paused = next;
-  neutralizeDrive();
+  dropDrive();
   if (A.paused) {
     resetWrongWay(); stopHaptics(); A.acc = 0; setMuffle(true);
     if (A.hud.el.call.classList.contains('resuming')) A.hud.clearCall();
@@ -862,7 +866,7 @@ function txGo(load, ok, f, d, retry, tx) {
     .catch(() => { const ok2 = live(tx.id); end(tx); if (ok2) errUI(f, d, retry); return null; }).finally(() => end(tx)));
 }
 function go(opts, x = {}, tx) {
-  releaseAllInputs();
+  dropAll();
   tx ||= beg(); tx.commit = x.commit;
   const f = x.f || TRACK_BY_ID[opts.track]?.name || 'Race', d = x.d || (opts.mode === 'timetrial' ? TMSG : RMSG);
   tx.onFail = () => errUI(f, d, x.retry || (() => go(opts, x)));
@@ -1364,7 +1368,7 @@ function settleRace(r) {
   const A = App;
   if (!A._resultsShown) {
     A._resultsShown = true;
-    resetWrongWay(); releaseAllInputs(); stopHaptics(); A.held = null; A.frameEvents.length = 0; $('#touch').style.display = 'none'; setIntensity(0);
+    resetWrongWay(); dropAll(); stopHaptics(); A.held = null; A.frameEvents.length = 0; $('#touch').style.display = 'none'; setIntensity(0);
     if (tch()) tch().tipFinish();
     playTheme('results');
     const me = r.player >= 0 ? r.karts[r.player] : null;

@@ -18,6 +18,7 @@ const HOP_V = 3.4;
 // protected window after the fumble circle ends (s)
 const HIT_IMMUNE_T = 1.0;
 export const CIRCLE_T = 1.4;
+export const HOP_BUF_TICKS = 3;
 // power-slide charge thresholds (s)
 export const WARM_T = 0.85, HOT_T = 1.9;
 // Wall contact (S1-01). A touch costs speed once, in proportion to how square it is; staying against a wall
@@ -47,7 +48,7 @@ export function makeKart(id, teamId, classId, pose, opts = {}) {
     items: { towel: true, mat: true, soap: true, loofah: true }, dropped: null, hitImmune: 0, held: null, heldN: 0, tickets: 0,
     s: pose.s ?? 0, d: 0, lap: 0, lapMax: 0, cpNext: 0, progress: 0, place: 0, finished: false, finishT: 0, lapTimes: [],
     lapStart: 0, safeS: pose.s ?? 0, offT: 0, wallT: 0, wallHold: 0, surfType: 'road', shield: 0, bubbleT: 0, hoseT: 0, sprayT: 0, bribes: 0,
-    runPhase: 0, lastHop: false, events: [], stats_: { hits: 0, fumbles: 0, walls: 0, offroad: 0, drifts: 0, boosts: 0 },
+    runPhase: 0, lastHop: false, hopBuf: 0, events: [], stats_: { hits: 0, fumbles: 0, walls: 0, offroad: 0, drifts: 0, boosts: 0 },
   };
 }
 
@@ -60,10 +61,10 @@ export const retired = k => k.finished || k.out || (k.arena && k.water.gal <= 0.
 export function stepKart(k, inp, track, dt, env = {}) {
   const st = k.stats, w = k.water;
   k.events.length = 0;
-  const surf = track.surface(k.x, k.z, k.s);
-  k.s = surf.s; k.d = surf.d; k.surfType = surf.type;
+  const sf = track.surface(k.x, k.z, k.s);
+  k.s = sf.s; k.d = sf.d; k.surfType = sf.type;
   const mass = st.tubKg + w.gal * GAL_KG;
-  const massF = Math.pow(M0 / mass, 0.55);
+  const mF = Math.pow(M0 / mass, 0.55);
   const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw), rx = -fz, rz = fx;
   const v0x = fx * k.vf + rx * k.vl, v0z = fz * k.vf + rz * k.vl;
 
@@ -81,11 +82,11 @@ export function stepKart(k, inp, track, dt, env = {}) {
       if (k.dropped) { k.items[k.dropped] = true; k.dropped = null; k.fumbleWhy = ''; }
     }
   }
-  if (k.state === 'rescue') { k.vf = 0; k.vl = 0; return; }
+  if (k.state === 'rescue') { k.vf = 0; k.vl = 0; k.hopBuf = 0; return; }
 
   // --- caps and forces
-  let cap = st.vTop * (SURF_CAP[surf.type] ?? 1) * (env.capMul ?? 1);
-  if (surf.type === 'curb' || surf.type === 'grass' || surf.type === 'gravel' || surf.type === 'water') k.offT += dt; else k.offT = 0;
+  let cap = st.vTop * (SURF_CAP[sf.type] ?? 1) * (env.capMul ?? 1);
+  if (sf.type === 'curb' || sf.type === 'grass' || sf.type === 'gravel' || sf.type === 'water') k.offT += dt; else k.offT = 0;
   if (k.bubbleT > 0) { cap = st.vTop * 1.05; k.bubbleT -= dt; }
   // bone dry: attendants slip on a dry tub
   if (w.gal <= 0.01) cap *= 0.94;
@@ -93,12 +94,12 @@ export function stepKart(k, inp, track, dt, env = {}) {
   if (k.state === 'swap') push *= 0.35;
   if (k.boostT > 0) { cap *= 1.32; k.boostT = Math.max(0, k.boostT - dt); if (k.boostT <= 0) k.boostKind = ''; push = Math.max(push, 1); }
   if (k.hoseT > 0) { cap *= 1.42; k.hoseT = Math.max(0, k.hoseT - dt); push = 1; }
-  const grounded = !k.air;
+  const g = !k.air;
 
-  if (grounded) {
+  if (g) {
     const vRel = k.vf / cap;
-    if (push > 0 && k.vf < cap) k.vf += A0 * st.push * massF * push * Math.max(0, 1 - Math.pow(Math.max(0, vRel), THRUST_EXP)) * dt * (k.boostT > 0 || k.hoseT > 0 ? 1.8 : 1);
-    if (k.vf > cap) k.vf = Math.max(cap, k.vf - (surf.type === 'road' ? 5 : 11) * dt);
+    if (push > 0 && k.vf < cap) k.vf += A0 * st.push * mF * push * Math.max(0, 1 - Math.pow(Math.max(0, vRel), THRUST_EXP)) * dt * (k.boostT > 0 || k.hoseT > 0 ? 1.8 : 1);
+    if (k.vf > cap) k.vf = Math.max(cap, k.vf - (sf.type === 'road' ? 5 : 11) * dt);
     if (inp.brake) {
       if (k.vf > 0.5) k.vf -= 15 * dt;
       else if (k.state === 'run') k.vf = Math.max(-5.5, k.vf - 6 * dt);
@@ -108,65 +109,67 @@ export function stepKart(k, inp, track, dt, env = {}) {
     if (k.vf > 0) k.vf = Math.max(0, k.vf - drag * dt); else if (k.vf < 0) k.vf = Math.min(0, k.vf + drag * dt);
     if (k.state === 'circle') k.vf *= Math.max(0, 1 - 4.5 * dt);
     // gravity along the slope: grade along the heading
-    const c = surf.c, along = fx * c.tx + fz * c.tz;
+    const c = sf.c, along = fx * c.tx + fz * c.tz;
     const grade = track.grade[c.i] * along;
     k.vf -= 9.81 * grade * 0.75 * dt;
   }
 
   // --- steering and power slide
-  const want = clamp(inp.steer, -1, 1);
-  k.steer += (want - k.steer) * Math.min(1, dt * 11);
+  const wt = clamp(inp.steer, -1, 1);
+  k.steer += (wt - k.steer) * Math.min(1, dt * 11);
   const spd = Math.abs(k.vf);
-  const vFac = clamp(spd / 5, 0, 1) * (1 - 0.32 * clamp((spd - 12) / 12, 0, 1));
-  let yawTarget = -k.steer * 2.25 * st.turn * vFac * Math.pow(M0 / mass, 0.22);
-  if (k.vf < 0) yawTarget = -yawTarget;
+  const vF = clamp(spd / 5, 0, 1) * (1 - 0.32 * clamp((spd - 12) / 12, 0, 1));
+  let yt = -k.steer * 2.25 * st.turn * vF * Math.pow(M0 / mass, 0.22);
+  if (k.vf < 0) yt = -yt;
 
-  const hopPress = inp.hop && !k.lastHop;
-  k.lastHop = !!inp.hop;
-  if (hopPress && grounded && k.state === 'run') {
-    k.vy = HOP_V; k.air = true; k.airT = 0;
+  // W4-S2-03: separate pressed edge from held level and retain one fresh human Hop edge for up to 3 active ticks
+  // including its origin near landing or fumble-circle exit; unasked drivers (AI, ghosts, balance) never buffer.
+  const hH = !!(inp.hopHeld ?? inp.hop), hP = inp.hopP != null ? !!inp.hopP : (!!inp.hop && !k.lastHop);
+  k.lastHop = hH;
+  const canH = g && k.state === 'run' && !k.finished;
+  if (!inp.asked || k.finished || (k.state !== 'run' && k.state !== 'circle')) k.hopBuf = 0;
+  else if (hP && !canH) k.hopBuf = HOP_BUF_TICKS;
+  if ((hP || k.hopBuf > 0) && canH) {
+    k.hopBuf = 0; k.vy = HOP_V; k.air = true; k.airT = 0;
     // S1-09 / W4-S2-02: for human input (inp.asked) a decisive current direction before assist (>0.25) beats residual smoothed steer;
     // unasked drivers (AI, par ghosts, balance) keep the smoothed gate unchanged.
-    const raw = inp.rawSteer != null ? clamp(inp.rawSteer, -1, 1) : want;
+    const raw = inp.rawSteer != null ? clamp(inp.rawSteer, -1, 1) : wt;
     const lean = inp.asked && Math.abs(raw) > 0.25 ? raw : Math.abs(k.steer) > 0.25 ? k.steer : 0;
-    if (lean && k.vf > 8) { k.drift = Math.sign(lean); k.driftT = 0; k.charge = 0; k.stage = 0; k.stats_.drifts++; }
-  }
+    if (lean && k.vf > 8 && (hH || hP)) { k.drift = Math.sign(lean); k.driftT = k.charge = k.stage = 0; k.stats_.drifts++; }
+  } else if (k.hopBuf > 0) k.hopBuf--;
   if (k.drift) {
     const dir = k.drift;
     // -1 = widen, +1 = tighten
     const s = clamp(k.steer * dir, -1, 1);
-    yawTarget = -dir * (1.25 + 0.95 * s) * st.turn * vFac;
-    if (grounded) {
+    yt = -dir * (1.25 + 0.95 * s) * st.turn * vF;
+    if (g) {
       k.driftT += dt;
       k.charge += dt * (0.7 + 0.5 * Math.max(0, s)) * (st.charge ?? 1);
       const ns = k.charge >= HOT_T ? 2 : k.charge >= WARM_T ? 1 : 0;
       if (ns > k.stage) { k.stage = ns; k.events.push({ type: 'charge', stage: ns }); }
     }
-    const release = !inp.hop || k.vf < 6 || k.state !== 'run' || (grounded && k.steer * dir < -0.85 && k.driftT > 0.3);
-    if (release) {
+    if (!(hH || hP) || k.vf < 6 || k.state !== 'run' || (g && k.steer * dir < -0.85 && k.driftT > 0.3)) {
       if (k.stage > 0 && k.state === 'run') {
         k.boostT = Math.max(k.boostT, k.stage === 2 ? 1.25 : 0.65);
         k.boostKind = k.stage === 2 ? 'hot' : 'warm';
         k.stats_.boosts++;
         k.events.push({ type: 'boost', kind: k.boostKind });
       }
-      k.drift = 0; k.charge = 0; k.stage = 0;
+      k.drift = k.charge = k.stage = 0;
     }
   }
   if (k.taskBeat) {
     k.taskBeat.t -= dt;
     if (k.taskBeat.t <= 0 || k.state !== 'run' || k.air || k.drift || k.task || k.finished) k.taskBeat = null;
   }
-  k.yawRate += (yawTarget - k.yawRate) * Math.min(1, dt * (grounded ? 9 : 2.5));
+  k.yawRate += (yt - k.yawRate) * Math.min(1, dt * (g ? 9 : 2.5));
   if (k.state === 'circle') k.yawRate *= 0.5;
   k.yaw += k.yawRate * dt;
 
   // lateral slip: grips back to zero; in a slide it is pushed outward
-  if (k.drift) {
-    const target = -k.drift * 0.24 * k.vf;
-    k.vl += (target - k.vl) * Math.min(1, dt * 4);
-  } else {
-    const grip = (grounded ? 9 : 1.2) * st.grip * (surf.type === 'road' ? 1 : 0.75);
+  if (k.drift) k.vl += (-k.drift * 0.24 * k.vf - k.vl) * Math.min(1, dt * 4);
+  else {
+    const grip = (g ? 9 : 1.2) * st.grip * (sf.type === 'road' ? 1 : 0.75);
     k.vl *= Math.max(0, 1 - grip * dt);
   }
 
@@ -251,7 +254,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
   // --- water: acceleration in the tub's frame (the velocity change already includes the turn's centripetal part)
   const ax = (vx - v0x) / dt, az = (vz - v0z) / dt;
   let aF = ax * nfx + az * nfz, aR = ax * nrx + az * nrz;
-  if (!grounded) { aF *= 0.2; aR *= 0.2; }
+  if (!g) { aF *= 0.2; aR *= 0.2; }
   aF = clamp(aF, -40, 40); aR = clamp(aR, -40, 40);
   stepWater(w, aF, aR, st, dt);
 
@@ -316,7 +319,7 @@ export function fumble(k, rng, gal = 3) {
   const held = Object.keys(k.items).filter((id) => k.items[id]);
   const pick = held.length ? held[rng ? rng.int(held.length) : 0] : null;
   if (pick) { k.items[pick] = false; k.dropped = pick; }
-  k.state = 'circle'; k.stateT = CIRCLE_T; k.drift = 0; k.charge = 0; k.stage = 0; k.boostT = 0; k.boostKind = ''; k.hoseT = 0;
+  k.state = 'circle'; k.stateT = CIRCLE_T; k.drift = k.charge = k.stage = k.boostT = k.hoseT = k.hopBuf = 0; k.boostKind = '';
   k.stats_.hits++; k.stats_.fumbles++;
   jolt(k.water, 0, 0, gal);
   k.events.push({ type: 'fumble', item: pick });
@@ -325,7 +328,7 @@ export function fumble(k, rng, gal = 3) {
 
 function fall(k, track) {
   k.stats_.falls = (k.stats_.falls || 0) + 1;
-  k.state = 'rescue'; k.stateT = 2.2; k.drift = 0; k.charge = 0; k.stage = 0; k.boostT = 0; k.boostKind = ''; k.hoseT = 0; k.air = false;
+  k.state = 'rescue'; k.stateT = 2.2; k.drift = k.charge = k.stage = k.boostT = k.hoseT = k.hopBuf = 0; k.boostKind = ''; k.air = false;
   jolt(k.water, 0, 0, k.water.gal * 0.18);
   k.events.push({ type: 'fall' });
 }
@@ -335,8 +338,8 @@ function respawn(k, track) {
   const c = track.at(s);
   const line = track.a.line ? track.a.line[c.i] : 0;
   const p = track.point(s, line);
-  k.x = p.x; k.z = p.z; k.y = p.y; k.vy = 0; k.vyG = 0; k.air = false;
-  k.yaw = Math.atan2(c.tx, c.tz); k.vf = 4; k.vl = 0; k.yawRate = 0; k.s = s;
+  k.x = p.x; k.z = p.z; k.y = p.y; k.vy = k.vyG = k.vl = k.yawRate = k.hopBuf = 0; k.air = false;
+  k.yaw = Math.atan2(c.tx, c.tz); k.vf = 4; k.s = s;
 }
 
 function clampKartToEdge(k, track) {

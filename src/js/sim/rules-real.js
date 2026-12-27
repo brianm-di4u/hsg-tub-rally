@@ -123,7 +123,7 @@ export function stepRow(race, track, inputs, dt) {
           misses: 0, missFx: 0, actT: 99,
           flub: !!race.drivers[i] && TASKS[st.task].kind !== 'auto' && race.rng.race.chance(TASK_FLUB[race.drivers[i].cls.id] ?? 0),
         };
-        k.state = 'judge'; k.stateT = 99; k.drift = 0; k.boostT = 0;
+        k.state = 'judge'; k.stateT = 99; k.drift = 0; k.boostT = 0; k.hopBuf = 0;
         k.events.push({ type: 'judge', task: st.task });
         entered = true;
       }

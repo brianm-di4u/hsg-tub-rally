@@ -5,7 +5,6 @@ import { makeDriver, driveAI } from './sim/ai.js';
 import { makeRng } from './rng.js';
 import { bestFor } from './save.js';
 import { audioList, audioRender } from './ui/audio.js';
-import { neutralizeDrive } from './ui/input.js';
 import { matFlags } from './gfx/brickmat.js';
 
 export function installHooks(App, api) {
@@ -69,7 +68,7 @@ export function installHooks(App, api) {
     // Android Back guard (ui/backguard.js): backGuard({ android: true|false, arm: true }) -> { android, armed, onEntry, live, arms, caught }
     backGuard: (o) => api.backGuard(o),
     pause() { App.testPaused = true; return true; },
-    resume() { const wasPaused = App.paused; App.testPaused = false; App.paused = false; if (wasPaused) { if (App.screens.cur === 'pause') App.screens.hide(); neutralizeDrive(); } App.last = 0; App.acc = 0; return true; },
+    resume() { const wasPaused = App.paused; App.testPaused = false; App.paused = false; if (wasPaused) { if (App.screens.cur === 'pause') App.screens.hide(); api.dropDrive(); } App.last = 0; App.acc = 0; return true; },
     async scene(name) {
       if (name === 'title') api.gotoTitle();
       else if (name === 'race' || name === 'game') return api.startRace({ seed: App.nextSeed ?? 7, unranked: true }).then(summary);
