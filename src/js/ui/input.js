@@ -14,36 +14,31 @@ export const KEY_NAMES = {
 export const keyName = (c) => KEY_NAMES[c] || String(c || '').replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
 export const TIP_SKIP_CODE = 'KeyT';
 export const READING_SCREENS = new Set(['credits', 'records', 'help']);
-const READ_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
-const isReadingEl = (el) => !!el && (el.dataset?.readRegion != null || el.getAttribute?.('role') === 'region');
+const RK = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+const DR = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+const isRd = (el) => !!el && (el.dataset?.readRegion != null || el.getAttribute?.('role') === 'region');
+const scr = () => globalThis.document?.body?.dataset?.screen || '';
+const zPad = () => ({ steer: 0, push: false, pushV: 0, brake: false, hop: false, back: false, item: false });
+const dk = () => JSON.parse(JSON.stringify(DEFAULT_KEYS));
 export const I = {
   steer: 0, push: 0, pushP: false, brake: false, hop: false, hopP: false, back: false, item: false, itemP: false, pauseP: false,
   menu: { up: false, down: false, left: false, right: false, ok: false, cancel: false },
   autoPush: false, steerAssist: false, padPress: false, last: 'keyboard', touch: { steer: 0, id: null, push: false, brake: false, hop: false, item: false },
 };
-let binds = JSON.parse(JSON.stringify(DEFAULT_KEYS));
+let binds = dk(), en = true;
 const keys = new Set();
-let enabled = true;
-const codeToAction = () => { const m = {}; for (const [a, codes] of Object.entries(binds)) for (const c of codes) m[c] = a; return m; };
-let map = codeToAction();
-export function setBindings(b) { binds = { ...JSON.parse(JSON.stringify(DEFAULT_KEYS)), ...(b || {}) }; map = codeToAction(); }
+const c2a = () => { const m = {}; for (const [a, cs] of Object.entries(binds)) for (const c of cs) m[c] = a; return m; };
+let map = c2a();
+export function setBindings(b) { binds = { ...dk(), ...(b || {}) }; map = c2a(); }
 export function getBindings() { return binds; }
-export function isCodeBound(code, b = binds) {
-  return Object.values(b || binds).some((codes) => Array.isArray(codes) && codes.includes(code));
-}
-export function canSkipTipCode(code, b = binds) {
-  return code === TIP_SKIP_CODE && !isCodeBound(code, b);
-}
-export function setEnabled(on) { enabled = on; if (!on) { keys.clear(); clearDriveEdges(); recompute(); } }
+export function isCodeBound(c, b = binds) { return Object.values(b || binds).some((cs) => Array.isArray(cs) && cs.includes(c)); }
+export function canSkipTipCode(c, b = binds) { return c === TIP_SKIP_CODE && !isCodeBound(c, b); }
+export function setEnabled(on) { en = on; if (!on) { keys.clear(); clearDriveEdges(); rec(); } }
 const has = (a) => binds[a].some((c) => keys.has(c));
 
-function recompute() {
+function rec() {
   const t = I.touch;
-  let s = 0;
-  if (has('left')) s -= 1;
-  if (has('right')) s += 1;
-  if (t.id != null) s = t.steer;
-  I.steer = s;
+  I.steer = t.id != null ? t.steer : (has('right') ? 1 : 0) - (has('left') ? 1 : 0);
   I.push = has('push') || t.push ? 1 : 0;
   I.brake = has('brake') || t.brake;
   I.hop = has('hop') || t.hop;
@@ -55,43 +50,32 @@ export function initInput(onKey) {
   window.addEventListener('keydown', (e) => {
     I.last = 'keyboard';
     if (onKey && onKey(e) === true) { e.preventDefault(); return; }
-    const m = I.menu;
-    const screen = globalThis.document?.body?.dataset?.screen || '';
+    const m = I.menu, s = scr(), c = e.code, d = DR[c];
     // Ignore held cancel before latching so holding Esc/Backspace never pops more than one panel.
-    if (e.code === 'Escape' || e.code === 'Backspace') {
-      if (e.repeat) { if (screen) e.preventDefault(); return; }
-      if (screen) { m.cancel = true; e.preventDefault(); return; }
+    if (c === 'Escape' || c === 'Backspace') {
+      if (e.repeat) { if (s) e.preventDefault(); return; }
       m.cancel = true;
+      if (s) { e.preventDefault(); return; }
     }
-    if (screen) {
+    if (s) {
       // P-N03 / W5-S5-02: with a menu open, never run race bindings; keep Space and Tab native.
-      if (e.code === 'Space' || e.code === 'Tab') return;
-      const ae = globalThis.document?.activeElement;
-      const reading = READING_SCREENS.has(screen) || isReadingEl(ae);
-      if (reading && READ_KEYS.has(e.code)) return;
-      if (!reading && (e.code === 'ArrowUp' || e.code === 'KeyW')) { m.up = true; e.preventDefault(); return; }
-      if (!reading && (e.code === 'ArrowDown' || e.code === 'KeyS')) { m.down = true; e.preventDefault(); return; }
-      if (!isReadingEl(ae) && (e.code === 'ArrowLeft' || e.code === 'KeyA')) { m.left = true; e.preventDefault(); return; }
-      if (!isReadingEl(ae) && (e.code === 'ArrowRight' || e.code === 'KeyD')) { m.right = true; e.preventDefault(); return; }
-      if (screen === 'pause' && map[e.code] === 'pause' && enabled) { e.preventDefault(); if (!e.repeat) I.pauseP = true; }
+      if (c === 'Space' || c === 'Tab') return;
+      const ae = globalThis.document?.activeElement, rd = READING_SCREENS.has(s) || isRd(ae);
+      if (rd && RK.has(c)) return;
+      if (d && (d === 'up' || d === 'down' ? !rd : !isRd(ae))) { m[d] = true; e.preventDefault(); return; }
+      if (s === 'pause' && map[c] === 'pause' && en) { e.preventDefault(); if (!e.repeat) I.pauseP = true; }
       return;
     }
-    if (e.code === 'ArrowUp' || e.code === 'KeyW') m.up = true;
-    if (e.code === 'ArrowDown' || e.code === 'KeyS') m.down = true;
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') m.left = true;
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') m.right = true;
-    const a = map[e.code];
-    if (!a || !enabled) return;
+    if (d) m[d] = true;
+    const a = map[c];
+    if (!a || !en) return;
     e.preventDefault();
     if (e.repeat) return;
-    keys.add(e.code);
-    if (a === 'push') I.pushP = true;
-    if (a === 'item') I.itemP = true;
-    if (a === 'hop') I.hopP = true;
-    if (a === 'pause') I.pauseP = true;
-    recompute();
+    keys.add(c);
+    if (a === 'push' || a === 'item' || a === 'hop' || a === 'pause') I[a + 'P'] = true;
+    rec();
   });
-  window.addEventListener('keyup', (e) => { keys.delete(e.code); recompute(); });
+  window.addEventListener('keyup', (e) => { keys.delete(e.code); rec(); });
   window.addEventListener('blur', () => { releaseAllInputs(); });
 }
 
@@ -102,152 +86,171 @@ export const PAD_DEAD = 0.18, PAD_EXPO = 1.4, PAD_TRIGGER_DEAD = 0.08;
 export const stickCurve = (a) => { const m = Math.abs(a); return m <= PAD_DEAD ? 0 : Math.sign(a) * Math.pow(Math.min(1, (m - PAD_DEAD) / (1 - PAD_DEAD)), PAD_EXPO); };
 // Keep unconsumed controller edges separate. Losing permission or a connection
 // must not eat a key or a tap sampled before the next physics step.
-const padsSeen = new Map();
-let padError = false, denied = false, padClear = false;
+const ps = new Map();
+let pErr = false, den = false, pClr = false;
+const pm = (n) => (n.ax ? 1 : 0) | (n.a || n.rt || n.rtV > 0 ? 2 : 0) | (n.b || n.lt ? 4 : 0) | (n.rb ? 8 : 0) | (n.y ? 16 : 0) | (n.lb || n.x ? 32 : 0);
 export function pollGamepads() {
   I.padPress = false;
   let pads;
   try {
-    const get = navigator.getGamepads;
-    if (get && globalThis.document?.featurePolicy?.allowsFeature('gamepad') !== false) pads = get.call(navigator);
-  } catch (error) {
-    if (error?.name !== 'SecurityError' && !padError) { console.error(error); padError = true; }
+    const g = navigator.getGamepads;
+    if (g && globalThis.document?.featurePolicy?.allowsFeature('gamepad') !== false) pads = g.call(navigator);
+  } catch (err) {
+    if (err?.name !== 'SecurityError' && !pErr) { console.error(err); pErr = true; }
   }
-  if (!pads) denied = true;
-  if (padClear && pads) {
-    for (const p of pads) if (p && p.connected && !padsSeen.has(p.index)) padsSeen.set(p.index, null);
-    padClear = false;
-  }
-  for (const device of padsSeen.values()) if (device) device.seen = false;
+  if (!pads) den = true;
+  if (pClr && pads) { for (const p of pads) if (p?.connected && !ps.has(p.index)) ps.set(p.index, null); pClr = false; }
+  for (const d of ps.values()) if (d) d.seen = false;
   let any = false;
-  const pad = { steer: 0, push: false, pushV: 0, brake: false, hop: false, back: false, item: false };
+  const pad = zPad();
   for (const p of pads || []) {
-    if (!p || !p.connected) continue;
+    if (!p?.connected) continue;
     const b = (i) => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5));
     const ax = stickCurve(p.axes[0]) || (b(14) ? -1 : b(15) ? 1 : 0);
-    const rtV = p.buttons[7] && p.buttons[7].value > PAD_TRIGGER_DEAD ? Math.min(1, p.buttons[7].value) : p.buttons[7] && p.buttons[7].pressed ? 1 : 0;
-    const device = padsSeen.get(p.index);
-    const prev = device?.prev || {};
-    const now = { a: b(0), b: b(1), x: b(2), y: b(3), lb: b(4), rb: b(5), lt: b(6), rt: b(7), start: b(9), up: b(12) || p.axes[1] < -0.6, down: b(13) || p.axes[1] > 0.6, left: b(14) || p.axes[0] < -0.6, right: b(15) || p.axes[0] > 0.6 };
-    const used = ax !== 0 || Object.values(now).some(Boolean);
-    if (!device && (denied || device === null) && (used || rtV)) continue;
-    const edges = device || { menu: {} };
+    const bt = p.buttons[7], rtV = bt && bt.value > PAD_TRIGGER_DEAD ? Math.min(1, bt.value) : bt?.pressed ? 1 : 0;
+    const d = ps.get(p.index), pv = d?.prev || {};
+    const nw = { a: b(0), b: b(1), x: b(2), y: b(3), lb: b(4), rb: b(5), lt: b(6), rt: b(7), start: b(9), up: b(12) || p.axes[1] < -0.6, down: b(13) || p.axes[1] > 0.6, left: b(14) || p.axes[0] < -0.6, right: b(15) || p.axes[0] > 0.6 };
+    const used = ax !== 0 || Object.values(nw).some(Boolean);
+    if (!d && (den || d === null) && (used || rtV)) continue;
+    const ed = d || { menu: {}, lk: 0 };
+    nw.rtV = rtV; nw.ax = ax;
+    const lk = (ed.lk = (ed.lk || 0) & pm(nw));
     if (used) { any = true; I.last = 'gamepad'; }
     // S5-29: a button or a hard stick push is a gesture that can start the sound
-    if (Object.values(now).some(Boolean)) I.padPress = true;
-    const screenOpen = !!globalThis.document?.body?.dataset?.screen;
-    if (!screenOpen) {
-      pad.steer = ax || pad.steer; pad.push = pad.push || now.a || now.rt; pad.pushV = Math.max(pad.pushV, now.a ? 1 : rtV); pad.brake = pad.brake || now.b || now.lt;
-      pad.hop = pad.hop || now.rb; pad.back = pad.back || now.y; pad.item = pad.item || now.lb || now.x;
-      if ((now.lb || now.x) && !(prev.lb || prev.x)) edges.itemP = true;
-      if (now.rb && !prev.rb) edges.hopP = true;
-      if ((now.a && !prev.a) || (rtV > .5 && !(prev.rtV > .5))) edges.pushP = true;
+    if (Object.values(nw).some(Boolean)) I.padPress = true;
+    if (!scr()) {
+      if (!(lk & 1)) pad.steer = ax || pad.steer;
+      if (!(lk & 2)) { pad.push ||= nw.a || nw.rt; pad.pushV = Math.max(pad.pushV, nw.a ? 1 : rtV); if ((nw.a && !pv.a) || (rtV > .5 && !(pv.rtV > .5))) ed.pushP = true; }
+      if (!(lk & 4)) pad.brake ||= nw.b || nw.lt;
+      if (!(lk & 8)) { pad.hop ||= nw.rb; if (nw.rb && !pv.rb) ed.hopP = true; }
+      if (!(lk & 16)) pad.back ||= nw.y;
+      if (!(lk & 32)) { pad.item ||= nw.lb || nw.x; if ((nw.lb || nw.x) && !(pv.lb || pv.x)) ed.itemP = true; }
     }
-    now.rtV = rtV;
-    if (now.start && !prev.start) edges.pauseP = true;
-    const m = edges.menu;
-    if (now.up && !prev.up) m.up = true; if (now.down && !prev.down) m.down = true;
-    if (now.left && !prev.left) m.left = true; if (now.right && !prev.right) m.right = true;
-    if (now.a && !prev.a) m.ok = true; if (now.b && !prev.b) m.cancel = true;
-    edges.seen = true;
-    edges.prev = now;
-    padsSeen.set(p.index, edges);
+    if (nw.start && !pv.start) ed.pauseP = true;
+    const m = ed.menu;
+    for (const k of ['up', 'down', 'left', 'right']) if (nw[k] && !pv[k]) m[k] = true;
+    if (nw.a && !pv.a) m.ok = true; if (nw.b && !pv.b) m.cancel = true;
+    ed.seen = true; ed.prev = nw; ps.set(p.index, ed);
   }
-  for (const [index, device] of padsSeen) if (device && !device.seen) padsSeen.set(index, null);
+  for (const [i, d] of ps) if (d && !d.seen) ps.set(i, null);
   I.pad = pad;
   return any;
 }
 
 // Touch: the left half of the screen is a steering pad (drag left/right from where the thumb lands); the right
 // side has hold buttons. Acts on pointer events (touch and pen), never on synthesized clicks.
-let touchEls = null;
-const contacts = new Map();
-export function initTouch(zone, btns) {
+let tEl = null, stRb = false;
+const ct = new Map(), EV = ['pointerup', 'pointercancel', 'lostpointercapture'];
+const spanOf = (z) => Math.max(1, Math.min(z.clientWidth * 0.42, Math.max(60, z.clientWidth * 0.22)));
+export function initTouch(z, btns) {
   const t = I.touch;
   let x0 = 0;
-  touchEls = { zone, btns };
-  zone.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || t.id != null || document.body.dataset.screen) return;
-    e.preventDefault(); t.id = e.pointerId; x0 = e.clientX; t.steer = 0;
-    try { zone.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ }
-    I.last = 'touch'; recompute();
+  ct.clear();
+  t.id = null; t.steer = 0; stRb = false; t.push = t.brake = t.hop = t.item = false;
+  tEl = { z, btns };
+  z.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || t.id != null || scr()) return;
+    e.preventDefault(); t.id = e.pointerId; x0 = e.clientX; t.steer = 0; stRb = false;
+    try { z.setPointerCapture(e.pointerId); } catch {}
+    I.last = 'touch'; rec();
   });
-  zone.addEventListener('pointermove', (e) => {
+  z.addEventListener('pointermove', (e) => {
     if (e.pointerId !== t.id) return;
-    const span = Math.min(zone.clientWidth * .42, Math.max(60, zone.clientWidth * .22));
-    t.steer = Math.max(-1, Math.min(1, (e.clientX - x0) / span));
+    const sp = spanOf(z);
+    if (stRb) { x0 = e.clientX - t.steer * sp; stRb = false; return; }
+    t.steer = Math.max(-1, Math.min(1, (e.clientX - x0) / sp));
     if (Math.abs(t.steer) < 0.08) t.steer = 0;
-    zone.style.setProperty('--steer', t.steer.toFixed(2));
-    recompute();
+    z.style?.setProperty?.('--steer', t.steer.toFixed(2));
+    rec();
   });
-  const end = (e) => { if (e.pointerId !== t.id) return; t.id = null; t.steer = 0; zone.style.setProperty('--steer', '0'); recompute(); };
-  zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end); zone.addEventListener('lostpointercapture', end);
+  const end = (e) => { if (e.pointerId !== t.id) return; t.id = null; t.steer = 0; stRb = false; z.style?.setProperty?.('--steer', '0'); rec(); };
+  for (const ev of EV) z.addEventListener(ev, end);
   const hold = (el, key, edge) => {
     if (!el) return;
+    const ids = new Set();
+    ct.set(el, { key, edge, ids });
     el.addEventListener('pointerdown', (e) => {
-      if (contacts.has(el) || el.disabled || document.body.dataset.screen) return;
-      contacts.set(el, e.pointerId);
-      e.preventDefault(); el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (err) { /* ok */ } t[key] = true; if (edge) I[edge] = true; I.last = 'touch'; recompute(); });
-    const off = e => {
-      if (contacts.get(el) !== e.pointerId) return;
-      contacts.delete(el);
-      if (e.type === 'pointercancel' && edge) I[edge] = false;
-      el.classList.remove('on'); t[key] = false; recompute();
+      if (el.disabled || scr() || ids.has(e.pointerId)) return;
+      const had = ids.size > 0;
+      ids.add(e.pointerId);
+      e.preventDefault(); el.classList?.add?.('on'); try { el.setPointerCapture(e.pointerId); } catch {}
+      t[key] = true; if (edge && (!had || edge === 'pushP')) I[edge] = true; I.last = 'touch'; rec();
+    });
+    const off = (e) => {
+      if (!ids.delete(e.pointerId) || ids.size > 0) return;
+      if (e.type !== 'pointerup' && edge) I[edge] = false;
+      el.classList?.remove?.('on'); t[key] = false; rec();
     };
-    el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off);
+    for (const ev of EV) el.addEventListener(ev, off);
   };
   hold(btns.push, 'push', 'pushP'); hold(btns.brake, 'brake'); hold(btns.hop, 'hop', 'hopP'); hold(btns.item, 'item', 'itemP');
+}
+
+// Keep valid active touch contacts across rotation/resize and rebase steering anchor without a turn jump.
+export function rebaseTouch() {
+  if (scr()) { releaseTouch(); return; }
+  const t = I.touch;
+  if (tEl) {
+    const z = tEl.z;
+    if (t.id != null) { if (z.clientWidth > 0) stRb = true; else { t.id = null; t.steer = 0; stRb = false; z.style?.setProperty?.('--steer', '0'); } }
+    for (const [el, m] of ct) if (el.disabled || (el.getClientRects && !el.getClientRects().length)) { m.ids.clear(); el.classList?.remove?.('on'); t[m.key] = false; }
+  }
+  rec();
 }
 
 // Let go of every touch control at once (the Android Back guard: the system took the swipe, so its pointer may never come up).
 export function releaseTouch() {
   clearDriveEdges();
-  const t = I.touch;
-  t.id = null; t.steer = 0; t.push = false; t.brake = false; t.hop = false; t.item = false;
-  contacts.clear();
-  if (touchEls) {
-    touchEls.zone.style.setProperty('--steer', '0');
-    for (const el of Object.values(touchEls.btns)) if (el) el.classList.remove('on');
+  const t = I.touch, sid = t.id, rel = [];
+  t.id = null; t.steer = 0; stRb = false; t.push = t.brake = t.hop = t.item = false;
+  for (const [el, m] of ct) { for (const id of m.ids) rel.push([el, id]); m.ids.clear(); el.classList?.remove?.('on'); }
+  if (tEl) {
+    tEl.z.style?.setProperty?.('--steer', '0');
+    if (sid != null) rel.push([tEl.z, sid]);
+    for (const el of Object.values(tEl.btns)) el?.classList?.remove?.('on');
   }
-  recompute();
+  for (const [el, id] of rel) { try { el.releasePointerCapture?.(id); } catch {} }
+  rec();
+}
+
+// Flush driving holds/edges and require neutral on currently held pad controls before accepting new driving input,
+// while leaving menu/pause navigation functional.
+export function neutralizeDrive() {
+  keys.clear(); clearDriveEdges(); I.pad = zPad();
+  for (const d of ps.values()) if (d?.prev) d.lk = (d.lk || 0) | pm(d.prev);
+  releaseTouch();
 }
 
 export function releaseAllInputs() {
-  keys.clear();
-  I.pauseP = false;
+  keys.clear(); I.pauseP = false;
   for (const k in I.menu) I.menu[k] = false;
-  I.pad = { steer: 0, push: false, pushV: 0, brake: false, hop: false, back: false, item: false };
-  I.padPress = false;
-  padClear = true;
-  for (const idx of padsSeen.keys()) padsSeen.set(idx, null);
+  I.pad = zPad(); I.padPress = false; pClr = true;
+  for (const i of ps.keys()) ps.set(i, null);
   releaseTouch();
 }
 
 // Copy the intent for one fixed step. Edges are consumed.
 export function readIntent() {
-  const p = I.pad || {};
-  const brake = I.brake || !!p.brake;
-  const rawPush = I.push ? 1 : p.pushV || 0;
+  const p = I.pad || {}, brake = I.brake || !!p.brake, rawPush = I.push ? 1 : p.pushV || 0;
   let hopP = !!I.hopP, itemP = !!I.itemP, pushP = !!I.pushP;
-  for (const e of padsSeen.values()) if (e) {
-    itemP ||= !!e.itemP; pushP ||= !!e.pushP; hopP ||= !!e.hopP;
-  }
-  const out = { steer: I.steer || p.steer || 0, push: I.autoPush ? (brake ? 0 : 1) : rawPush, rawPush, pushP, brake, hop: I.hop || !!p.hop || hopP, hopP, back: I.back || !!p.back, item: itemP, asked: true };
+  for (const e of ps.values()) if (e) { itemP ||= !!e.itemP; pushP ||= !!e.pushP; hopP ||= !!e.hopP; }
+  const hopHeld = I.hop || !!p.hop;
+  const out = { steer: I.steer || p.steer || 0, push: I.autoPush ? (brake ? 0 : 1) : rawPush, rawPush, pushP, brake, hop: hopHeld || hopP, hopHeld, hopP, back: I.back || !!p.back, item: itemP, asked: true };
   clearDriveEdges();
   return out;
 }
 export function clearDriveEdges() {
   I.pushP = I.itemP = I.hopP = false;
-  for (const e of padsSeen.values()) if (e) e.pushP = e.itemP = e.hopP = false;
+  for (const e of ps.values()) if (e) e.pushP = e.itemP = e.hopP = false;
 }
 export function consumeMenu() {
   const m = { ...I.menu };
   for (const k in I.menu) I.menu[k] = false;
-  for (const e of padsSeen.values()) if (e) { Object.assign(m, e.menu); e.menu = {}; }
+  for (const e of ps.values()) if (e) { Object.assign(m, e.menu); e.menu = {}; }
   return m;
 }
 export function consumePause() {
   let p = I.pauseP; I.pauseP = false;
-  for (const e of padsSeen.values()) if (e) { p ||= !!e.pauseP; e.pauseP = false; }
+  for (const e of ps.values()) if (e) { p ||= !!e.pauseP; e.pauseP = false; }
   return p;
 }

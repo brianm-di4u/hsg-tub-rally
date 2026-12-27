@@ -227,12 +227,13 @@ export const tests=[
         if(!i)t.expect(before.brake,'brake independent of steer');
         if(i===1)t.equal(await t.page.evaluate(()=>{const r=TR_APP.App.race;return r.karts[r.player].heldN;}),2,'one use');
         if(i===2)await t.game('resume');
-        await size(t,w,h);const after=await inspect();await send('touchCancel',[]);
+        await size(t,w,h);const kept=await inspect();await send('touchCancel',[]);await t.waitFrames(1);const after=await inspect();
         if(i===2)await t.game('pause');
-        t.log('rotation',JSON.stringify({w,h,lefty,mirror,before,after}));
-        t.equal([after.knob,after.buttons],['0',0],'cancel and resize release');
-        if(i!==2)t.equal([after.tick,after.gal],[before.tick,before.gal],'same race');
-        else t.expect(after.tick>=before.tick,'live race survived');
+        t.log('rotation',JSON.stringify({w,h,lefty,mirror,before,kept,after}));
+        t.equal([kept.knob,kept.buttons],[before.knob,1],'valid contacts survive resize without turn jump');
+        t.equal([after.knob,after.buttons],['0',0],'real cancel releases all contacts');
+        if(i!==2)t.equal([kept.tick,kept.gal],[before.tick,before.gal],'same race');
+        else t.expect(kept.tick>=before.tick,'live race survived');
         await hud(t,'rotated');if(!mirror)await t.shot('rotate-'+w+'-'+lefty);
       }
     }

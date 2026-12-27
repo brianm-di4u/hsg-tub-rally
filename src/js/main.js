@@ -30,7 +30,7 @@ import { trackData, TRACK_BY_ID, TRACKS, builtIds } from './data/tracks.js';
 import { CUP_BY_ID } from './data/cups.js';
 import { TEAMS, TEAM_BY_ID, CLASSES } from './data/teams.js';
 import { haptic, setHaptics, stopHaptics } from './ui/haptics.js';
-import { initInput, initTouch, releaseTouch, releaseAllInputs, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, canSkipTipCode, READING_SCREENS, I as INPUT } from './ui/input.js';
+import { initInput, initTouch, rebaseTouch, releaseTouch, neutralizeDrive, releaseAllInputs, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, canSkipTipCode, READING_SCREENS, I as INPUT } from './ui/input.js';
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
@@ -163,11 +163,11 @@ async function boot() {
   motionQuery?.addEventListener ? motionQuery.addEventListener('change', applyMotion) : motionQuery?.addListener?.(applyMotion);
   A.audioState = audioState;
   initTouch($('#touch-steer'), { push: $('#t-push'), brake: $('#t-brake'), hop: $('#t-hop'), item: $('#t-item') });
-  $('#t-pause').onclick = () => togglePause(true);
+  $('#t-pause').onclick = () => { if (!A.glLost && !A.hostHold) togglePause(true); };
   A.backGuard = initBackGuard({ live: backGuardLive, caught: backCaught });
   initTouchMode();
   A.hud.el.skipB.onclick = () => skipReady() && skipToResults();
-  window.addEventListener('resize', () => { releaseTouch(); A.renderer.resize(); });
+  window.addEventListener('resize', () => { rebaseTouch(); A.renderer.resize(); });
   // three.js re-creates its own resources after a lost context; suspend all live work until restored and resumed deliberately
   $('#gl').addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
@@ -556,7 +556,7 @@ export async function startRace(opts = {}, tx) {
       } catch { A.par = A.parView = null; }
     }
   }
-  A.cam.snap(); A.acc = 0; clearDriveEdges();
+  A.cam.snap(); A.acc = 0; neutralizeDrive();
   A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused; A.navStack = [];
   setScene('race'); A.screens.hide(); setMuffle(false); setIntensity(0); playScene(sceneFor(o));
   playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'));
@@ -594,7 +594,7 @@ function poseOf(k) { return { x: k.x, y: k.y, z: k.z, yaw: k.yaw }; }
 function setScene(name) { App.scene = name; document.body.dataset.scene = name; }
 
 function gotoTitle() {
-  cancelTx(); clrErr(); disarmResetSave(); resetWrongWay();
+  cancelTx(); clrErr(); disarmResetSave(); resetWrongWay(); neutralizeDrive();
   App.navStack = [];
   App.pendingFocus = null;
   App.scores?.clear();
@@ -650,7 +650,10 @@ function audioFrame(r, dt, live) {
 
 // A live race stops when the player leaves the page (tab switch, phone call, window blur); they resume it from the pause screen.
 function pauseRace() {
-  if (App.scene === 'race' && App.race && App.race.phase !== 'done' && !App.paused) togglePause(true);
+  if (App.scene === 'race' && App.race && App.race.phase !== 'done') {
+    if (!App.paused) togglePause(true);
+    else neutralizeDrive();
+  }
 }
 function restorePendingFocus() {
   const el = App.pendingFocus;
@@ -707,7 +710,7 @@ function backCaught() {
 // The Resume hold: the sim stands still, the camera and HUD live on, a 3-2-1 shows, and any key pressed meanwhile is forgotten.
 function resumeCountdown(dt) {
   App.resumeT = Math.max(0, App.resumeT - dt);
-  clearDriveEdges();
+  neutralizeDrive();
   const n = Math.ceil(App.resumeT / (RESUME_HOLD / 3) - 1e-6);
   if (!n && App.hud.el.call.classList.contains('resuming')) App.hud.clearCall();
   if (n > 0 && n !== App.resumeN) { App.resumeN = n; fl('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
@@ -739,23 +742,23 @@ function pauseGoalFor(r, o) {
 }
 
 function togglePause(force) {
-  if (App.scene !== 'race' || !App.race || App.race.phase === 'done') return;
-  App.paused = force ?? !App.paused;
-  if (App.paused) { resetWrongWay(); releaseTouch(); stopHaptics(); App.acc = 0; setMuffle(true); if (App.hud.el.call.classList.contains('resuming')) App.hud.clearCall(); }
-  else clearDriveEdges();
-  if (App.paused) {
-    App.resumeT = 0; App.navStack = [];
-    const bMe = App.race.battle && App.race.karts[App.race.player];
-    App.screens.app.battle = bMe;
-    App.screens.app.battleInfo = App.race.battle ? {
-      left: App.race.karts.filter((k) => !k.out).length,
-      gal: bMe ? bMe.water.gal : 0,
-      secs: Math.max(0, Math.ceil(App.race.battle.secs - Math.max(0, App.race.time))),
-    } : null;
-    App.screens.app.pauseGoal = pauseGoalFor(App.race, App.raceOpts);
-    App.pauseFact = App.raceOpts && App.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact();
-    show('pause', { fact: App.pauseFact });
-  } else { App.resumeT = RESUME_HOLD; App.resumeN = 0; App.last = 0; App.screens.hide(); }
+  const A = App, r = A.race;
+  if (A.scene !== 'race' || !r || r.phase === 'done') return;
+  const next = force ?? !A.paused;
+  if (!next && (A.glLost || A.hostHold)) return;
+  A.paused = next;
+  neutralizeDrive();
+  if (A.paused) {
+    resetWrongWay(); stopHaptics(); A.acc = 0; setMuffle(true);
+    if (A.hud.el.call.classList.contains('resuming')) A.hud.clearCall();
+    A.resumeT = 0; A.navStack = [];
+    const sa = A.screens.app, bMe = r.battle && r.karts[r.player];
+    sa.battle = bMe;
+    sa.battleInfo = r.battle ? { left: r.karts.filter((k) => !k.out).length, gal: bMe ? bMe.water.gal : 0, secs: Math.max(0, Math.ceil(r.battle.secs - Math.max(0, r.time))) } : null;
+    sa.pauseGoal = pauseGoalFor(r, A.raceOpts);
+    A.pauseFact = A.raceOpts && A.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact();
+    show('pause', { fact: A.pauseFact });
+  } else { A.resumeT = RESUME_HOLD; A.resumeN = 0; A.last = 0; A.screens.hide(); }
 }
 
 // courses that are built (data present) in registry order, with card info
