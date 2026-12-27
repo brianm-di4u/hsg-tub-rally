@@ -973,11 +973,12 @@ gl_FragColor=vec4(col,uA);
     this.water.visible = wp.live;
     this.setPart(WATER, 0, wp.y, 0, wp.rx, 0, wp.rz, wp.sx, 1, wp.sz);
     if (this.charge) {
-      const ch = k.drift ? k.charge || 0 : 0, w = Math.min(1, ch / WARM_T), h = Math.max(0, Math.min(1, (ch - WARM_T) / (HOT_T - WARM_T))), u = this.charge.material.uniforms;
+      const dr = !!(k.drift && k.state === 'run' && !k.finished);
+      const ch = dr ? k.charge || 0 : 0, w = Math.min(1, ch / WARM_T), h = Math.max(0, Math.min(1, (ch - WARM_T) / (HOT_T - WARM_T))), u = this.charge.material.uniforms;
       u.uFill.value = Math.min(1, ch / HOT_T);
-      u.uStage.value = k.drift ? (k.stage || (ch >= HOT_T ? 2 : ch >= WARM_T ? 1 : 0)) : 0;
+      u.uStage.value = dr ? (k.stage || (ch >= HOT_T ? 2 : ch >= WARM_T ? 1 : 0)) : 0;
       u.uCol.value.setRGB(0.3 + 0.67 * w + 0.03 * h, 0.7 + 0.28 * w - 0.43 * h, 1 - 0.58 * h);
-      u.uA.value = k.drift ? 0.94 : 0;
+      u.uA.value = dr ? 0.94 : 0;
       this.charge.visible = u.uA.value > 0.01 && u.uFill.value > 0.01;
     }
     // the marker stays upright whatever the tub's lean and drift: undo the body rotation, then spin about the vertical
