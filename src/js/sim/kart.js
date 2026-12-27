@@ -125,10 +125,10 @@ export function stepKart(k, inp, track, dt, env = {}) {
   k.lastHop = !!inp.hop;
   if (hopPress && grounded && k.state === 'run') {
     k.vy = HOP_V; k.air = true; k.airT = 0;
-    // S1-09: for the player's own input (inp.asked, set by readIntent) the slide starts from the steer being asked for, not only from the
-    // smoothed one, which needs about two ticks to reach 0.25. The AI drivers keep the old gate: the stored par ghosts and the balance
-    // numbers were made with it
-    const lean = Math.abs(k.steer) > 0.25 ? k.steer : inp.asked && Math.abs(want) > 0.25 ? want : 0;
+    // S1-09 / W4-S2-02: for human input (inp.asked) a decisive current direction before assist (>0.25) beats residual smoothed steer;
+    // unasked drivers (AI, par ghosts, balance) keep the smoothed gate unchanged.
+    const raw = inp.rawSteer != null ? clamp(inp.rawSteer, -1, 1) : want;
+    const lean = inp.asked && Math.abs(raw) > 0.25 ? raw : Math.abs(k.steer) > 0.25 ? k.steer : 0;
     if (lean && k.vf > 8) { k.drift = Math.sign(lean); k.driftT = 0; k.charge = 0; k.stage = 0; k.stats_.drifts++; }
   }
   if (k.drift) {

@@ -26,6 +26,7 @@ function turnAhead(track, s, len) {
 export const ASSIST = { free: 0.25, gain: 1.6, max: 0.45 };
 export function assistSteer(track, k, inp, on) {
   if (!on || Math.abs(inp.steer) > ASSIST.free || k.air || k.state !== 'run') return inp;
+  if (inp.asked && inp.rawSteer === undefined) inp.rawSteer = inp.steer;
   const v = Math.max(0, k.vf), fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
   const aim = (s) => {
     const c = track.at(s), ln = track.a.line ? track.a.line[c.i] : 0;
