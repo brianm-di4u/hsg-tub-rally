@@ -144,7 +144,9 @@ export const tests=[
       t.expect(await t.page.locator('#t-brake.on').count()===1,'brake held before rotation');
       await size(t,h,w); await size(t,w,h);
       t.equal(await t.game('act','hash'),raceHash,'rotation preserves the race');
-      t.expect(!(await t.page.locator('.tb.on').count()),'rotation releases held control');
+      t.expect(await t.page.locator('#t-brake.on').count()===1,'valid held control survives rotation');
+      await t.page.dispatchEvent('#t-brake','pointercancel',{pointerId:9,pointerType:'touch',bubbles:true});
+      t.expect(!(await t.page.locator('.tb.on').count()),'real pointercancel releases held control');
       await hud(t,'rotated',guard);
       await t.game('setState',{kart:{held:'duck'}});
       await tap(t,'#t-item');const state=await t.game('step',1);
