@@ -560,7 +560,7 @@ export async function startRace(opts = {}, tx) {
       } catch { A.par = A.parView = null; }
     }
   }
-  A.cam.snap(); A.acc = 0; dropDrive();
+  A.cam.snap(); A.acc = 0; clrBuf(); releaseTouch();
   A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused; A.navStack = [];
   setScene('race'); A.screens.hide(); setMuffle(false); setIntensity(0); playScene(sceneFor(o));
   playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'));
