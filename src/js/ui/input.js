@@ -176,12 +176,12 @@ export function initTouch(z, btns) {
       e.preventDefault(); el.classList?.add?.('on'); try { el.setPointerCapture(e.pointerId); } catch {}
       t[key] = true; if (edge && (!had || edge === 'pushP')) I[edge] = true; I.last = 'touch'; rec();
     });
-    const off = (e) => {
+    const off = (ev) => (e) => {
       if (!ids.delete(e.pointerId) || ids.size > 0) return;
-      if (e.type !== 'pointerup' && edge) I[edge] = false;
+      if (ev !== 'pointerup' && edge) I[edge] = false;
       el.classList?.remove?.('on'); t[key] = false; rec();
     };
-    for (const ev of EV) el.addEventListener(ev, off);
+    for (const ev of EV) el.addEventListener(ev, off(ev));
   };
   hold(btns.push, 'push', 'pushP'); hold(btns.brake, 'brake'); hold(btns.hop, 'hop', 'hopP'); hold(btns.item, 'item', 'itemP');
 }
