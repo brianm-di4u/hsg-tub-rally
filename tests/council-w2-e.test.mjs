@@ -372,8 +372,10 @@ export const tests = [
       t.expect(k.drift !== 0, 'the new key (Z) starts a power slide: drift ' + k.drift);
       await t.page.keyboard.up('KeyZ'); await t.page.keyboard.up('ArrowRight'); await t.page.keyboard.up('ArrowUp');
       await t.game('act', 'menu', 'quit');
-      // Reset keys
+      // Reset keys (W5-S1-04: armed inline; first click warns, second click commits)
       await t.game('scene', 'settings'); await t.page.locator('button[data-act="controls"]').click(); await t.waitIdle(8000); await t.waitFrames(3);
+      await t.page.locator('button[data-act="rebindReset"]').click(); await t.waitFrames(2);
+      t.expect(/Press again/.test(await t.page.locator('button[data-act="rebindReset"]').textContent()), 'Reset keys arms on first press');
       await t.page.locator('button[data-act="rebindReset"]').click(); await t.waitFrames(3);
       sv = await readSave(t);
       t.expect(sv.settings.keys === null && /Shift or Space/.test(await t.page.locator('button[data-a="hop"]').textContent()), 'Reset keys restores the defaults');

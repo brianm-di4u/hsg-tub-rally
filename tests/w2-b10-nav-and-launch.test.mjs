@@ -387,7 +387,10 @@ export const tests = [
       t.equal(cap.a, 'push', 'Escape cancel restores focus to Push row');
       t.equal(cap.capturing, '0', 'capture cleared on Escape');
 
-      // Reset keys preserves saved cup
+      // Reset keys arms inline on first press and commits on second while preserving saved cup (W5-S1-04)
+      await t.page.locator('[data-act="rebindReset"]').click();
+      await t.waitFrames(2);
+      t.equal(await t.page.locator('[data-act="rebindReset"]').getAttribute('data-armed'), '1', 'Reset keys arms on first press');
       await t.page.locator('[data-act="rebindReset"]').click();
       await t.waitFrames(2);
       t.equal(await t.page.evaluate((ck) => localStorage.getItem(ck), CUP_KEY), cupRaw, 'Reset keys preserves saved cup');

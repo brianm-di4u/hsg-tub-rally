@@ -56,7 +56,8 @@ function inlineCss(file, seen = new Set()) {
       .replace(/;[ \t\n]*\}/g, '}')
       .replace(/,\s+/g, ',')
       .replace(/[ \t]*([>~])[ \t]*/g, '$1')
-      .replace(/([a-z0-9-])\s*:\s+/gi, '$1:');
+      .replace(/([a-z0-9-])\s*:\s+/gi, '$1:')
+      .replace(/([: ,(])0\.(\d)/g, '$1.$2');
     i = j;
   }
   return out.trim();
@@ -225,6 +226,34 @@ function stripLineComments(code) {
       if (dropAfter || dropBefore) { i = j; continue; }
       out += ' '; i = j; continue;
     }
+    if ((c === 't' && code.startsWith('true', i)) || (c === 'f' && code.startsWith('false', i))) {
+      const len = c === 't' ? 4 : 5, pv = out[out.length - 1] || '', af = code[i + len] || '';
+      if (!/[\w$.]/.test(pv) && !/[\w$]/.test(af)) {
+        const j = nextNonWs(i + len), nw = code[j] || '';
+        const ok = nw !== '.' && nw !== '(' && nw !== '[' && !(nw === '?' && code[j + 1] === '.') && code.slice(j, j + 2) !== '**'
+          && (nw !== ':' || pv === '?' || /\bcase$/.test(out.slice(-10).trimEnd())) && !/\bnew$/.test(out.slice(-10).trimEnd());
+        if (ok) {
+          if (/\b(?:return|throw|case|typeof|void|yield|await|else) $/.test(out.slice(-10))) out = out.slice(0, -1);
+          const v = c === 't' ? '0' : '1';
+          out += '!' + v; lastTok = v; i += len; continue;
+        }
+      }
+    }
+    if (c === ';' && code[nextNonWs(i + 1)] === '}' && lastTok && lastTok !== ':' && lastTok !== ';' && !/\b(?:else|do)$/.test(out.slice(-8))) {
+      let drop = lastTok !== ')';
+      if (!drop) {
+        let d = 0, k = out.length - 1, q = '';
+        for (; k >= 0 && out.length - k <= 240; k--) {
+          const ch = out[k];
+          if (q) { if (ch === q && out[k - 1] !== '\\') q = ''; continue; }
+          if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
+          if (ch === ')') d++;
+          else if (ch === '(' && --d === 0) break;
+        }
+        if (d === 0 && k >= 0 && !/\b(?:if|for|while|with)$/.test(out.slice(Math.max(0, k - 8), k).trimEnd())) drop = true;
+      }
+      if (drop) { i++; continue; }
+    }
     if (c === '0' && code[i + 1] === '.' && code[i + 2] >= '0' && code[i + 2] <= '9' && !/[\w$.]/.test(out[out.length - 1] || '')) {
       i++; continue;
     }
@@ -342,9 +371,11 @@ function bundleModules(entryFile) {
       const line = code.slice(0, stray.index).split('\n').length;
       throw new Error(`unsupported export form in ${where} (bundled line ${line}): ${stray[0].trim().slice(0, 80)}`);
     }
-    parts.push(`const ${id}=(()=>{${stripLineComments(code)}\nreturn{${exportsList.join(',')}};})();`);
+    const body = stripLineComments(code);
+    const sep = body.endsWith(';') ? '' : '\n';
+    parts.push(exportsList.length ? `const ${id}=(()=>{${body}${sep}return{${exportsList.join(',')}}})();` : `(()=>{${body}})();`);
   }
-  return parts.join('\n');
+  return parts.join('');
 }
 
 function build() {

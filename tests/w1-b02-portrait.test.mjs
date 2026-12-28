@@ -116,7 +116,7 @@ export const tests=[
       await tap(t,'[data-k='+k+'][data-v="'+v+'"]'); t.equal((await t.state()).settings[k],v,k+' set');
     }
     await act(t,'course'); await t.page.waitForSelector('#t-pause'); await tap(t,'#t-pause'); await menu(t,'pause');
-    await act(t,'quit'); await menu(t,'title');
+    await act(t,'quit'); await menu(t,'pause'); await act(t,'quit'); await menu(t,'title');
     await t.game('newGame',{paused:true,autoplay:true,laps:1,seed:3});
     await t.game('act','skipCountdown');
     await t.stepUntil(s=>s.race.phase==='done',{max:60*300,chunk:600,label:'finish'});

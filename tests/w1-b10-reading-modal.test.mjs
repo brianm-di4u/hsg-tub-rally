@@ -268,7 +268,10 @@ export const tests = [
       t.equal(escSeq[escSeq.length - 1].paused, true, 'race remains paused after held Escape');
       t.equal(escSeq[escSeq.length - 1].t, pausedTime, 'race time unchanged during held Escape');
 
-      // Quit to title, then verify Courses -> held Escape returns only 1 panel to Classes
+      // Quit to title (W5-S1-04: armed on live Pause -> second press commits), then verify Courses -> held Escape returns only 1 panel to Classes
+      await t.game('act', 'menu', 'quit');
+      await t.waitFrames(2);
+      t.equal((await t.state()).screen, 'pause', 'first quit on Pause arms inline without leaving');
       await t.game('act', 'menu', 'quit');
       await t.waitFrames(3);
       await t.game('act', 'menu', 'quick');

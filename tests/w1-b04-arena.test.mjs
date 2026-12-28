@@ -73,6 +73,9 @@ export const tests=[{
     t.expect(/Keep watching/.test(await dialog.innerText())&&!/10 gallons/.test(await dialog.innerText()),'leave or watch');
     await t.shot('watch-menu');
     if(mobile)await dialog.locator('[data-act=quit]').tap();else await dialog.locator('[data-act=quit]').press('Enter');
+    await t.waitFrames(2);
+    t.equal(await dialog.locator('[data-act=quit]').getAttribute('data-armed'),'1','live Water Fight quit arms on first press');
+    if(mobile)await dialog.locator('[data-act=quit]').tap();else await dialog.locator('[data-act=quit]').press('Enter');
     await t.page.waitForFunction(()=>__game.getState().screen==='title');
     t.expect(!(await t.state()).race?.results,'no settlement after leaving');
     for(const [place,ending,reduced] of [[8,'time',false],[3,'time',true],[3,'sole',false],[2,'sole',true],[1,'sole',true]]){

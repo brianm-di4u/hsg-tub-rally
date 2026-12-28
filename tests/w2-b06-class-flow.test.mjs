@@ -164,7 +164,9 @@ export const tests = [{
     t.equal(simCheck[1].classId, 'scald', 'Simulated semifinal uses chosen Scald class');
     t.equal(simCheck[1].tasks, simCheck[0].tasks, 'Simulated semifinal uses exact same ordered task plan');
 
-    // Quit to Title -> enter Water Fight -> verify classes picker -> choose Splash -> verify arena class & Pause
+    // Quit to Title (W5-S1-04: armed before active Final) -> enter Water Fight -> verify classes picker -> choose Splash -> verify arena class & Pause
+    await activate(t, '[data-act="quit"]');
+    t.equal(await t.page.locator('[data-act="quit"]').getAttribute('data-armed'), '1', 'active RowFinal Title quit arms on first press');
     await activate(t, '[data-act="quit"]');
     await t.page.waitForFunction(() => document.body.dataset.screen === 'title');
     await activate(t, '[data-act="battle"]');
@@ -185,7 +187,9 @@ export const tests = [{
     const battlePause = await t.page.locator('.panel.pause .sub').innerText();
     t.expect(/Splash.*Survive above 0\.2 gal/i.test(battlePause), 'Water Fight Pause shows Splash and survival stake: ' + battlePause);
 
-    // Quit to Title -> verify saved GP cup survived untouched, Daily stays Soak, Time Trial stays Scald, Quick retains 1 lap across Back
+    // Quit to Title (W5-S1-04: armed on live Pause) -> verify saved GP cup survived untouched, Daily stays Soak, Time Trial stays Scald, Quick retains 1 lap across Back
+    await activate(t, '[data-act="quit"]');
+    t.equal(await t.page.locator('[data-act="quit"]').getAttribute('data-armed'), '1', 'live Water Fight Pause quit arms on first press');
     await activate(t, '[data-act="quit"]');
     await t.page.waitForFunction(() => document.body.dataset.screen === 'title');
     const cupStill = await t.page.evaluate((ck) => JSON.parse(localStorage.getItem(ck) || 'null')?.id, CUP_KEY);

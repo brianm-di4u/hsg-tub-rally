@@ -45,6 +45,31 @@ function menuSound(b) {
 // focus lands on when it is let go, and a Space pressed in the first half second is not meant for the screen either.
 export const SPACE_GRACE = 500;
 
+// Shared inline arming policy for destructive menu actions (W5-S1-04).
+export function armSpec(act, c = {}) {
+  const live = c.screen === 'pause' && c.phase !== 'done', m = c.mode, pa = '? Press again', rt = ' and returns to Title.';
+  if (act === 'rebindReset' && c.screen === 'controls') return { label: 'Reset keys' + pa, note: 'Restores default driving keys. Saved progress stays.' };
+  if (act === 'quitCup' && (c.screen === 'results' || c.screen === 'standings')) return { label: 'Quit cup' + pa, note: c.hasCup ? 'Returns to Title. Saved cup stays on Continue.' : 'Leaves this cup' + rt };
+  if (act === 'restart' && live) {
+    if (m === 'timetrial') return null;
+    const w = m === 'gp' ? (c.hasCup ? `this race and restarts race ${(c.round || 0) + 1}. Earlier cup legs stay saved.` : 'this race and restarts race 1.')
+      : m === 'row' ? (c.exhibition ? 'this exhibition heat and restarts it.' : `this live ${c.rowLabel || 'heat'} and restarts it.`)
+      : c.daily ? "this Daily Race attempt and restarts today's race."
+      : m === 'battle' ? 'this Water Fight match and restarts it.'
+      : 'this live race and restarts from the grid.';
+    return { label: 'Restart race' + pa, note: 'Discards ' + w };
+  }
+  if (act === 'quit' && live) {
+    const note = m === 'gp' ? (c.hasCup ? 'Ends this race. Saved cup stays on Continue.' : 'Ends this race. Race 1 is not saved yet.')
+      : m === 'row' ? (c.exhibition ? 'Ends this exhibition' + rt : `Ends this live ${c.rowLabel || 'heat'} and discards the bracket.`)
+      : m === 'battle' ? (c.out ? 'Leaves before final placement points.' : 'Ends this Water Fight' + rt)
+      : `Ends this ${c.daily ? 'Daily Race attempt' : m === 'timetrial' ? 'Time Trial run' : 'live race'}${rt}`;
+    return { label: 'Quit to title' + pa, note };
+  }
+  if (act === 'quit' && c.screen === 'rowResult' && c.rowNext === 'rowFinal') return { label: 'Quit to title' + pa, note: 'Leaves the bracket before the Final' + rt };
+  return null;
+}
+
 export class Screens {
   constructor(root, app) {
     this.root = root;
@@ -53,14 +78,27 @@ export class Screens {
       if (root.contains(b) && b.matches('button, a[href]')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
     root.addEventListener('focusin', reveal);
+    root.addEventListener('focusout', (e) => { if (e.relatedTarget !== e.target) this.app.onArmLeave?.(e.target, e.relatedTarget); });
+    root.addEventListener('pointerdown', () => { this.pDown = true; }, true);
+    const endPtr = () => setTimeout(() => { this.pDown = false; this.app.onPtrUp?.(); }, 0);
+    window.addEventListener('pointerup', endPtr, true);
+    window.addEventListener('pointercancel', endPtr, true);
     window.addEventListener('resize', reveal);
     this.app = app;
     this.cur = null;
-    this.shownAt = 0; this.spaceDown = false; this.spaceCarry = false;
+    this.shownAt = 0; this.spaceDown = false; this.spaceCarry = false; this.enterDown = false; this.pDown = false;
     // in the capture phase, before the focused button's own key handling
-    window.addEventListener('keydown', (e) => { if (e.code === 'Space') { this.spaceDown = true; if (this.spaceBlocked()) e.preventDefault(); } }, true);
-    window.addEventListener('blur', () => { this.spaceDown = false; this.spaceCarry = false; });
-    window.addEventListener('keyup', (e) => { if (e.code === 'Space') { if (this.spaceBlocked()) e.preventDefault(); this.spaceDown = false; this.spaceCarry = false; } }, true);
+    window.addEventListener('keydown', (e) => {
+      this.pDown = false;
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') this.enterDown = true;
+      if (this.cur && e.repeat && /^(Enter|NumpadEnter|Space)$/.test(e.code)) { e.preventDefault(); return; }
+      if (e.code === 'Space') { this.spaceDown = true; if (this.spaceBlocked()) e.preventDefault(); }
+    }, true);
+    window.addEventListener('blur', () => { this.spaceDown = false; this.spaceCarry = false; this.enterDown = false; this.app.onConfirmUp?.(); });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') { this.enterDown = false; this.app.onConfirmUp?.(); }
+      if (e.code === 'Space') { if (this.spaceBlocked()) e.preventDefault(); this.spaceDown = false; this.spaceCarry = false; this.app.onConfirmUp?.(); }
+    }, true);
     // Keep Tab and Shift+Tab inside the active modal silently (zero audio cue).
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'Tab' || !this.cur) return;
@@ -116,6 +154,7 @@ export class Screens {
     if (ae && this.root.contains(ae) && ae.matches('button')) ae.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   show(name, data = {}) {
+    this.app.onDisarm?.();
     const p = this.root.firstElementChild;
     const applyScroll = (sc) => {
       if (!sc) return;
@@ -245,6 +284,7 @@ export class Screens {
     }
   }
   hide() {
+    this.app.onDisarm?.();
     this.entrance?.cancel(); this.entrance = null;
     this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen;
     setBgInert(false);
@@ -636,7 +676,7 @@ const TEMPLATES = {
       <canvas data-pixel="PAUSED" data-scale="6"></canvas>
       <p class="sub">${app.pauseGoal || (app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : `Survive above 0.2 gal · ${app.battleInfo ? `${app.battleInfo.left} left · ${Math.round(app.battleInfo.gal)} gal · ` : ''}Most water at 150 seconds wins.` : 'Goal: finish first, with 10 gallons or more.')}</p>
       ${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
-      <nav class="menu">${btn('resume', app.battle?.out ? 'Keep watching' : 'Resume', 'autofocus data-back')}${btn('restart', 'Restart race')}${btn('help', 'How to play')}${btn('settings', 'Settings')}${btn('quit', 'Quit to title')}</nav>
+      <nav class="menu">${btn('resume', app.battle?.out ? 'Keep watching' : 'Resume', 'autofocus data-back')}${app.soloTrial ? btn('restart', 'Restart race') : ''}${btn('help', 'How to play')}${btn('settings', 'Settings')}${app.soloTrial ? '' : btn('restart', 'Restart race')}${btn('quit', 'Quit to title')}</nav>
     </div>`,
   results: (app, { results, laps, trackName, gp, newRecord, mode, trial, daily, fact, custom }) => `
     <div class="panel results" role="dialog" aria-label="Race results">
@@ -866,7 +906,7 @@ ${rivalsHelp()}
       ${results.map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.dq ? '–' : r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${finishTime(r.time)}</td><td>${waterResult(r)}</td><td>${r.items}/4</td><td>${r.dq ? `<b class="dq">DQ: ${r.dq}</b>` : ''}</td></tr>`).join('')}
       </tbody></table>
       ${results.some(r => r.human && r.dq) ? `<div class="menu">${btn('rowRetry', 'Retry this heat')}</div>` : ''}
-      <nav class="menu row">${btn(next.act, next.label, 'autofocus')}${btn('quit', 'Title', 'data-back')}</nav>
+      <nav class="menu row">${btn(next.act, next.label, 'autofocus')}${btn('quit', 'Title', next.act === 'rowFinal' ? '' : 'data-back')}</nav>
     </div>`,
   awards: (app, { a, champion, division }) => `
     <div class="panel trophy awards" role="dialog" aria-label="Awards ceremony">

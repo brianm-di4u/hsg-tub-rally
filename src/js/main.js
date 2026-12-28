@@ -33,7 +33,7 @@ import { haptic, setHaptics, stopHaptics } from './ui/haptics.js';
 import { initInput, initTouch, rebaseTouch, releaseTouch, neutralizeDrive, releaseAllInputs, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, canSkipTipCode, READING_SCREENS, I as INPUT } from './ui/input.js';
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud, fmtTime } from './ui/hud.js';
-import { Screens } from './ui/screens.js';
+import { Screens, armSpec } from './ui/screens.js';
 import { availableTeam, loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
 import { initAudio, setAudio, wakeAudio, sfx, sfxPan, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
@@ -133,7 +133,14 @@ async function boot() {
   document.documentElement.classList.toggle('android', IS_ANDROID);
   await resumeSaves();
   A.save = loadSave(); A.saveProblem = saveProblem(); A.saveError = saveMessage(A.saveProblem);
-  const scrApp = { save: A.save, onMenu, cup: null, get glLost() { return A.glLost; }, get hostHold() { return A.hostHold; } };
+  const scrApp = {
+    save: A.save, onMenu, cup: null,
+    get glLost() { return A.glLost; }, get hostHold() { return A.hostHold; },
+    onArmLeave: (from, to) => { if (actArm?.btn === from && to !== from) disarmAction(false, !!A.screens.pDown); },
+    onPtrUp: () => clearDrop(),
+    onConfirmUp: () => { if (actArm) actArm.waitUp = false; },
+    onDisarm: () => { clearDrop(); disarmAction(); },
+  };
   A.screens = new Screens($('#screens'), scrApp);
   A.scores = connectScores(window, A.screens, { hold: setHostHold, isBlocked: () => !!A.glLost });
   A.loading++;
@@ -176,7 +183,7 @@ async function boot() {
   $('#gl').addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     A.glLost = true; A.last = 0; A.acc = 0;
-    resetWrongWay(); disarmResetSave(); dropAll(); stopHaptics();
+    resetWrongWay(); disarmAll(); dropAll(); stopHaptics();
     setAudioHold('gl', true);
     if (A.scene === 'race' && A.race && A.race.phase !== 'done' && !A.paused && !A.testPaused && !A.hostHold) pauseRace();
     showGlNotice('Graphics were interrupted. Waiting for the browser to restore them...');
@@ -194,7 +201,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => document.hidden ? onAway() : onBack());
   window.addEventListener('pagehide', e => { if (!e.persisted) leaveSave(); onAway(); });
   window.addEventListener('pageshow', () => { if (!document.hidden) onBack(); });
-  window.addEventListener('blur', () => { disarmResetSave(); dropAll(); if (!A.hostHold) pauseRace(); });
+  window.addEventListener('blur', () => { disarmAll(); dropAll(); if (!A.hostHold) pauseRace(); });
   installHooks(A, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(T), stepTierDown, setHostHold, dropDrive, backGuard: (o) => A.backGuard.state(o) });
   window.TR_APP = { App: A, KartView, setHostHold };
   // the finish ceremony and ambient motion
@@ -257,7 +264,10 @@ function onKey(e) {
   if (App.glLost || App.hostHold) return true;
   const c = curS();
   if (e.repeat && (e.code === 'Escape' || e.code === 'Backspace' || (c && /^(Enter|NumpadEnter|Space)$/.test(e.code)))) return true;
-  if (e.code === 'Escape' && !e.repeat && arm) { disarmResetSave(true); return true; }
+  if ((e.code === 'Escape' || e.code === 'Backspace') && !e.repeat) {
+    if (arm) { disarmResetSave(true); return true; }
+    if (disarmAction(true)) { sfx('confirm', true); return true; }
+  }
   if (App.capture && c === 'controls' && tch()) return tch().capture(e, App.capture, controlsScreen);
   if (c && !e.altKey && !e.metaKey && !e.ctrlKey) {
     const ae = document.activeElement;
@@ -507,7 +517,7 @@ export async function startRace(opts = {}, tx) {
     if (tx.onFail) return (tx.onFail(e), null);
     throw e;
   }
-  end(tx); clrErr(); disarmResetSave(); tx.commit?.(o); A.raceOpts = o; A.pendingFocus = null; A.scores?.clear(); setPreview(null);
+  end(tx); clrErr(); disarmAll(); tx.commit?.(o); A.raceOpts = o; A.pendingFocus = null; A.scores?.clear(); setPreview(null);
   if (window.TR_FINALE?.endPodium) window.TR_FINALE.endPodium();
   // C4-03: a race that held its frame rate with room to spare lets this scene be built one tier higher
   const up = A.governor.climb((A.save.settings.quality || 'auto') === 'auto');
@@ -598,7 +608,7 @@ function poseOf(k) { return { x: k.x, y: k.y, z: k.z, yaw: k.yaw }; }
 function setScene(name) { App.scene = name; document.body.dataset.scene = name; }
 
 function gotoTitle() {
-  cancelTx(); clrErr(); disarmResetSave(); resetWrongWay(); dropDrive();
+  cancelTx(); clrErr(); disarmAll(); resetWrongWay(); dropDrive();
   App.navStack = [];
   App.pendingFocus = null;
   App.scores?.clear();
@@ -617,6 +627,7 @@ function gotoTitle() {
   document.body.classList.remove('racing');
   App.hud.root.classList.remove('on');
   App.titleTeam = null; titleTub();
+  refreshCup();
   show('title'); showSaveStatus();
   setIntensity(0);
   playScene('town');
@@ -665,7 +676,7 @@ function restorePendingFocus() {
   App.pendingFocus = null;
   if (el.isConnected && typeof el.focus === 'function') foc(el);
 }
-function onAway() { resetWrongWay(); disarmResetSave(); dropAll(); if (!App.hostHold) pauseRace(); stopHaptics(); suspendAudio(); App.last = 0; App.acc = 0; }
+function onAway() { resetWrongWay(); disarmAll(); dropAll(); if (!App.hostHold) pauseRace(); stopHaptics(); suspendAudio(); App.last = 0; App.acc = 0; }
 function onBack() { if (document.hidden) return; App.last = 0; App.acc = 0; App.lastDraw = -1; applyMotion(); resumeAudio(); restorePendingFocus(); }
 
 // Independent hold for a mounted host/portal modal (W2-B18): freezes clocks, simulation, inputs and audio without
@@ -678,7 +689,7 @@ export function setHostHold(on, invoker) {
     A.hostFocus = invoker || document.activeElement || null;
     A.pendingFocus = null;
     A.acc = 0; A.last = 0;
-    resetWrongWay(); disarmResetSave(); dropAll(); stopHaptics();
+    resetWrongWay(); disarmAll(); dropAll(); stopHaptics();
     setAudioHold('host', true);
   } else {
     A.last = 0; A.acc = 0; A.lastDraw = -1;
@@ -702,7 +713,7 @@ function backGuardLive() {
 // Back); otherwise the race pauses (or stays paused: the pause menu's Back is Resume, which would restart a race the player
 // may be trying to leave) and the pause menu says how to leave. The next Back leaves the page.
 function backCaught() {
-  disarmResetSave();
+  disarmAll();
   dropAll();
   if (!backGuardLive()) return;
   const cur = App.screens.cur;
@@ -750,6 +761,7 @@ function togglePause(force) {
   if (A.scene !== 'race' || !r || r.phase === 'done') return;
   const next = force ?? !A.paused;
   if (!next && (A.glLost || A.hostHold)) return;
+  disarmAction();
   A.paused = next;
   dropDrive();
   if (A.paused) {
@@ -758,6 +770,7 @@ function togglePause(force) {
     A.resumeT = 0; A.navStack = [];
     const sa = A.screens.app, bMe = r.battle && r.karts[r.player];
     sa.battle = bMe;
+    sa.soloTrial = r.mode === 'timetrial';
     sa.battleInfo = r.battle ? { left: r.karts.filter((k) => !k.out).length, gal: bMe ? bMe.water.gal : 0, secs: Math.max(0, Math.ceil(r.battle.secs - Math.max(0, r.time))) } : null;
     sa.pauseGoal = pauseGoalFor(r, A.raceOpts);
     A.pauseFact = A.raceOpts && A.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact();
@@ -787,7 +800,53 @@ function setPreferences(settings) {
   applyPreferences();
   return App.saving;
 }
+let actArm = null, dropNote = null;
+const clearDrop = () => { dropNote?.remove(); dropNote = null; };
+function disarmAction(rf = false, hold = false) {
+  const a = actArm;
+  if (!a) return false;
+  actArm = null;
+  if (a.btn) { delete a.btn.dataset.armed; a.btn.removeAttribute('aria-describedby'); a.btn.textContent = a.label; }
+  if (hold && a.note?.isConnected) {
+    clearDrop();
+    a.note.removeAttribute('id'); a.note.removeAttribute('data-arm-note'); a.note.removeAttribute('role');
+    a.note.style.visibility = 'hidden';
+    dropNote = a.note;
+  } else { clearDrop(); a.note?.remove(); }
+  if (rf && a.btn?.isConnected) foc(a.btn);
+  return true;
+}
 const disarmResetSave = (rf = false) => { const a = arm; if (a) { arm = null; a.r?.(rf); } };
+const disarmAll = () => { disarmResetSave(); clearDrop(); disarmAction(); };
+function tryArm(act) {
+  const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
+  const spec = armSpec(act, {
+    screen: curS(), mode: r?.mode, phase: r?.phase, daily: !!App.raceOpts?.daily,
+    rowLabel: r?.row?.label, exhibition: !!App.raceOpts?.exhibition, out: !!me?.out,
+    hasCup: !!savedCup(), round: App.gp?.round ?? 0, rowNext: qs('[data-act="rowFinal"]') ? 'rowFinal' : '',
+  });
+  clearDrop();
+  if (!spec) { disarmAction(); return false; }
+  const b = qs(`[data-act="${act}"]`);
+  if (!b) { disarmAction(); return false; }
+  if (actArm && actArm.btn === b && actArm.act === act) {
+    if (actArm.waitUp) return true;
+    disarmAction();
+    return false;
+  }
+  disarmAction();
+  const label = b.textContent;
+  b.dataset.armed = '1';
+  b.textContent = spec.label;
+  const note = el('p', 'arm-note', spec.note, { id: 'arm-note', 'data-arm-note': '', role: 'status' });
+  b.setAttribute('aria-describedby', 'arm-note');
+  const row = b.closest('.menu.row');
+  if (row) row.before(note); else b.after(note);
+  actArm = { act, btn: b, label, note, waitUp: !!(App.screens?.enterDown || App.screens?.spaceDown) };
+  foc(b);
+  note.scrollIntoView?.({ block: 'nearest' });
+  return true;
+}
 const focusPanel = () => foc(qs('[autofocus],button:not([data-save-reset]):not([data-save-confirm]):not([data-save-cancel])'));
 
 function renderSaveStatus(focus) {
@@ -970,6 +1029,7 @@ function onMenu(act, data = {}) {
 }
 function selectMenu(act, data = {}) {
   const A = App, s = A.save, F = A.flow ||= {}, sa = A.screens.app, bc = builtCourses;
+  if (actArm && actArm.act !== act) disarmAction();
   switch (act) {
     case 'retryLoad': fail?.(); break;
     case 'battle': case 'row': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.row = null; A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
@@ -1042,7 +1102,7 @@ function selectMenu(act, data = {}) {
       retry(); break;
     }
     case 'rebind': A.capture = data.a; controlsScreen({ capture: data.a }); break;
-    case 'rebindReset': setPreferences({ keys: null }); controlsScreen({ msg: 'Keys are back to their defaults.' }); return A.saving;
+    case 'rebindReset': if (tryArm(act)) break; setPreferences({ keys: null }); controlsScreen({ msg: 'Keys are back to their defaults.' }); return A.saving;
     case 'settings': {
       const from = curS();
       A.capture = null; A.prevScreen = from;
@@ -1066,14 +1126,9 @@ function selectMenu(act, data = {}) {
     case 'resume': togglePause(false); break;
     case 'resetSave': persistSave({ reset: true, expected: data.expected }); break;
     // the day's race keeps its seed
-    case 'restart': go({ ...A.raceOpts, seed: A.raceOpts.daily ? A.raceOpts.seed : A.raceOpts.seed + 1 }); break;
-    // abandoning a cup needs a second, deliberate press; Back and Esc never reach this button
-    case 'quitCup': {
-      const b = qs('[data-act="quitCup"]');
-      if (b && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Quit cup? Press again'; break; }
-      A.gp = null; gotoTitle(); break;
-    }
-    case 'quit': A.gp = null; gotoTitle(); break;
+    case 'restart': if (tryArm(act)) break; go({ ...A.raceOpts, seed: A.raceOpts.daily ? A.raceOpts.seed : A.raceOpts.seed + 1 }); break;
+    // abandoning a live attempt or cup needs a second, deliberate press; Back and Esc disarm without quitting
+    case 'quitCup': case 'quit': if (tryArm(act)) break; A.gp = null; gotoTitle(); break;
     case 'set': {
       let v = data.v;
       if (v === 'true') v = true; else if (v === 'false') v = false; else if (data.k === 'hudScale' || data.k === 'volume' || data.k === 'musicVol') v = +v;
@@ -1449,7 +1504,7 @@ function frameStep(t) {
     if (INPUT.padPress) { INPUT.padPress = false; wakeAudio(); }
     const m = consumeMenu();
     if (consumePause() && pauseKeyLive()) togglePause();
-    else if (curS()) A.screens.nav(m);
+    else if (curS()) { if (m.cancel && disarmAction(true)) sfx('confirm', true); else A.screens.nav(m); }
     else if (m.ok && skipReady()) skipToResults();
   }
   const raceHeld = A.scene === 'race' && (!!A.paused || A.resumeT > 0);
