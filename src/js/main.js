@@ -135,6 +135,7 @@ async function boot() {
   A.save = loadSave(); A.saveProblem = saveProblem(); A.saveError = saveMessage(A.saveProblem);
   const scrApp = {
     save: A.save, onMenu, cup: null,
+    get flow() { return A.flow; }, set flow(v) { A.flow = v; },
     get glLost() { return A.glLost; }, get hostHold() { return A.hostHold; },
     onArmLeave: (from, to) => { if (actArm?.btn === from && to !== from) disarmAction(false, !!A.screens.pDown); },
     onPtrUp: () => clearDrop(),
@@ -913,9 +914,23 @@ function persistSave(intent) {
     // Retire only our own stale warning; leave later lap/boost callouts intact.
     if (A.hud.el.call.textContent === 'Changes not saved · kept in this tab') fl('Changes saved', '', 1.4);
   }
+  if (!txA && (cur === 'courses' || cur === 'cups')) show(cur, (cur === 'courses' ? courseView : cupView)({ keepNotes: true }));
   return res;
 }
 const showSaveStatus = () => { if (curS() && !qs('[data-save-status]') && (App.saveError || sn?.s === curS())) renderSaveStatus(); };
+
+function activeFlow(F = App.flow || {}, trial = F.mode === 'timetrial', pin = false) {
+  const st = App.save.settings, o = {
+    classId: trial ? 'scald' : (CLASSES[F.classId] ? F.classId : lastClass()),
+    team: availableTeam(App.save, F.team || App.save.lastTeam),
+    laps: F.laps ?? st.raceLaps, items: F.items ?? (st.raceItems !== false), rivals: F.rivals ?? st.raceRivals,
+    mirror: !!(App.save.unlocked.mirror && (F.mirror ?? st.mirror === true)),
+  };
+  if (pin) Object.assign(F, o);
+  return o;
+}
+const courseView = (x = {}) => { const F = App.flow || {}, trial = x.trial ?? F.mode === 'timetrial'; return { list: builtCourses(), trial, ...activeFlow(F, trial), ...x }; };
+const cupView = (x = {}) => ({ built: builtCourses().map((c) => c.id), ...activeFlow(App.flow, false), ...x });
 
 const ASYNC = /^(nextRace|cup|cupNew|course|dailyGo|rowStart|badge|rowFinal|rowRetry|restart|teamOk|cls|controls|retryLoad)$/;
 const STAY = /^(raceOpt|raceSetup|mirror|helpAll|locked|rebind|rebindReset|set|resetSave|fanVote)$/;
@@ -953,7 +968,7 @@ function teamMode(st, tx) {
       show('rowIntro', { team: st.team, classId: st.classId, bracket: b, choosing: true });
     }, 'Rules of the Row', RMSG, () => teamMode(st), tx);
   }
-  if (st.mode === 'timetrial') return txGo(() => ensurePar(), () => { pushBookmark(st.from); show('courses', { list: builtCourses(), trial: true }); }, 'Time Trial par targets', TMSG, () => teamMode(st), tx);
+  if (st.mode === 'timetrial') return txGo(() => ensurePar(), () => { pushBookmark(st.from); show('courses', courseView({ trial: true, team: st.team, classId: 'scald' })); }, 'Time Trial par targets', TMSG, () => teamMode(st), tx);
   return (end(tx), Promise.resolve(null));
 }
 function popNav() {
@@ -970,6 +985,8 @@ function popNav() {
     if (fr.screen === 'title') { titleTub(); show('title', { focus: fr.focus, scroll: fr.scroll, back: true }); return; }
     if (fr.screen === 'teams') { showTeams(F.team || fr.team, true, { focus: fr.focus || '.tcard.sel', scroll: fr.scroll, back: true }); return; }
     if (fr.screen === 'classes') { show('classes', { focus: F.choice || fr.focus || `[data-id="${F.classId || lastClass()}"]`, scroll: fr.scroll, back: true }); return; }
+    if (fr.screen === 'courses') { show('courses', courseView({ focus: fr.focus, scroll: fr.scroll, back: true })); return; }
+    if (fr.screen === 'cups') { show('cups', cupView({ focus: fr.focus, scroll: fr.scroll, back: true })); return; }
     if (fr.screen === 'pause') { show('pause', { fact: A.pauseFact ?? fr.fact, focus: fr.focus, scroll: fr.scroll, back: true }); return; }
     if (fr.screen === 'settings') { show('settings', { focus: fr.focus, scroll: fr.scroll, back: true }); return; }
     show(fr.screen, { ...(fr.data || {}), focus: fr.focus, scroll: fr.scroll, back: true });
@@ -990,24 +1007,23 @@ function onMenu(act, data = {}) {
   if (!ASYNC.test(act) && !STAY.test(act)) { cancelTx(); clrErr(); }
   const A = App;
   if (act === 'teamOk') return ltx((tx) => {
-    const F = A.flow ||= {}; A.screens.app.flow = F; persistSave({ lastTeam: F.team });
+    const F = A.flow ||= {}; persistSave({ lastTeam: F.team });
     // A sibling may have replaced this profile since the preview opened.
     if (A.save.lastTeam !== F.team) { end(tx); showTeams(A.save.lastTeam, true); return null; }
     const from = makeBookmark('.tcard.sel');
-    if (F.mode === 'timetrial') return { mode: F.mode, team: F.team, classId: 'scald', from };
+    if (F.mode === 'timetrial') { activeFlow(F, true, true); return { mode: F.mode, team: F.team, classId: 'scald', from }; }
     end(tx); pushBookmark(from); show('classes', { focus: F.choice || `[data-id="${F.classId || lastClass()}"]` }); return null;
   }, teamMode);
   if (act === 'cls') return ltx((tx) => {
     const F = A.flow ||= {}, cid = data.id;
-    A.screens.app.flow = F;
     if (!CLASSES[cid] || !A.save.unlocked.classes.includes(cid)) return (end(tx), null);
     F.choice = `[data-id="${cid}"]`; F.classId = cid; persistSave({ lastClass: cid });
     if (availableTeam(A.save, F.team) !== F.team) { end(tx); showTeams(A.save.lastTeam, true); return null; }
     const from = makeBookmark(`[data-id="${cid}"]`);
     if (F.mode === 'battle' || F.mode === 'row') return { mode: F.mode, team: F.team, classId: F.classId, from };
-    end(tx); pushBookmark(from);
-    if (F.mode === 'gp') show('cups', { built: builtCourses().map((c) => c.id) });
-    else show('courses', { list: builtCourses(), trial: F.mode === 'timetrial' });
+    end(tx); pushBookmark(from); activeFlow(F, F.mode === 'timetrial', true);
+    if (F.mode === 'gp') show('cups', cupView());
+    else show('courses', courseView({ trial: F.mode === 'timetrial' }));
     return null;
   }, teamMode);
   if (act === 'cup' || act === 'cupNew') return ltx((tx) => {
@@ -1018,8 +1034,8 @@ function onMenu(act, data = {}) {
     const kept = savedCup();
     if (kept && (act === 'cup' || !sameCup(kept, F.replace))) { F.replace = kept; end(tx); show('replaceCup', { id: cup.id, keptName: kept.name, done: kept.round + 1, of: kept.tracks.length, newName: cup.name }); return null; }
     const tracks = cup.tracks.filter((tid) => builtIds().includes(tid));
-    return tracks.length ? { cup, tracks, kept, team: F.team, classId: F.classId } : (end(tx), null);
-  }, (st, tx) => go({ mode: 'gp', track: st.tracks[0], team: st.team, classId: st.classId, seed: (Math.random() * 1e9) | 0 }, {
+    return tracks.length ? { cup, tracks, kept, ...activeFlow(F, false) } : (end(tx), null);
+  }, (st, tx) => go({ mode: 'gp', track: st.tracks[0], team: st.team, classId: st.classId, mirror: st.mirror, seed: (Math.random() * 1e9) | 0 }, {
     f: TRACK_BY_ID[st.tracks[0]]?.name || st.cup.name, d: 'Saved cup intact. Retry or go Back.', retry: () => onMenu(act, data),
     commit() { A.gp = { id: cupId(), expected: st.kept, eligible: true, cup: st.cup.id, name: st.cup.name, tracks: st.tracks, round: 0, table: {} }; (A.flow ||= {}).replace = null; },
   }, tx));
@@ -1030,11 +1046,11 @@ function onMenu(act, data = {}) {
   return selectMenu(act, data);
 }
 function selectMenu(act, data = {}) {
-  const A = App, s = A.save, F = A.flow ||= {}, sa = A.screens.app, bc = builtCourses;
+  const A = App, s = A.save, F = A.flow ||= {}, sa = A.screens.app;
   if (actArm && actArm.act !== act) disarmAction();
   switch (act) {
     case 'retryLoad': fail?.(); break;
-    case 'battle': case 'row': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.row = null; A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
+    case 'battle': case 'row': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.row = null; A.flow = { mode: act, team: s.lastTeam, classId: lastClass() }; showTeams(s.lastTeam); break;
     case 'rowStart': go({ mode: 'row', track: 'bathhouse-row', team: F.team, heatTeams: A.row.bracket.semis.find((p) => p.includes(F.team)), tasks: A.row.bracket.tasks, label: 'Semifinal', round: 'semifinal', classId: A.row.classId || F.classId, seed: A.row.seed }, { f: 'Rules of the Row' }); break;
     case 'badge': go({ mode: 'row', track: 'bathhouse-row', team: BADGE_TEAMS.includes(F.team) ? F.team : 'engine-six', heatTeams: BADGE_TEAMS, stops: false, label: 'Battle of the Badge', exhibition: true, classId: A.row?.classId || F.classId }, { f: 'Battle of the Badge' }); break;
     case 'rowIntroBack': A.scores?.clear(); show('rowIntro', { team: F.team, classId: A.row?.classId || F.classId, bracket: A.row.bracket, choosing: !A.row?.heats?.length }); break;
@@ -1049,7 +1065,7 @@ function selectMenu(act, data = {}) {
       break;
     }
     case 'fanVote': A.row.vote = data.id; showRowAwards(); qs('[data-act="fanVote"][aria-pressed="true"]')?.focus(); break;
-    case 'gp': case 'quick': case 'timetrial': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.flow = sa.flow = { mode: act, team: s.lastTeam, classId: act === 'timetrial' ? 'scald' : lastClass() }; sa.setupOpen = null; showTeams(s.lastTeam); break;
+    case 'gp': case 'quick': case 'timetrial': pushBookmark(makeBookmark(`[data-act="${act}"]`)); A.flow = { mode: act, team: s.lastTeam, classId: act === 'timetrial' ? 'scald' : lastClass() }; sa.setupOpen = null; showTeams(s.lastTeam); break;
     case 'daily': pushBookmark(makeBookmark('[data-act="daily"]')); show('daily', dailyView()); break;
     case 'dailyGo': {
       const p = A.dailyOffer;
@@ -1059,18 +1075,20 @@ function selectMenu(act, data = {}) {
     }
     case 'records': pushBookmark(makeBookmark('[data-act="records"]')); show('records', recordsView()); break;
     case 'team': showTeams(data.id); break;
-    case 'course':
-      // P-N06: the Quick Race setup
+    case 'course': {
+      // P-N06: the Quick Race setup (pinned from active flow, immune to sibling preference writes)
+      const q = activeFlow(F);
       go(F.mode === 'timetrial'
-        ? { mode: 'timetrial', count: 1, track: data.id, team: F.team, classId: 'scald' }
-        : { mode: 'quick', count: s.settings.raceRivals + 1, laps: s.settings.raceLaps, noItems: s.settings.raceItems === false, track: data.id, team: F.team, classId: F.classId });
+        ? { mode: 'timetrial', count: 1, track: data.id, team: q.team, classId: 'scald', mirror: q.mirror }
+        : { mode: 'quick', count: q.rivals + 1, laps: q.laps, noItems: !q.items, mirror: q.mirror, track: data.id, team: q.team, classId: q.classId });
       break;
+    }
     case 'nextRace': {
       const g = A.gp;
       if (!g || g.recorded !== g.round || g.round + 1 >= g.tracks.length) break;
       const r = g.round + 1;
       // S1-19: the grid follows the standings
-      go({ mode: 'gp', track: g.tracks[r], team: A.raceOpts?.team || g.team, classId: A.raceOpts?.classId || g.classId, seed: (A.raceOpts?.seed ?? g.seed ?? 0) + 17, rivals: g.rivals, order: gpRows().map((x) => x.team) }, { commit() { g.round = r; } });
+      go({ mode: 'gp', track: g.tracks[r], team: A.raceOpts?.team || g.team, classId: A.raceOpts?.classId || g.classId, mirror: A.raceOpts?.mirror, seed: (A.raceOpts?.seed ?? g.seed ?? 0) + 17, rivals: g.rivals, order: gpRows().map((x) => x.team) }, { commit() { g.round = r; } });
       break;
     }
     case 'standingsGo': showStandings(); break;
@@ -1079,21 +1097,25 @@ function selectMenu(act, data = {}) {
     // the laps, items and rivals chips under the Quick Race course list
     case 'raceOpt': {
       const v = data.v === 'true' ? true : data.v === 'false' ? false : +data.v;
+      activeFlow(F, false, true);
+      if (data.k === 'raceLaps') F.laps = v; else if (data.k === 'raceItems') F.items = v; else if (data.k === 'raceRivals') F.rivals = v;
       setPreferences({ [data.k]: v });
-      show('courses', { list: bc(), trial: false, focus: `[data-act="raceOpt"][data-k="${data.k}"][data-v="${data.v}"]` });
+      show('courses', courseView({ trial: false, focus: `[data-act="raceOpt"][data-k="${data.k}"][data-v="${data.v}"]` }));
       return A.saving;
     }
     // C4-14: the Race setup button opens and closes the chips on a phone
     case 'raceSetup':
       sa.setupOpen = qs('.setup-toggle')?.getAttribute('aria-expanded') !== 'true';
-      show('courses', { list: bc(), trial: false, focus: '[data-act="raceSetup"]' }); break;
+      show('courses', courseView({ trial: false, focus: '[data-act="raceSetup"]' })); break;
     // the Mirror switch on the course and cup screens
     case 'mirror':
       if (!s.unlocked.mirror) break;
-      setPreferences({ mirror: data.v === 'true' });
+      activeFlow(F, F.mode === 'timetrial', true);
+      F.mirror = data.v === 'true';
+      setPreferences({ mirror: F.mirror });
       curS() === 'cups'
-        ? show('cups', { built: bc().map((c) => c.id), focus: `[data-act="mirror"][data-v="${data.v}"]` })
-        : show('courses', { list: bc(), trial: F.mode === 'timetrial', focus: `[data-act="mirror"][data-v="${data.v}"]` });
+        ? show('cups', cupView({ focus: `[data-act="mirror"][data-v="${data.v}"]` }))
+        : show('courses', courseView({ focus: `[data-act="mirror"][data-v="${data.v}"]` }));
       return A.saving;
     case 'help': pushBookmark(makeBookmark('[data-act="help"]')); sa.helpAll = false; show('help'); break;
     case 'helpAll': sa.helpAll = !sa.helpAll; show('help', { focus: '[data-act="helpAll"]' }); break;
@@ -1121,7 +1143,7 @@ function selectMenu(act, data = {}) {
       setPreview(null);
       A.gp = { ...c, expected: c, recorded: c.round, eligible: c.eligible === true && !!c.runId && !c.id.startsWith('legacy-') };
       A.raceOpts = { team: c.team, classId: c.classId, seed: c.seed };
-      A.flow = sa.flow = { mode: 'gp', team: c.team, classId: c.classId };
+      A.flow = { mode: 'gp', team: c.team, classId: c.classId };
       A.scores?.resume(A.gp, A.raceOpts);
       showStandings(); break;
     }
@@ -1151,7 +1173,7 @@ function simulateHeat(teams, label, tasks, classId = 'soak', seed = null, round 
 }
 function heatWinner(h) { return h.results.find(r => r.eligible)?.team || null; }
 function onHeatDone(r) {
-  if (!App.flow || App.flow.mode !== 'row') App.flow = App.screens.app.flow = { mode: 'row', team: App.raceOpts.team, classId: r.classId };
+  if (!App.flow || App.flow.mode !== 'row') App.flow = { mode: 'row', team: App.raceOpts.team, classId: r.classId };
   if (!App.row) {
     const b = makeBracket(TEAMS.find((t) => t.id === App.flow.team).div, App.flow.team, makeRng(r.seed));
     b.classId = r.classId; b.seed = r.seed;
@@ -1466,7 +1488,7 @@ function settleRace(r) {
       if (A.trialResult?.medalNew) sfx('cheer');
       if (intent.leg) recordGp(intent.leg);
       if (r.mode === 'row') { setTimeout(() => { if (A.race === r) onHeatDone(r); }, window.__TEST__ ? 0 : 1200); return; }
-      setTimeout(() => { if (A.race !== r) return; show('results', { results: r.results, laps: r.laps, trackName: A.track.name, gp: r.mode === 'gp', newRecord: A.newRecord, mode: r.mode, trial: A.trialResult, daily: A.dailyResult, fact: nextFact(), custom: custom && !A.raceOpts.daily && r.mode === 'quick' }); if (A.newRecord || A.trialResult?.medalNew) sfx('record'); }, window.__TEST__ ? 0 : A.skipped ? 300 : 1500);
+      setTimeout(() => { if (A.race !== r) return; show('results', { results: r.results, laps: r.laps, trackName: A.track.name, classId: r.classId, gp: r.mode === 'gp', newRecord: A.newRecord, mode: r.mode, trial: A.trialResult, daily: A.dailyResult, fact: nextFact(), custom: custom && !A.raceOpts.daily && r.mode === 'quick' }); if (A.newRecord || A.trialResult?.medalNew) sfx('record'); }, window.__TEST__ ? 0 : A.skipped ? 300 : 1500);
     });
   }
 }

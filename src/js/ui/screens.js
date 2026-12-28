@@ -288,14 +288,19 @@ export class Screens {
         if (target) { target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
         return;
       }
+      const bind = (n) => n.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
+      const om = p.querySelector('.mirror-row'), nm = draft.content.querySelector('.mirror-row');
+      if (om && nm && !!om.querySelector('[data-act="mirror"]') !== !!nm.querySelector('[data-act="mirror"]')) { om.replaceWith(nm); bind(nm); }
       const buttons = draft.content.querySelectorAll('[aria-pressed]');
-      p.querySelectorAll('[aria-pressed]').forEach((b,i) => {
+      p.querySelectorAll('[aria-pressed]').forEach((b, i) => {
         if (!buttons[i]) return;
         b.className = buttons[i].className;
         b.setAttribute('aria-pressed', buttons[i].getAttribute('aria-pressed'));
       });
-      p.querySelector('[data-menu-note]')?.remove();
-      p.querySelector('[data-load-error]')?.remove();
+      if (!data.keepNotes) {
+        p.querySelector('[data-menu-note]')?.remove();
+        p.querySelector('[data-load-error]')?.remove();
+      }
       if (name === 'settings') {
         this.setMotion(this.app.reducedMotion);
         p.querySelectorAll('.set-note').forEach(n => n.remove());
@@ -308,6 +313,18 @@ export class Screens {
         p.querySelector('.team-info').replaceWith(draft.content.querySelector('.team-info'));
         p.querySelector('[data-act=teamOk]').textContent = draft.content.querySelector('[data-act=teamOk]').textContent;
       }
+      if (name === 'courses' || name === 'cups') {
+        if (name === 'cups') { const os = p.querySelector('.sub'), ns = draft.content.querySelector('.sub'); if (os && ns) os.textContent = ns.textContent; }
+        for (const nc of draft.content.querySelectorAll('.ccard[data-id]')) {
+          const oc = p.querySelector(`.ccard[data-id="${nc.dataset.id}"]`);
+          if (!oc) continue;
+          if (oc.dataset.act !== nc.dataset.act) { oc.replaceWith(nc); nc.addEventListener('click', () => { menuSound(nc); this.app.onMenu(nc.dataset.act, nc.dataset); }); continue; }
+          const oe = oc.querySelector('em'), ne = nc.querySelector('em');
+          if (oe && ne && oe.textContent !== ne.textContent) oe.textContent = ne.textContent;
+          const ot = oc.querySelector('.tt'), nt = nc.querySelector('.tt');
+          if (ot && nt && ot.innerHTML !== nt.innerHTML) ot.innerHTML = nt.innerHTML;
+        }
+      }
       if (p.querySelector('.setup-toggle')) {
         const old = p.querySelector('.setup-toggle'), next = draft.content.querySelector('.setup-toggle');
         old.textContent = next.textContent;
@@ -319,8 +336,8 @@ export class Screens {
       applyScroll(savedScroll);
       const focusTarget = (data.focus && p.querySelector(data.focus)) || (p.contains(document.activeElement) ? document.activeElement : null);
       if (focusTarget && typeof focusTarget.focus === 'function') {
-        focusTarget.focus({ preventScroll: true });
-        if (focusTarget.matches('button')) focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (focusTarget !== document.activeElement) focusTarget.focus({ preventScroll: true });
+        if (!data.keepNotes && focusTarget.matches('button')) focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
       return;
     }
@@ -419,9 +436,22 @@ export class Screens {
 
 // a medal as a coloured disc with its name, so it reads without colour
 const medalChip = (m) => (m > 0 ? `<b class="medal m${m}">${MEDAL_NAMES[m]}</b>` : '');
+// Active course/cup selection: explicit view data and live flow take precedence over merged saved preferences (W6-P-N01).
+export function activeSel(app, d = {}, trial = false) {
+  const f = d.flow || app.flow, s = app.save.settings, rawC = d.classId ?? f?.classId;
+  const cid = trial ? 'scald' : CLASSES[rawC] ? rawC : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak';
+  return {
+    cid,
+    team: availableTeam(app.save, d.team ?? f?.team ?? app.save.lastTeam),
+    laps: d.laps ?? f?.laps ?? s.raceLaps,
+    items: d.items ?? f?.items ?? (s.raceItems !== false),
+    rivals: d.rivals ?? f?.rivals ?? s.raceRivals,
+    mirror: d.mirror ?? f?.mirror ?? (s.mirror === true),
+  };
+}
 // The Mirror switch under the course and cup cards: locked until a cup is won on Scald
-const mirrorRow = (app) => {
-  const ok = app.save.unlocked.mirror === true, on = ok && app.save.settings.mirror === true;
+const mirrorRow = (app, mirror) => {
+  const ok = app.save.unlocked.mirror === true, on = ok && (mirror != null ? !!mirror : app.save.settings.mirror === true);
   const chip = (v, label, cur) => `<button type="button" class="chip ${cur ? 'sel' : ''}" id="m-${v}" aria-labelledby="s-mirror m-${v}" data-act="mirror" data-v="${v}" aria-pressed="${cur}">${label}</button>`;
   return `<div class="set-row two mirror-row" role="group" aria-label="Mirror"><span id="s-mirror">Mirror</span>${ok ? chip('false', 'Off', !on) + chip('true', 'On', on) + '<small>Same course, left for right. Signs read backwards.</small>' : '<button type="button" class="chip" id="m-lk" aria-labelledby="s-mirror m-lk" data-act="locked" data-why="Win a cup on Scald to unlock Mirror." aria-disabled="true">Win a cup on Scald to unlock</button>'}</div>`;
 };
@@ -633,16 +663,17 @@ const cleanLegend = (results, gp) => (results || []).some((r) => r.clean && !r.h
 
 // P-N06: Quick Race setup under the course list: laps, items, rivals
 const RACE_LAPS = [1, 3, 5], RACE_RIVALS = [3, 7];
-function raceOptsRow(app) {
+function raceOptsRow(app, opt) {
   const s = app.save.settings;
+  const laps = opt?.laps ?? s.raceLaps, items = opt?.items ?? (s.raceItems !== false), rivals = opt?.rivals ?? s.raceRivals;
   const chip = (k, v, label, cur) => `<button type="button" class="chip ${cur ? 'sel' : ''}" id="ro-${k}-${v}" aria-labelledby="ro-${k} ro-${k}-${v}" data-act="raceOpt" data-k="${k}" data-v="${v}" aria-pressed="${cur}">${label}</button>`;
   const grp = (k, name, chips) => `<div class="opt-grp" role="group" aria-label="${name}"><b id="ro-${k}">${name}</b>${chips}</div>`;
   // C4-14: on a phone the three groups sit behind one "Race setup" button that says what is chosen, so the first course card is on
   // screen; where there is room (a wide, tall window) they stay open as before. The player's own choice holds while the screen is open.
   const open = app.setupOpen != null ? app.setupOpen : !(window.matchMedia && window.matchMedia('(max-width: 700px), (max-height: 640px)').matches);
-  const sum = `${s.raceLaps} ${s.raceLaps === 1 ? 'lap' : 'laps'} · Items ${s.raceItems === false ? 'off' : 'on'} · ${s.raceRivals} rivals`;
+  const sum = `${laps} ${laps === 1 ? 'lap' : 'laps'} · Items ${items ? 'on' : 'off'} · ${rivals} rivals`;
   const head = `<button type="button" class="chip setup-toggle" data-act="raceSetup" aria-expanded="${open}" aria-controls="race-opts">Race setup: ${sum}</button>`;
-  return `<div class="set-row race-setup">${head}<div id="race-opts" class="race-opts" ${open ? '' : 'hidden'}>${grp('raceLaps', 'Laps', RACE_LAPS.map((n) => chip('raceLaps', n, n, s.raceLaps === n)).join(''))}${grp('raceItems', 'Items', chip('raceItems', 'true', 'On', s.raceItems !== false) + chip('raceItems', 'false', 'Off', s.raceItems === false))}${grp('raceRivals', 'Rivals', RACE_RIVALS.map((n) => chip('raceRivals', n, n, s.raceRivals === n)).join(''))}</div></div>`;
+  return `<div class="set-row race-setup">${head}<div id="race-opts" class="race-opts" ${open ? '' : 'hidden'}>${grp('raceLaps', 'Laps', RACE_LAPS.map((n) => chip('raceLaps', n, n, laps === n)).join(''))}${grp('raceItems', 'Items', chip('raceItems', 'true', 'On', items) + chip('raceItems', 'false', 'Off', !items))}${grp('raceRivals', 'Rivals', RACE_RIVALS.map((n) => chip('raceRivals', n, n, rivals === n)).join(''))}</div></div>`;
 }
 
 // S4-05 / W2-S5-06: each course postcard shows its own sky, actual closed route silhouette, authorized local landmark/maneuver motif, and postmark
@@ -738,11 +769,11 @@ const TEMPLATES = {
       ${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
       <nav class="menu">${btn('resume', app.battle?.out ? 'Keep watching' : 'Resume', 'autofocus data-back')}${app.soloTrial ? btn('restart', 'Restart race') : ''}${btn('help', 'How to play')}${btn('settings', 'Settings')}${app.soloTrial ? '' : btn('restart', 'Restart race')}${btn('quit', 'Quit to title')}</nav>
     </div>`,
-  results: (app, { results, laps, trackName, gp, newRecord, mode, trial, daily, fact, custom }) => `
+  results: (app, { results, laps, trackName, classId, gp, newRecord, mode, trial, daily, fact, custom }) => `
     <div class="panel results" role="dialog" aria-label="Race results" aria-describedby="finish-summary">
       <canvas data-pixel="${app.banner || 'RESULTS'}" data-scale="6"></canvas>
       ${resultCard(results || [], mode, gp, trial, daily, custom, newRecord)}
-      ${mode === 'battle' ? '' : `<p class="sub">${trackName || ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record for the standard race' : ''}</p>`}
+      ${mode === 'battle' ? '' : `<p class="sub">${trackName || ''}${classId && CLASSES[classId] ? ' · ' + CLASSES[classId].name : ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record for the standard race' : ''}</p>`}
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th>${gp ? '<th>Pts</th>' : ''}</tr></thead><tbody>
       ${(results || []).map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.estimated ? '<small>Est.</small>' : ''}${finishTime(r.time)}</td><td>${waterResult(r)}${r.clean ? ' <b class="clean">CLEAN</b>' : ''}</td>${gp ? `<td>${r.points}</td>` : ''}</tr>`).join('')}
       </tbody></table>
@@ -871,15 +902,14 @@ ${rivalsHelp()}
       <nav class="menu">${Object.values(CLASSES).map((c, i) => `<button type="button" class="mbtn" data-act="${ok(c.id) ? 'cls' : 'locked'}" data-id="${c.id}" ${i === 1 ? 'autofocus' : ''} ${ok(c.id) ? '' : `data-why="${c.unlock || 'Win a cup'} to unlock ${c.name}." aria-disabled="true"`}>${c.name}${ok(c.id) ? '' : ` (${c.unlock || 'Win a cup'})`}<small class="cls-how">${c.how} Rivals at ${Math.round(c.ai * 100)}% pace.</small></button>`).join('')}${btn('back', 'Back', 'data-back')}</nav>
     </div>`;
   },
-  cups: (app, { built }) => {
-    const cid = CLASSES[app.flow?.classId] ? app.flow.classId : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak';
-    const tm = TEAM_BY_ID[availableTeam(app.save, app.flow?.team || app.save.lastTeam)];
+  cups: (app, d) => {
+    const sel = activeSel(app, d), tm = TEAM_BY_ID[sel.team];
     return `
     <div class="panel cups" role="dialog" aria-label="Choose a cup">
       <canvas data-pixel="CHOOSE A CUP" data-scale="4"></canvas>
-      <p class="sub">${tm.name} · ${CLASSES[cid].name} · 4-race cup</p>
-      ${mirrorRow(app)}
-      <div class="card-row">${CUPS.map((c, i) => { const n = c.tracks.filter((id) => built.includes(id)).length, open = app.save.unlocked.cups.includes(c.id); return `<button type="button" class="ccard" data-act="${n && open ? 'cup' : 'locked'}" data-id="${c.id}" ${i === 0 ? 'autofocus' : ''} ${open ? (n ? '' : 'data-why="Its courses are coming soon."') : `data-why="${c.unlock || 'Win a cup'} to unlock the ${c.name}." aria-disabled="true"`}><b>${c.name}</b><small>${c.blurb}</small><em>${!open ? `Locked: ${c.unlock || 'win a cup'}` : n ? `${n} of 4 courses ready` : 'courses coming soon'}</em></button>`; }).join('')}</div>
+      <p class="sub">${tm.name} · ${CLASSES[sel.cid].name} · 4-race cup</p>
+      ${mirrorRow(app, sel.mirror)}
+      <div class="card-row">${CUPS.map((c, i) => { const n = c.tracks.filter((id) => d.built.includes(id)).length, open = app.save.unlocked.cups.includes(c.id); return `<button type="button" class="ccard" data-act="${n && open ? 'cup' : 'locked'}" data-id="${c.id}" ${i === 0 ? 'autofocus' : ''} ${open ? (n ? '' : 'data-why="Its courses are coming soon."') : `data-why="${c.unlock || 'Win a cup'} to unlock the ${c.name}." aria-disabled="true"`}><b>${c.name}</b><small>${c.blurb}</small><em>${!open ? `Locked: ${c.unlock || 'win a cup'}` : n ? `${n} of 4 courses ready` : 'courses coming soon'}</em></button>`; }).join('')}</div>
       ${cupPoints()}
       <nav class="menu row">${btn('back', 'Back', 'data-back')}</nav>
     </div>`;
@@ -891,18 +921,17 @@ ${rivalsHelp()}
       <p class="sub long" id="rc-msg">Your ${keptName} is waiting after race ${done} of ${of}. Starting ${keptName === newName ? 'it again' : 'the ' + newName} replaces it.</p>
       <nav class="menu row">${btn('back', 'Keep my cup', 'autofocus data-back')}${btn('cupNew', 'Start new cup', `data-id="${id}"`)}</nav>
     </div>`,
-  courses: (app, { list, trial }) => {
-    const cid = CLASSES[app.flow && app.flow.classId] ? app.flow.classId : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak';
-    const tm = TEAM_BY_ID[availableTeam(app.save, app.flow?.team || app.save.lastTeam)];
-    const s = app.save.settings, isCustom = s.raceLaps !== 3 || s.raceItems === false || s.raceRivals !== 7;
+  courses: (app, d) => {
+    const { list, trial } = d, sel = activeSel(app, d, trial), cid = sel.cid, tm = TEAM_BY_ID[sel.team];
+    const isCustom = sel.laps !== 3 || !sel.items || sel.rivals !== 7;
     return `
     <div class="panel courses" role="dialog" aria-label="Choose a course">
       <canvas data-pixel="CHOOSE A COURSE" data-scale="4"></canvas>
       ${trial
         ? `<p class="sub trial-note">Time Trial runs at ${CLASSES.scald.name} speed with no items.</p><p class="sub mode-note">${tm.name} · 3 laps · Best lap compares flying laps (laps 2–3).</p>`
         : `<p class="sub mode-note">${tm.name} · ${CLASSES[cid].name} · ${isCustom ? 'Custom setup (no local standard record)' : `Standard race (counts for ${CLASSES[cid].name} records)`}</p>`}
-      ${mirrorRow(app)}
-      ${trial ? '' : raceOptsRow(app)}
+      ${mirrorRow(app, sel.mirror)}
+      ${trial ? '' : raceOptsRow(app, sel)}
       <div class="card-row">${list.map((t, i) => { const best = bestFor(app.save, t.id, cid), tt = (app.save.trial || {})[t.id], mt = medalTimes(t.id); return `<button type="button" class="ccard postcard" data-act="course" data-id="${t.id}" ${i === 0 ? 'autofocus' : ''}><span class="pc-pic" aria-hidden="true" style="--a:${(SKY[t.id] || SKY['hill-wheatley'])[0]};--b:${(SKY[t.id] || SKY['hill-wheatley'])[1]}">${coursePostcardSvg(t.id)}</span><b>${t.name}</b><small>${t.blurb || ''}</small><i class="fact">${factFor(t.id).t}</i><em>${Math.round(t.length || 0)} m lap${(window.TR_INFO || {})[t.id] && window.TR_INFO[t.id].real ? ` · real streets ${(window.TR_INFO[t.id].real / 1000).toFixed(1)} km, compressed` : ''}${trial ? '' : best ? ` · best ${fmtTime(best.race)}${best.lap ? ` · lap ${fmtTime(best.lap)}` : ''}${CLASSES[best.cls] ? ` (${CLASSES[best.cls].name})` : ''}` : ` · no ${CLASSES[cid].name} time yet`}</em>${trial ? `<span class="tt">${tt ? `${medalChip(tt.medal)} <span>Best ${fmtTime(tt.race)}${tt.lap ? ` · lap ${fmtTime(tt.lap)}` : ''}</span>` : '<span>No time set yet</span>'}${mt ? `<span class="tgt">Gold ${fmtTime(mt.gold)} · Silver ${fmtTime(mt.silver)} · Bronze ${fmtTime(mt.bronze)}</span>` : ''}</span>` : ''}</button>`; }).join('')}</div>
       <nav class="menu row">${btn('back', 'Back', 'data-back')}</nav>
     </div>`;

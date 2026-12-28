@@ -165,7 +165,7 @@ function stripLineComments(code) {
     }
     return k;
   };
-  const isStmtStart = () => !out || lastTok === ';' || lastTok === '{' || lastTok === '}' || lastTok === '\n';
+  const isStmtStart = () => !out || lastTok === ';' || lastTok === '{' || (lastTok === '}' && bStack._lastClosed === 'B') || lastTok === '\n';
   for (let i = 0; i < code.length;) {
     const c = code[i];
     if (c === '\n') {
@@ -174,11 +174,11 @@ function stripLineComments(code) {
         if (!lineComment) {
           const p2 = out.slice(-2);
           const j = nextNonWs(i + 1), nxt = code[j] || '';
-          if (nxt === '}' || nxt === ')' || nxt === ']' || nxt === ',' || nxt === ';'
+          if (nxt === '}' || nxt === ')' || nxt === ']' || nxt === ',' || nxt === ';' || (nxt === '.' && code[j + 1] !== '.')
             || lastTok === ';' || lastTok === '{' || lastTok === ',' || lastTok === '(' || lastTok === '[' || lastTok === '=' || lastTok === ':' || lastTok === '?' || p2 === '&&' || p2 === '||' || p2 === '??' || p2 === '=>') drop = true;
           else if (lastTok === '}') {
             if (/^(?:else|catch|finally)\b/.test(code.slice(j, j + 8))) drop = true;
-            else if (bStack._lastClosed === 'B' && /^(?:function|const|let|var|if|for|while|switch|try|return|class|throw|break|continue|do)\b/.test(code.slice(j, j + 10))) drop = true;
+            else if (bStack._lastClosed === 'B' && /^[A-Za-z_$]/.test(nxt)) drop = true;
           }
         }
         if (!drop) { out += c; lastTok = '\n'; if (pDepth === 0) cStack[cStack.length - 1] = null; }
@@ -353,7 +353,7 @@ function stripLineComments(code) {
     } else if (c === '}') {
       bStack._lastClosed = bStack.pop() || 'E';
       if (cStack.length > 1) cStack.pop();
-      if (pDepth === 0) cStack[cStack.length - 1] = null;
+      if (pDepth === 0 && bStack._lastClosed === 'B') cStack[cStack.length - 1] = null;
     }
     out += c;
     lastTok = c;
@@ -423,12 +423,36 @@ function bundleModules(entryFile) {
       deps.push(path.resolve(path.dirname(file), spec));
     });
     for (const d of deps) visit(d, [...stack, file]);
-    ids.set(file, '__m' + ids.size);
+    ids.set(file, '_' + ids.size);
     order.push(file);
   };
   visit(entryFile);
 
+  const used = new Map();
+  const markUse = (dep, name) => {
+    const cur = used.get(dep);
+    if (cur === '*') return;
+    if (name === '*') { used.set(dep, '*'); return; }
+    (cur || (used.set(dep, new Set()), used.get(dep))).add(name);
+  };
+  for (const file of order) {
+    read(file).replace(/^\s*import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"]\s*;?/gm, (m, what, spec) => {
+      const dep = path.resolve(path.dirname(file), spec);
+      what = what.trim();
+      if (/^\*\s+as\s+/.test(what)) return markUse(dep, '*');
+      const def = what.match(/^([\w$]+)\s*(?:,\s*(\{[\s\S]*\}))?$/);
+      let named = what.startsWith('{') ? what : null;
+      if (def) { markUse(dep, 'default'); named = def[2] || null; }
+      if (named) {
+        for (const s of named.replace(/[{}]/g, '').split(',').map((x) => x.trim()).filter(Boolean)) {
+          markUse(dep, s.split(/\s+as\s+/)[0].trim());
+        }
+      }
+    });
+  }
+
   const parts = [];
+  let inConst = false;
   for (const file of order) {
     const id = ids.get(file);
     let code = read(file);
@@ -450,7 +474,7 @@ function bundleModules(entryFile) {
       return out.join('');
     });
     code = code.replace(/^\s*import\s+['"]([^'"]+)['"]\s*;?/gm, '');
-    code = code.replace(/^(\s*)export\s+default\s+/m, (m, ws) => { exportsList.push('default: __default'); return `${ws}const __default = `; });
+    code = code.replace(/^(\s*)export\s+default\s+/m, (m, ws) => { exportsList.push('default:__default'); return `${ws}const __default = `; });
     const where = path.relative(srcDir, file);
     code = code.replace(/^(\s*)export\s+(const|let|var)(?=[\s{[])/gm, (m, ws, kw, off, all) => {
       exportsList.push(...declaredNames(all, off + m.length, where));
@@ -460,7 +484,7 @@ function bundleModules(entryFile) {
     code = code.replace(/^\s*export\s*\{([^}]*)\}\s*;?/gm, (m, list) => {
       for (const s of list.split(',').map((x) => x.trim()).filter(Boolean)) {
         const [a, b] = s.split(/\s+as\s+/);
-        exportsList.push(b ? `${b.trim()}: ${a.trim()}` : a.trim());
+        exportsList.push(b ? `${b.trim()}:${a.trim()}` : a.trim());
       }
       return '';
     });
@@ -469,10 +493,19 @@ function bundleModules(entryFile) {
       const line = code.slice(0, stray.index).split('\n').length;
       throw new Error(`unsupported export form in ${where} (bundled line ${line}): ${stray[0].trim().slice(0, 80)}`);
     }
+    const u = used.get(file);
+    const liveExports = u === '*' ? exportsList : u ? exportsList.filter((e) => u.has(e.split(':')[0])) : [];
     const body = stripLineComments(code);
     const sep = body.endsWith(';') ? '' : '\n';
-    parts.push(exportsList.length ? `const ${id}=(()=>{${body}${sep}return{${exportsList.join(',')}}})();` : `(()=>{${body}})();`);
+    if (liveExports.length) {
+      parts.push(`${inConst ? ',' : 'const '}${id}=(()=>{${body}${sep}return{${liveExports.join(',')}}})()`);
+      inConst = true;
+    } else {
+      if (inConst) { parts.push(';'); inConst = false; }
+      parts.push(`(()=>{${body}})();`);
+    }
   }
+  if (inConst) parts.push(';');
   return parts.join('');
 }
 
