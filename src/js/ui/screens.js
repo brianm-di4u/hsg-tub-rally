@@ -464,35 +464,63 @@ function heatCard(rows, next, stops) {
     : next.act === 'rowFinal' ? 'Into the final' : me.place === 1 ? 'Division champion' : 'Heat complete';
   return finishCard((me.dq ? 'DQ' : 'You #' + me.place) + (me.time == null ? '' : ' · ' + finishTime(me.time)), (me.dq || verdict) + ' · ' + stopTxt);
 }
-function cupCard(rows, final, round) {
-  const i = rows.findIndex(r => r.human), h = rows[i];
+const tkt = (n) => `${n || 0} ${(n || 0) === 1 ? 'ticket' : 'tickets'}`;
+const tname = (id) => TEAM_BY_ID[id]?.name || id;
+export function cupCard(rows, final, round) {
+  const i = rows.findIndex((r) => r.human), h = rows[i];
   if (!h) return '';
-  const tied = rows[1] && rows[1].points === rows[0].points && h.points === rows[0].points;
-  const cmp = i > 0 ? h : rows[1];
-  const status = final ? i === 0 ? 'Cup winner' : i < 3 ? 'Faucet trophy' : 'Outside the top three' : 'After race ' + round;
-  const rule = tied ? (rows[0].bribes || 0) === (cmp?.bribes || 0) ? ' · points and tickets tied' : ' · tickets decide the tie' : '';
-  return finishCard('You #' + (i + 1) + ' · ' + pts(h.points), status + rule);
+  const cmp = i > 0 && rows[i - 1].points === h.points ? (h.points === rows[0].points ? rows[0] : rows[i - 1])
+    : rows[i + 1]?.points === h.points ? rows[i + 1] : null;
+  const st = final ? (i === 0 ? 'Cup winner' : i < 3 ? 'Faucet trophy' : 'Outside the top three') : 'After race ' + round;
+  const rule = cmp ? ((cmp.bribes || 0) === (h.bribes || 0) ? ' · points and tickets tied' : ' · tickets decide the tie') : '';
+  return finishCard('You #' + (i + 1) + ' · ' + pts(h.points), st + rule);
 }
 
-function cupStanding(rows, round, rounds) {
+export function cupStanding(rows, round, rounds) {
   const me = rows.findIndex((r) => r.human), left = rounds - round;
-  if (me < 0 || !left) return '';
-  const gap = rows[0].points - rows[me].points;
-  const tied = !gap && rows[1] && rows[1].points === rows[0].points;
-  const cmp = me > 0 ? rows[me] : rows[1];
-  const t0 = rows[0].bribes || 0, tc = cmp?.bribes || 0;
-  const by = t0 > tc ? ` on tickets (${t0} vs ${tc})` : ' in grid order';
-  const state = tied ? 'Tied on points. ' + (me === 0 ? 'You lead' : TEAM_BY_ID[rows[0].team].name + ' lead') + by + '.'
-    : me === 0 ? (rows[1] ? `You lead by ${pts(rows[0].points - rows[1].points)}.` : 'You lead.') : `You are ${pts(gap)} behind the leader.`;
-  const podium = me > 2 && rows[2] ? ` Third place has ${rows[2].points}.` : '';
-  // Maximum swing in a full field is 11 (first, Clean) minus 1 (eighth) = 10 per leg.
-  const max = (POINTS[0] + 1 - POINTS[POINTS.length - 1]) * left;
-  const podReach = me > 2 && rows[2] && rows[2].points - rows[me].points <= max ? ' Aim for the top three.' : '';
-  const win = tied ? (me === 0 ? ' Keep collecting tickets or finish ahead to hold first.' : ' Finish ahead or win the ticket tie.')
-    : !me ? ''
-    : gap > max ? ` The lead is out of reach.${podReach}` : gap === max ? ' Only a tie on points is in reach. Collect tickets.'
-    : ` To catch ${TEAM_BY_ID[rows[0].team].name}, outscore them by more than ${pts(gap)}${me > 1 ? ' and pass the teams ahead' : ''} over the last ${left === 1 ? 'race' : left + ' races'}.`;
-  return `<p class="clean-note" role="status">${state}${podium}${win} ${left} ${left === 1 ? 'race' : 'races'} to go: the top three win a Faucet trophy.</p>`;
+  if (me < 0) return '';
+  const h = rows[me], r0 = rows[0], t0 = r0.bribes || 0, tMe = h.bribes || 0, lName = tname(r0.team);
+  const gap = r0.points - h.points, tiedTop = !gap && rows[1]?.points === r0.points;
+  const tieBy = (a, b) => (a > b ? `on tickets (${a} vs ${b})` : `(${a} tickets each, table order)`);
+  if (left <= 0) {
+    const ab = me > 0 && rows[me - 1].points === h.points ? rows[me - 1] : null;
+    const peer = tiedTop ? (me > 0 ? h : rows[1]) : ab || (rows[me + 1]?.points === h.points ? rows[me + 1] : null);
+    if (!peer) return '';
+    const tp = peer.bribes || 0;
+    const msg = tiedTop ? `Final tie on points: ${me === 0 ? 'you win' : lName + ' win'} ${tieBy(t0, tp)}.`
+      : ab ? `Final tie for ${ord(me)}: ${tname(ab.team)} ahead ${tieBy(tp, tMe)}.`
+      : `Final tie for ${ord(me + 1)}: you finish ahead of ${tname(peer.team)} ${tieBy(tMe, tp)}.`;
+    return `<p class="clean-note" role="status">${msg}</p>`;
+  }
+  const max = (POINTS[0] + 1 - POINTS[POINTS.length - 1]) * left, inter = me > 1 ? ' and pass crews ahead' : '';
+  const state = tiedTop ? `Tied on points. ${me === 0 ? 'You lead' : lName + ' lead'} ${tieBy(t0, (me > 0 ? h : rows[1]).bribes || 0)}.`
+    : me === 0 ? (rows[1] ? `You lead by ${pts(r0.points - rows[1].points)}.` : 'You lead.')
+    : `You are ${pts(gap)} behind the leader.`;
+  const pod = me > 2 && rows[2] ? ` Third place has ${rows[2].points}.` : '';
+  let win = '';
+  if (tiedTop) win = me === 0 ? ' Keep collecting tickets or finish ahead to hold first.' : ` Finish ahead or win the ticket tie${inter}.`;
+  else if (!me) {
+    const lead = rows[1] ? r0.points - rows[1].points : 0;
+    if (rows[1] && lead > max) win = ' You have clinched the cup.';
+    else if (rows[1] && lead === max) win = ' Only a tie on points can catch you; hold the ticket edge.';
+  } else if (gap > max) {
+    let g = me === 1 ? ' Hold 2nd for a Faucet trophy.' : me === 2 ? (rows[1].points - h.points <= max ? ' Hold top three or aim for 2nd.' : ' Hold 3rd for a Faucet trophy.') : '';
+    if (me > 2 && rows[2]) {
+      const pg = rows[2].points - h.points;
+      if (!pg) g = ` Tied for 3rd (${rows[2].bribes || 0} vs ${tMe} tickets): beat ${tname(rows[2].team)} or win tickets for top three.`;
+      else if (pg <= max) g = pg < max ? ` Aim for top three (${pts(pg)} back).` : ' Aim for top three (tie in reach; tickets decide).';
+      else {
+        const best = rows.findIndex((r, k) => k >= 3 && k < me && r.points - h.points <= max);
+        g = ` Top three out of reach; ${best >= 0 ? `aim for ${ord(best + 1)} (${rows[best].points - h.points === max ? 'tie on tickets' : pts(rows[best].points - h.points) + ' back'})` : `hold ${ord(me + 1)}`}.`;
+      }
+    }
+    win = ` First is out of reach (max ${pts(max)} swing).${g}`;
+  } else {
+    const tk = tMe > t0 ? `you lead tickets ${tMe} vs ${t0}` : tMe === t0 ? `tickets even, ${tMe} each` : `${lName} lead tickets ${t0} vs ${tMe}`;
+    win = gap === max ? ` Only a tie on points is in reach (max ${pts(max)} swing); ${tk}, so tickets decide${inter}.`
+      : ` Outscore ${lName} by ${pts(gap)} to tie (${tk}) or by ${pts(gap + 1)} to pass outright${inter} in ${left === 1 ? 'the last race' : left + ' races'}.`;
+  }
+  return `<p class="clean-note" role="status">${state}${pod}${win} ${left} ${left === 1 ? 'race' : 'races'} to go: the top three win a Faucet trophy.</p>`;
 }
 
 // the CLEAN badge in a rival's row, explained in text (it was a tooltip, which touch never shows)
@@ -786,7 +814,7 @@ ${rivalsHelp()}
       <p class="sub">${cupName} · after race ${round} of ${rounds}</p>
       ${unsaved ? '<p class="sub" role="status">This leg is only in this tab. The saved cup may have changed.</p>' : ''}
       <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Pts</th><th title="Points behind the leader">Gap</th><th>Clean</th></tr></thead><tbody>
-      ${rows.map((r, i) => `<tr class="${r.human ? 'me' : ''}"><td>${i + 1}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}${rows.some(o => o !== r && o.points === r.points) ? `<small> · ${r.bribes || 0} tickets</small>` : ''}</td><td>${r.points}</td><td>${i ? rows[0].points === r.points ? 'Tie' : '−' + (rows[0].points - r.points) : '–'}</td><td>${r.clean}</td></tr>`).join('')}
+      ${rows.map((r, i) => `<tr class="${r.human ? 'me' : ''}"><td>${i + 1}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}<small> · ${tkt(r.bribes)}</small></td><td>${r.points}</td><td>${i ? rows[0].points === r.points ? 'Tie' : '−' + (rows[0].points - r.points) : '–'}</td><td>${r.clean}</td></tr>`).join('')}
       </tbody></table>
       ${cupStanding(rows, round, rounds)}
       <p class="cup-rules"><b class="clean">CLEAN</b> = ${CLEAN_RULE}: one more point. Tickets break a tie.</p>
