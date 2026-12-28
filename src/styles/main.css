@@ -873,3 +873,5 @@ body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
 .hud-effects[data-thrust]:not([data-thrust=""])::after { content:''; position:absolute; left:6px; bottom:3px; height:4px; border-radius:2px }
 .hud-effects[data-thrust]:not([data-thrust=""])::before { right:6px; background:rgba(255,255,255,0.24) }
 .hud-effects[data-thrust]:not([data-thrust=""])::after { width:calc(var(--thrust, 0) * (100% - 12px)); background:#E9FBFF }
+.hud-effects[data-contact]:not([data-contact=""]) { border-color:#8FE4FF; box-shadow:inset 0 0 0 1px #102339 }
+

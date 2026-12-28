@@ -287,16 +287,24 @@ export class Hud {
     const bubbleOn = !me.out && me.bubbleT > 0;
     const jetOn = !me.out && me.boostT > 0 && me.boostKind === 'jet';
     const hoseOn = !me.out && me.hoseT > 0;
+    const activeRace = !me.out && !me.finished && race.phase === 'race';
+    const sprayHit = activeRace && !!me._sprayHit;
+    const hoseHit = activeRace && !!me._hoseHit;
+    const hoseDir = hoseHit ? ((this.mirror ? -1 : 1) * (me._hoseSide || 1)) : 0;
     const effects = [];
     if (protectedGrip) effects.push('Protected');
     if (bubbleOn) effects.push('Bubble ' + (Math.ceil(me.bubbleT * 10) / 10).toFixed(1) + 's');
     if (jetOn) effects.push('Jet ' + (Math.ceil(me.boostT * 10) / 10).toFixed(1) + 's');
     if (hoseOn) effects.push('Hose ' + (Math.ceil(me.hoseT * 10) / 10).toFixed(1) + 's');
     if (!me.out && me.shield > 0) effects.push('Guard ×' + me.shield);
+    if (sprayHit) effects.push('≈ Sprayed');
+    if (hoseHit) effects.push((hoseDir < 0 ? '◀ ' : '▶ ') + 'Hose shove');
     const effect = effects.join(' · ');
     if (effect !== L.effect) {
       L.effect = effect; el.effects.hidden = !effect; el.effects.textContent = effect;
     }
+    const contactKind = sprayHit && hoseHit ? 'both' : hoseHit ? 'hose' : sprayHit ? 'spray' : '';
+    if (contactKind !== L.contact) { L.contact = contactKind; el.effects.dataset.contact = contactKind; }
     const thrustKind = hoseOn ? 'hose' : jetOn ? 'jet' : '';
     const thrustFrac = hoseOn ? Math.min(1, me.hoseT / 3.6) : jetOn ? Math.min(1, me.boostT / 1.5) : 0;
     const thrustPct = Math.round(thrustFrac * 1000) / 1000;
@@ -311,10 +319,11 @@ export class Hud {
     const activeShield = me.held === 'loofah' && me.shield > 0 ? me.shield : 0;
     const uses = activeShield || me.heldN;
     const itemKey = (me.held || '') + ':' + (uses || 0) + (me.held === 'loofah' ? ':' + activeShield : '');
-    if (itemKey !== L.item || jetOn !== L.boost || hoseOn !== L.hose || L.layers !== me.shield || L.safe !== protectedGrip || L.bubble !== bubbleOn) {
-      L.safe = protectedGrip; L.bubble = bubbleOn; L.boost = jetOn; L.hose = hoseOn; L.layers = me.shield;
+    if (itemKey !== L.item || jetOn !== L.boost || hoseOn !== L.hose || L.layers !== me.shield || L.safe !== protectedGrip || L.bubble !== bubbleOn || L.sprayHit !== sprayHit || L.hoseHit !== hoseHit) {
+      L.safe = protectedGrip; L.bubble = bubbleOn; L.boost = jetOn; L.hose = hoseOn; L.layers = me.shield; L.sprayHit = sprayHit; L.hoseHit = hoseHit;
       el.itemStatus.textContent = [me.held ? ITEMS[me.held]?.name + (uses > 1 || me.held === 'jet3' || activeShield > 0 ? ' ×' + uses : '') : '',
-        protectedGrip ? 'Protected' : '', bubbleOn ? 'Bubble active' : '', jetOn ? 'Jet active' : '', hoseOn ? 'Hose active' : '', me.shield ? 'Guard ×' + me.shield : ''].filter(Boolean).join('. ');
+        protectedGrip ? 'Protected' : '', bubbleOn ? 'Bubble active' : '', jetOn ? 'Jet active' : '', hoseOn ? 'Hose active' : '', me.shield ? 'Guard ×' + me.shield : '',
+        sprayHit ? 'Sprayed' : '', hoseHit ? 'Hose shove' : ''].filter(Boolean).join('. ');
     }
     if (itemKey !== L.item) { L.item = itemKey; this.drawItem(me.held, uses, activeShield); }
     if (me.tickets !== L.tk) { L.tk = me.tickets; el.tk.textContent = me.tickets; el.tkL.textContent = me.tickets === 1 ? 'ticket' : 'tickets'; }

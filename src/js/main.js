@@ -1260,9 +1260,9 @@ function playerFeedback(me, events = me.events) {
     if (me.out && e.type !== 'drained') continue;
     if (e.type === 'drained') { releaseTouch(); $('#touch').style.display = 'none'; }
     if (e.type === 'jug') { sfx('splash'); fl('Fountain +' + e.gain.toFixed(1) + ' gal', 'lap'); }
-    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', taskMiss: 'bump', blocked: 'snap', drained: 'splash', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
+    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', taskMiss: 'bump', blocked: 'snap', drained: 'splash', sprayed: 'splash', hosed: 'bump', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
     // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage)
-    if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'taskMiss' ? 5 : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
+    if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'sprayed' ? false : e.type === 'hosed' ? 7 : e.type === 'taskMiss' ? 5 : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
     if (e.type === 'use') sfx(USE_CUE[e.item] || 'menu');
     // S1-14, S5-21, W2-P-N04: project alert through the same active damped camera bearing and Mirror as HUD
     if (e.type === 'incoming') {
@@ -1290,7 +1290,6 @@ function playerFeedback(me, events = me.events) {
     else if (e.type === 'blocked') fl('Blocked by your loofah!', 'lap', 1);
     else if (e.type === 'parry') fl(e.count > 1 ? `Swatted ${e.count} shots!` : 'Swatted away!', 'lap', 1);
     else if (e.type === 'scored') fl('Splash! Got one!', 'lap', 0.9);
-    else if (e.type === 'sprayed') fl('Getting soaked!', 'bad', 0.8);
   }
 }
 // Snapshot contact origin, slosh, and sim time so multi-step frames keep urgent bursts anchored at exact contact.
@@ -1371,6 +1370,7 @@ function settleRace(r) {
   if (!A._resultsShown) {
     A._resultsShown = true;
     resetWrongWay(); dropAll(); stopHaptics(); A.held = null; A.frameEvents.length = 0; $('#touch').style.display = 'none'; setIntensity(0);
+    for (const o of r.karts) { o._sprayHit = o._sprayed = o._hoseHit = o._hosed = false; o._hoseSide = 0; }
     if (tch()) tch().tipFinish();
     playTheme('results');
     const me = r.player >= 0 ? r.karts[r.player] : null;

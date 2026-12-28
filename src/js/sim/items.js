@@ -140,7 +140,10 @@ export function projectThreat(th, view, mirror = false) {
 
 export function stepItems(race, track, inputs, dt) {
   const S = race.items, rng = race.rng.items, karts = race.karts;
-  if (race.phase !== 'race') return;
+  if (race.phase !== 'race') {
+    for (const o of karts) { o._sprayHit = o._sprayed = o._hoseHit = o._hosed = false; o._hoseSide = 0; }
+    return;
+  }
   // pickups
   for (const b of S.bubbles) {
     if (!b.on) { b.t -= dt; if (b.t <= 0) b.on = true; continue; }
@@ -203,7 +206,7 @@ export function stepItems(race, track, inputs, dt) {
     }
   }
   // shields and sprays tick down (aggregate per target across all active sources so onsets fire once per episode)
-  const sprayedNow = new Set(), hosedNow = new Set();
+  const sprayedNow = new Set(), hosedNow = new Map();
   for (const k of karts) {
     if (retired(k)) continue;
     if (k.sprayT > 0) {
@@ -223,9 +226,10 @@ export function stepItems(race, track, inputs, dt) {
       for (const o of karts) {
         if (o === k || retired(o) || o.state === 'rescue' || o.state === 'circle' || o.bubbleT > 0 || o.hitImmune > 0 || !near(k, o, HOSE_R)) continue;
         const dx = o.x - k.x, dz = o.z - k.z, l = Math.hypot(dx, dz) || 1;
-        o.vl += ((dx / l) * -Math.cos(o.yaw) + (dz / l) * Math.sin(o.yaw)) * 8 * dt * 10;
+        const push = ((dx / l) * -Math.cos(o.yaw) + (dz / l) * Math.sin(o.yaw)) * 8 * dt * 10;
+        o.vl += push;
         removeWater(o.water, 1.5 * dt);
-        hosedNow.add(o);
+        hosedNow.set(o, (hosedNow.get(o) || 0) + push);
       }
     }
   }
@@ -233,9 +237,14 @@ export function stepItems(race, track, inputs, dt) {
     o._sprayHit = sprayedNow.has(o);
     if (o._sprayHit) { if (!o._sprayed) { o._sprayed = true; o.events.push({ type: 'sprayed' }); } }
     else o._sprayed = false;
-    o._hoseHit = hosedNow.has(o);
-    if (o._hoseHit) { if (!o._hosed) { o._hosed = true; o.events.push({ type: 'hosed' }); } }
-    else o._hosed = false;
+    const hPush = hosedNow.get(o);
+    o._hoseHit = hPush !== undefined;
+    if (o._hoseHit) {
+      o._hoseSide = hPush < -1e-4 ? -1 : hPush > 1e-4 ? 1 : (o._hoseSide || 1);
+      if (!o._hosed) { o._hosed = true; o.events.push({ type: 'hosed', side: o._hoseSide }); }
+    } else {
+      o._hosed = false; o._hoseSide = 0;
+    }
   }
 }
 

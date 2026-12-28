@@ -971,7 +971,10 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
           }
         }
         if (k._sprayHit && (isHero || dist <= 45)) this.burst(k.x, k.y + 0.92, k.z, 1, [0.74, 0.93, 1], { kind: FX_KIND.drop, pool, force: isHero, speed: 1.5, up: 2.0, size: 0.18, life: 0.22, grav: 12, spread: 0.65 });
-        if (k._hoseHit && (isHero || dist <= 45)) this.burst(k.x, k.y + 0.86, k.z, 1, [0.54, 0.84, 1], { kind: FX_KIND.drop, pool, force: isHero, speed: 1.8, up: 1.8, size: 0.19, life: 0.22, grav: 12, spread: 0.6 });
+        if (k._hoseHit && (isHero || dist <= 45)) {
+          const hs = k._hoseSide || 1, rx = -fz, rz = fx;
+          this.burst(k.x + rx * hs * 0.82, k.y + 0.86, k.z + rz * hs * 0.82, 1, [0.9, 0.95, 1], { kind: FX_KIND.chip, pool, force: isHero, speed: 0.6, up: 1.6, size: 0.19, life: 0.22, grav: 12, vx: rx * hs * 2.8, vz: rz * hs * 2.8, spread: 0.25 });
+        }
       }
     }
     this._sprayStep = step0 + reps;
@@ -988,6 +991,20 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
           const pts = [];
           for (let j = 0; j < 4; j++) { const a = (j * Math.PI) / 2 + 0.4; pts.push([ex + Math.sin(a) * 1.15, ey + 0.78, ez + Math.cos(a) * 1.15, 0.88, 0.76, 0.52, 0.20, FX_KIND.chip]); }
           this.staticAccents.push({ ttl: 0.35, pts });
+        }
+        continue;
+      }
+      if (e.type === 'sprayed' || e.type === 'hosed') {
+        const rx = -Math.cos(eyaw), rz = Math.sin(eyaw), hs = e.side || k._hoseSide || 1;
+        if (e.type === 'sprayed') {
+          if (!reduced) this.burst(ex, ey + 0.96, ez, 4, [0.76, 0.94, 1], { kind: FX_KIND.drop, pool: 0, speed: 1.8, up: 2.2, size: 0.19, life: 0.26, grav: 12, spread: 0.6 });
+          else this.staticAccents.push({ ttl: 0.25, pts: [1, -1].map((s) => [ex + rx * 0.75 * s, ey + 0.96, ez + rz * 0.75 * s, 0.76, 0.94, 1, 0.21, FX_KIND.drop]) });
+        } else if (!reduced) {
+          const vx = rx * hs * 3.0, vz = rz * hs * 3.0, hx = ex + rx * hs * 0.88, hz = ez + rz * hs * 0.88;
+          this.burst(hx, ey + 0.88, hz, 3, [0.92, 0.96, 1], { kind: FX_KIND.chip, pool: 0, speed: 0.8, up: 1.8, size: 0.2, life: 0.26, grav: 12, vx, vz, spread: 0.25 });
+          this.burst(hx, ey + 0.92, hz, 3, [0.42, 0.76, 0.98], { kind: FX_KIND.drop, pool: 0, speed: 1, up: 2, size: 0.18, life: 0.26, grav: 12, vx: vx * 0.85, vz: vz * 0.85, spread: 0.25 });
+        } else {
+          this.staticAccents.push({ ttl: 0.28, pts: [[ex + rx * hs * 0.88, ey + 0.9, ez + rz * hs * 0.88, 0.92, 0.96, 1, 0.22, FX_KIND.chip], [ex + rx * hs * 1.14, ey + 0.94, ez + rz * hs * 1.14, 0.42, 0.76, 0.98, 0.2, FX_KIND.drop]] });
         }
         continue;
       }
@@ -1059,10 +1076,14 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
           putR(sp.x, sp.y + 0.08, sp.z, 0.46, 0.78, 0.94, 0.22, FX_KIND.drop);
           putR(sp.x + sp.vx * 0.12, sp.y - 0.14, sp.z + sp.vz * 0.12, 0.46, 0.78, 0.94, 0.18, FX_KIND.drop);
         }
-        if (hitMark) {
-          const c = k._sprayHit ? [0.74, 0.93, 1] : [0.54, 0.84, 1];
-          putR(k.x + rx * 0.75, k.y + 0.95, k.z + rz * 0.75, c[0], c[1], c[2], 0.20, FX_KIND.drop);
-          putR(k.x - rx * 0.75, k.y + 0.95, k.z - rz * 0.75, c[0], c[1], c[2], 0.20, FX_KIND.drop);
+        if (k._sprayHit) {
+          putR(k.x + rx * 0.75, k.y + 0.95, k.z + rz * 0.75, 0.74, 0.93, 1, 0.20, FX_KIND.drop);
+          putR(k.x - rx * 0.75, k.y + 0.95, k.z - rz * 0.75, 0.74, 0.93, 1, 0.20, FX_KIND.drop);
+        }
+        if (k._hoseHit) {
+          const hs = k._hoseSide || 1;
+          putR(k.x + rx * hs * 0.88, k.y + 0.90, k.z + rz * hs * 0.88, 0.92, 0.96, 1, 0.22, FX_KIND.chip);
+          putR(k.x + rx * hs * 1.14, k.y + 0.94, k.z + rz * hs * 1.14, 0.42, 0.76, 0.98, 0.20, FX_KIND.drop);
         }
         if (spray) {
           for (let j = 0; j < 6; j++) {
