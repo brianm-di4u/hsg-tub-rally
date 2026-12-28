@@ -116,10 +116,34 @@ function skipRegex(code, i) {
   return -1;
 }
 function stripLineComments(code) {
-  let out = '', lineStart = true, lastTok = '';
+  let out = '', lineStart = true, lastTok = '', lineComment = false;
+  const nextNonWs = (k) => {
+    while (k < code.length) {
+      const ch = code[k];
+      if (ch === ' ' || ch === '\t' || ch === '\n') { k++; continue; }
+      if (ch === '/' && code[k + 1] === '/') { const nl = code.indexOf('\n', k); k = nl < 0 ? code.length : nl + 1; continue; }
+      return k;
+    }
+    return k;
+  };
   for (let i = 0; i < code.length;) {
     const c = code[i];
-    if (c === '\n') { if (!lineStart) { out += c; lineStart = true; } i++; continue; }
+    if (c === '\n') {
+      if (!lineStart) {
+        let drop = false;
+        if (!lineComment) {
+          const p2 = out.slice(-2);
+          if (lastTok === ';' || lastTok === '{' || lastTok === ',' || lastTok === '(' || lastTok === '[' || lastTok === '=' || lastTok === ':' || lastTok === '?' || p2 === '&&' || p2 === '||' || p2 === '??' || p2 === '=>') drop = true;
+          else if (lastTok === '}') {
+            const j = nextNonWs(i + 1), nxt = code[j] || '';
+            if (nxt === '}' || nxt === ')' || nxt === ']' || nxt === ',' || nxt === ';' || /^(?:else|catch|finally)\b/.test(code.slice(j, j + 8))) drop = true;
+          }
+        }
+        if (!drop) out += c;
+        lineStart = true; lineComment = false;
+      }
+      i++; continue;
+    }
     if (lineStart && (c === ' ' || c === '\t')) { i++; continue; }
     if (lineStart && c === '/' && code[i + 1] === '/') {
       const nl = code.indexOf('\n', i);
@@ -133,9 +157,10 @@ function stripLineComments(code) {
       let lit = code.slice(i, end);
       if (c === '`') {
         if (/\b(?:gl_FragColor|gl_Position|void main|uniform\s+(?:float|int|vec[234]|mat[234]|sampler2D)|varying\s+(?:float|vec[234])|(?:vec[234]|float)\s+\w+\s*\()/.test(lit)) {
-          lit = lit.replace(/\n[ \t]*\/\/[^\n]*/g, '').replace(/\n[ \t]+/g, '\n').replace(/\n{2,}/g, '\n');
+          lit = lit.replace(/\n[ \t]*\/\/[^\n]*/g, '').replace(/\n[ \t]+/g, '\n').replace(/\n{2,}/g, '\n')
+            .split('\n').map((ln) => (ln.startsWith('#') ? ln : ln.replace(/[ \t]*([,;{}()=*])[ \t]*/g, '$1'))).join('\n');
         } else if (/<[a-z]/i.test(lit) && !/<pre\b/i.test(lit)) {
-          lit = lit.replace(/\n[ \t]+/g, '\n');
+          lit = lit.replace(/\n[ \t]+/g, '\n').replace(/>\n</g, '><');
         }
       }
       out += lit; lastTok = c; i = end; continue;
@@ -143,7 +168,7 @@ function stripLineComments(code) {
     if (c === '/' && code[i + 1] === '/') {
       end = code.indexOf('\n', i); if (end < 0) end = code.length;
       if (out.endsWith(' ') || out.endsWith('\t')) { out = out.replace(/[ \t]+$/, ''); i = end; continue; }
-      out += code.slice(i, end); i = end; continue;
+      out += code.slice(i, end); lineComment = true; i = end; continue;
     }
     if (c === '/' && code[i + 1] === '*') {
       end = code.indexOf('*/', i + 2); end = end < 0 ? code.length : end + 2;
@@ -308,7 +333,7 @@ function bundleModules(entryFile) {
       const line = code.slice(0, stray.index).split('\n').length;
       throw new Error(`unsupported export form in ${where} (bundled line ${line}): ${stray[0].trim().slice(0, 80)}`);
     }
-    parts.push(`// ── ${path.relative(srcDir, file).replace(/\\/g, '/')}\nconst ${id} = (() => {\n${stripLineComments(code)}\nreturn { ${exportsList.join(', ')} };\n})();`);
+    parts.push(`const ${id}=(()=>{${stripLineComments(code)}\nreturn{${exportsList.join(',')}};})();`);
   }
   return parts.join('\n\n');
 }
