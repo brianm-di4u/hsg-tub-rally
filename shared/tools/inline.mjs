@@ -157,8 +157,7 @@ function stripLineComments(code) {
       let lit = code.slice(i, end);
       if (c === '`') {
         if (/\b(?:gl_FragColor|gl_Position|void main|uniform\s+(?:float|int|vec[234]|mat[234]|sampler2D)|varying\s+(?:float|vec[234])|(?:vec[234]|float)\s+\w+\s*\()/.test(lit)) {
-          lit = lit.replace(/\n[ \t]*\/\/[^\n]*/g, '').replace(/\n[ \t]+/g, '\n').replace(/\n{2,}/g, '\n')
-            .split('\n').map((ln) => (ln.startsWith('#') ? ln : ln.replace(/[ \t]*([,;{}()=*])[ \t]*/g, '$1'))).join('\n');
+          lit = lit.replace(/\n[ \t]*\/\/[^\n]*/g, '').replace(/\n[ \t]+/g, '\n').replace(/\n{2,}/g, '\n');
         } else if (/<[a-z]/i.test(lit) && !/<pre\b/i.test(lit)) {
           lit = lit.replace(/\n[ \t]+/g, '\n').replace(/>\n</g, '><');
         }
