@@ -243,6 +243,7 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     for (const geo of Object.values(this.geos)) tagOwner(geo, OWNERS.SESSION);
     this._initBatches();
     this.pickupMesh = null; this.ticketMesh = null; this.static = null;
+    this.staticAccents = [];
     this.booths = []; this.ticketLanes = []; this.featherCount = 0; this.checkerS = null; this.finishCones = [];
   }
   syncTier() {
@@ -867,7 +868,21 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
       }
     }
     this.emitAge = 0; this.emitShift = null;
-    if (!reduced) for (const { k, e } of events) {
+    for (const { k, e } of events) {
+      if (e.type === 'blocked') {
+        if (!reduced) {
+          this.burst(k.x, k.y + 0.72, k.z, 4, [0.88, 0.76, 0.52], { kind: FX_KIND.chip, speed: 2.6, up: 1.8, size: 0.16, life: 0.28, grav: 12, spread: 0.8 });
+        } else {
+          const pts = [];
+          for (let j = 0; j < 4; j++) {
+            const a = (j * Math.PI) / 2 + 0.4;
+            pts.push([k.x + Math.sin(a) * 1.15, k.y + 0.78, k.z + Math.cos(a) * 1.15, 0.88, 0.76, 0.52, 0.20, FX_KIND.chip]);
+          }
+          this.staticAccents.push({ ttl: 0.35, pts });
+        }
+        continue;
+      }
+      if (reduced) continue;
       // small and bounded, with low-value contact chips so the crew and uniform stay crisp through impacts
       if (e.type === 'fumble' || (e.type === 'hit' && !e.blocked && !events.some((x) => x.k === k && x.e.type === 'fumble'))) {
         const sp = spillRimPos(k);
@@ -920,6 +935,10 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
           pDirty = true;
         }
       };
+      if (this.staticAccents.length) {
+        if (dt > 0) this.staticAccents = this.staticAccents.filter((a) => (a.ttl -= dt) > 0);
+        for (const a of this.staticAccents) for (const p of a.pts) putR(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+      }
       for (const k of race.karts) {
         if (race.phase === 'done' || k.finished || k.out) continue;
         const spray = k.sprayT > 0, thrust = k.boostT > 0 || k.hoseT > 0, driftSteam = k.drift && (k.stage || 0) >= 1, spill = (k.water?.spillFx || 0) > 0.12;
@@ -959,7 +978,7 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
   }
   setScale(h) { this.points.material.uniforms.uScale.value = h * 1.2; }
   clear() {
-    this.life.fill(0); this.ps.fill(0); this.pKind.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0;
+    this.life.fill(0); this.ps.fill(0); this.pKind.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0; this.staticAccents.length = 0;
     this.points.visible = false;
     for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m) => { m.visible = false; m.culled = false; });
     this._litPrevN = 0; this._slickPrevN = 0;

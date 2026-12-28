@@ -6,6 +6,8 @@ import { addWater, removeWater } from './water.js';
 import { LIMIT } from './track.js';
 
 export const SLICK_R = 2.0, SLICK_ARM = 0.3;
+export const SPRAY_MIN = 0.5, SPRAY_MAX = 13, SPRAY_W0 = 1.2, SPRAY_SLOPE = 0.45;
+export const HOSE_R = 2.6, TOWEL_TUB_R = 3.6, TOWEL_OBJ_R2 = 20;
 export function roadNormal(track, s, d) {
   if (!track || !track.point) return [0, 1, 0];
   const pF = track.point(track.wrapS(s + 0.8), d), pB = track.point(track.wrapS(s - 0.8), d);
@@ -200,30 +202,40 @@ export function stepItems(race, track, inputs, dt) {
       k.events.push({ type: 'incoming', id: th.id, by: th.type, dist: +th.dist.toFixed(1), dx: +th.dx.toFixed(2), dz: +th.dz.toFixed(2), side: +Math.max(-1, Math.min(1, th.side / (th.dist || 1))).toFixed(2) });
     }
   }
-  // shields and sprays tick down
+  // shields and sprays tick down (aggregate per target across all active sources so onsets fire once per episode)
+  const sprayedNow = new Set(), hosedNow = new Set();
   for (const k of karts) {
     if (retired(k)) continue;
     if (k.sprayT > 0) {
       k.sprayT -= dt;
       const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
       for (const o of karts) {
-        if (o === k || retired(o) || o.state === 'rescue') continue;
+        if (o === k || retired(o) || o.state === 'rescue' || o.state === 'circle' || o.bubbleT > 0 || o.hitImmune > 0) continue;
         const dx = o.x - k.x, dz = o.z - k.z, along = dx * fx + dz * fz, side = Math.abs(dx * -fz + dz * fx);
-        if (along > 0.5 && along < 13 && side < 1.2 + along * 0.45 && o.bubbleT <= 0) {
+        if (along > SPRAY_MIN && along < SPRAY_MAX && side < SPRAY_W0 + along * SPRAY_SLOPE) {
           const g = removeWater(o.water, 4.5 * dt);
           addWater(k.water, g * 0.35, 'item');
-          if (!o._sprayed) { o._sprayed = true; o.events.push({ type: 'sprayed' }); }
-        } else o._sprayed = false;
+          sprayedNow.add(o);
+        }
       }
     }
     if (k.hoseT > 0) {
       for (const o of karts) {
-        if (o === k || retired(o) || o.state === 'rescue' || !near(k, o, 2.6)) continue;
+        if (o === k || retired(o) || o.state === 'rescue' || o.state === 'circle' || o.bubbleT > 0 || o.hitImmune > 0 || !near(k, o, HOSE_R)) continue;
         const dx = o.x - k.x, dz = o.z - k.z, l = Math.hypot(dx, dz) || 1;
         o.vl += ((dx / l) * -Math.cos(o.yaw) + (dz / l) * Math.sin(o.yaw)) * 8 * dt * 10;
         removeWater(o.water, 1.5 * dt);
+        hosedNow.add(o);
       }
     }
+  }
+  for (const o of karts) {
+    o._sprayHit = sprayedNow.has(o);
+    if (o._sprayHit) { if (!o._sprayed) { o._sprayed = true; o.events.push({ type: 'sprayed' }); } }
+    else o._sprayed = false;
+    o._hoseHit = hosedNow.has(o);
+    if (o._hoseHit) { if (!o._hosed) { o._hosed = true; o.events.push({ type: 'hosed' }); } }
+    else o._hosed = false;
   }
 }
 
@@ -265,20 +277,28 @@ export function useItem(race, track, k, back = false) {
       break;
     case 'towel': {
       for (const o of race.karts) {
-        if (o === k || retired(o) || !near(k, o, 3.6)) continue;
-        const side = Math.sign((o.x - k.x) * -fz + (o.z - k.z) * fx) || 1;
-        o.vl += side * 6;
-        fumble(o, race.rng.items, 2);
+        if (o === k || retired(o) || !near(k, o, TOWEL_TUB_R)) continue;
+        const did = fumble(o, race.rng.items, 2 * (race.hitMul || 1));
+        if (did) {
+          const dx = o.x - k.x, dz = o.z - k.z, l = Math.hypot(dx, dz);
+          const ux = l > 1e-4 ? dx / l : -fz, uz = l > 1e-4 ? dz / l : fx;
+          const ofx = Math.sin(o.yaw), ofz = Math.cos(o.yaw);
+          o.vf += (ux * ofx + uz * ofz) * 6;
+          o.vl += (ux * -ofz + uz * ofx) * 6;
+          k.events.push({ type: 'scored', on: o.id, by: 'towel' });
+        }
       }
       let parried = 0;
+      const parryPos = [];
       for (const o of S.live) {
-        if (!o.dead && (o.type === 'soap' || o.type === 'duck') && (o.x - k.x) ** 2 + (o.z - k.z) ** 2 < 20 && Math.abs(o.y - k.y) < 2.5) {
+        if (!o.dead && (o.type === 'soap' || o.type === 'duck') && (o.x - k.x) ** 2 + (o.z - k.z) ** 2 < TOWEL_OBJ_R2 && Math.abs(o.y - k.y) < 2.5) {
           o.dead = true;
+          parryPos.push([o.x, o.y, o.z]);
           parried++;
         }
       }
       ev.snap = true;
-      if (parried > 0) ev.parried = parried;
+      if (parried > 0) { ev.parried = parried; ev.parryPos = parryPos; }
       break;
     }
     case 'jet': case 'jet3':

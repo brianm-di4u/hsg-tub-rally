@@ -284,10 +284,12 @@ export class Hud {
     }
     // Stock and remaining thrust are different quantities. A shield block consumes a layer too.
     const protectedGrip = !me.out && me.hitImmune > 0;
+    const bubbleOn = !me.out && me.bubbleT > 0;
     const jetOn = !me.out && me.boostT > 0 && me.boostKind === 'jet';
     const hoseOn = !me.out && me.hoseT > 0;
     const effects = [];
     if (protectedGrip) effects.push('Protected');
+    if (bubbleOn) effects.push('Bubble ' + (Math.ceil(me.bubbleT * 10) / 10).toFixed(1) + 's');
     if (jetOn) effects.push('Jet ' + (Math.ceil(me.boostT * 10) / 10).toFixed(1) + 's');
     if (hoseOn) effects.push('Hose ' + (Math.ceil(me.hoseT * 10) / 10).toFixed(1) + 's');
     if (!me.out && me.shield > 0) effects.push('Guard ×' + me.shield);
@@ -309,10 +311,10 @@ export class Hud {
     const activeShield = me.held === 'loofah' && me.shield > 0 ? me.shield : 0;
     const uses = activeShield || me.heldN;
     const itemKey = (me.held || '') + ':' + (uses || 0) + (me.held === 'loofah' ? ':' + activeShield : '');
-    if (itemKey !== L.item || jetOn !== L.boost || hoseOn !== L.hose || L.layers !== me.shield || L.safe !== protectedGrip) {
-      L.safe = protectedGrip; L.boost = jetOn; L.hose = hoseOn; L.layers = me.shield;
+    if (itemKey !== L.item || jetOn !== L.boost || hoseOn !== L.hose || L.layers !== me.shield || L.safe !== protectedGrip || L.bubble !== bubbleOn) {
+      L.safe = protectedGrip; L.bubble = bubbleOn; L.boost = jetOn; L.hose = hoseOn; L.layers = me.shield;
       el.itemStatus.textContent = [me.held ? ITEMS[me.held]?.name + (uses > 1 || me.held === 'jet3' || activeShield > 0 ? ' ×' + uses : '') : '',
-        protectedGrip ? 'Protected' : '', jetOn ? 'Jet active' : '', hoseOn ? 'Hose active' : '', me.shield ? 'Guard ×' + me.shield : ''].filter(Boolean).join('. ');
+        protectedGrip ? 'Protected' : '', bubbleOn ? 'Bubble active' : '', jetOn ? 'Jet active' : '', hoseOn ? 'Hose active' : '', me.shield ? 'Guard ×' + me.shield : ''].filter(Boolean).join('. ');
     }
     if (itemKey !== L.item) { L.item = itemKey; this.drawItem(me.held, uses, activeShield); }
     if (me.tickets !== L.tk) { L.tk = me.tickets; el.tk.textContent = me.tickets; el.tkL.textContent = me.tickets === 1 ? 'ticket' : 'tickets'; }
