@@ -266,10 +266,18 @@ function onKey(e) {
   const c = curS();
   if (e.repeat && (e.code === 'Escape' || e.code === 'Backspace' || (c && /^(Enter|NumpadEnter|Space)$/.test(e.code)))) return true;
   if ((e.code === 'Escape' || e.code === 'Backspace') && !e.repeat) {
-    if (arm) { disarmResetSave(true); return true; }
-    if (disarmAction(true)) { sfx('confirm', true); return true; }
+    if (arm) { App.screens.intent('back'); disarmResetSave(true); return true; }
+    const armedBtn = actArm?.btn;
+    if (disarmAction(true)) { App.screens.intent('back', armedBtn); return true; }
   }
-  if (App.capture && c === 'controls' && tch()) return tch().capture(e, App.capture, controlsScreen);
+  if (App.capture && c === 'controls' && tch()) {
+    const cap = App.capture;
+    return tch().capture(e, cap, (d = {}) => {
+      controlsScreen(d);
+      const btn = qs(`[data-a="${d.capture || d.focus || cap}"]`);
+      App.screens.intent(d.capture ? 'refuse' : e.code === 'Escape' ? 'back' : 'accept', btn);
+    });
+  }
   if (c && !e.altKey && !e.metaKey && !e.ctrlKey) {
     const ae = document.activeElement;
     const onReadRegion = !!(ae && (ae.dataset?.readRegion != null || ae.getAttribute?.('role') === 'region'));
@@ -317,19 +325,24 @@ function skipPrompt() {
   App.hud.skip(on ? (INPUT.last === 'touch' ? 'Tap for results' : INPUT.last === 'gamepad' ? 'A: results' : 'Enter: results') : '');
 }
 
-// S2-08: a locked card answers in the panel itself (the HUD is not on screen in menus); role=status has it announced
-function menuNote(text) {
-  const root = App.screens.root, panel = root.querySelector('.panel');
+// S2-08 / W5-S4-02: a locked card answers right beside the chosen control; role=status has it announced
+function menuNote(text, target = null) {
+  const panel = qs('.panel');
   if (!panel) return;
-  let p = root.querySelector('[data-menu-note]');
-  if (!p) {
-    p = document.createElement('p');
-    p.className = 'unlock menu-note'; p.dataset.menuNote = ''; p.setAttribute('role', 'status');
-    const box = panel.querySelector('.team-info,.sheet');
-    if (box) box.prepend(p); else panel.append(p);
-  }
+  let p = qs('[data-menu-note]') || el('p', 'unlock menu-note', '', { id: 'menu-note', 'data-menu-note': '', role: 'status' });
   p.textContent = text;
-  if (p.scrollIntoView) p.scrollIntoView({ block: 'nearest' });
+  const box = panel.querySelector('.team-info,.sheet');
+  if (target && panel.contains(target)) {
+    const ti = target.closest('.team-grid') && panel.querySelector('.team-info');
+    const row = !ti && target.closest('.mirror-row,.card-row');
+    if (ti) ti.prepend(p);
+    else if (row) row.after(p);
+    else if (target.closest('.menu')) target.after(p);
+    else if (box) box.prepend(p); else panel.append(p);
+    target.setAttribute('aria-describedby', 'menu-note');
+    if (document.activeElement !== target) foc(target);
+  } else if (box) box.prepend(p); else panel.append(p);
+  p.scrollIntoView?.({ block: 'nearest' });
 }
 
 // Course packs (and the texture/model packs they use) load on demand as classic scripts.
@@ -367,9 +380,12 @@ function errUI(f, d, retry) {
   if (!sr() || !curS()) return;
   qs('[data-load-error]')?.remove();
   const b = el('div', 'sub long', '', { 'data-load-error': '', role: 'alert' }), a = el('div', 'status-actions');
-  const r = mk('Retry', { 'data-act': 'retryLoad', 'data-load-retry': '' }, () => (sfx('confirm', false), onMenu('retryLoad')));
+  const r = mk('Retry', { 'data-act': 'retryLoad', 'data-load-retry': '' }, () => (App.screens.intent('accept', r), onMenu('retryLoad')));
   a.append(r);
-  if (!qs('[data-back],[data-act="quitCup"],[data-act="quit"]')) a.append(mk('Back', { 'data-act': 'back', 'data-back': '' }, () => (sfx('confirm', true), onMenu('back'))));
+  if (!qs('[data-back],[data-act="quitCup"],[data-act="quit"]')) {
+    const bk = mk('Back', { 'data-act': 'back', 'data-back': '' }, () => (App.screens.intent('back', bk), onMenu('back')));
+    a.append(bk);
+  }
   b.append(el('span', '', `${f} could not be loaded. ${d}`, { 'data-load-msg': '' }), a);
   host().prepend(b); b.scrollIntoView?.({ block: 'nearest' }); foc(r);
 }
@@ -870,11 +886,12 @@ function renderSaveStatus(focus) {
   if (typeof exp === 'string') {
     p.dataset.saveExpected = exp;
     const clr = () => p.querySelectorAll('.status-actions,button').forEach((e) => e.remove());
-    const idle = (rf) => { clr(); sp.textContent = text; btn = mk('Reset saved data', { 'data-save-reset': '' }, () => !arm?.b && armUI()); p.append(' ', btn); if (rf) foc(btn); };
+    const idle = (rf) => { clr(); sp.textContent = text; btn = mk('Reset saved data', { 'data-save-reset': '' }, () => { if (!arm?.b) { App.screens.intent('accept', btn); armUI(); } }); p.append(' ', btn); if (rf) foc(btn); };
     const armUI = () => {
       clr(); sp.textContent = 'Back up the damaged save and start fresh with this tab’s changes?';
-      const ok = mk('Confirm reset', { 'data-save-confirm': '', 'data-armed': '1' }, () => { if (arm?.el === p && !arm.b) { arm.b = 1; onMenu('resetSave', { expected: exp }); } });
-      const row = el('span', 'status-actions'); row.append(ok, mk('Cancel', { 'data-save-cancel': '' }, () => disarmResetSave(true)));
+      const ok = mk('Confirm reset', { 'data-save-confirm': '', 'data-armed': '1' }, () => { if (arm?.el === p && !arm.b) { arm.b = 1; App.screens.intent('accept', ok); onMenu('resetSave', { expected: exp }); } });
+      const cn = mk('Cancel', { 'data-save-cancel': '' }, () => { App.screens.intent('back', cn); disarmResetSave(true); });
+      const row = el('span', 'status-actions'); row.append(ok, cn);
       p.append(row); arm = { el: p, exp, b: 0, r: (rf) => p.isConnected && idle(rf) }; foc(ok);
     };
     p.addEventListener('focusout', (e) => { if (arm?.el === p && !arm.b && !p.contains(e.relatedTarget)) disarmResetSave(false); });
@@ -1001,7 +1018,7 @@ function popNav() {
     titleTub(); show('title', { focus, back: true });
   }
 }
-function onMenu(act, data = {}) {
+function onMenu(act, data = {}, srcEl = null) {
   if (App.hostHold || App.scores?.busy) return;
   if (ASYNC.test(act) && txA) return txA.p;
   if (!ASYNC.test(act) && !STAY.test(act)) { cancelTx(); clrErr(); }
@@ -1041,11 +1058,11 @@ function onMenu(act, data = {}) {
   }, tx));
   if (/^(resetSave|trophy)$/.test(act)) {
     const p = sr().firstElementChild, req = txQ;
-    return withSaveLock(() => { if (req === txQ && p === sr().firstElementChild) selectMenu(act, data); });
+    return withSaveLock(() => { if (req === txQ && p === sr().firstElementChild) selectMenu(act, data, srcEl); });
   }
-  return selectMenu(act, data);
+  return selectMenu(act, data, srcEl);
 }
-function selectMenu(act, data = {}) {
+function selectMenu(act, data = {}, srcEl = null) {
   const A = App, s = A.save, F = A.flow ||= {}, sa = A.screens.app;
   if (actArm && actArm.act !== act) disarmAction();
   switch (act) {
@@ -1093,7 +1110,7 @@ function selectMenu(act, data = {}) {
     }
     case 'standingsGo': showStandings(); break;
     case 'trophy': showTrophy(); break;
-    case 'locked': menuNote(data.why || 'Locked for now.'); break;
+    case 'locked': menuNote(data.why || 'Locked for now.', srcEl); break;
     // the laps, items and rivals chips under the Quick Race course list
     case 'raceOpt': {
       const v = data.v === 'true' ? true : data.v === 'false' ? false : +data.v;
@@ -1532,7 +1549,7 @@ function frameStep(t) {
     if (INPUT.padPress) { INPUT.padPress = false; wakeAudio(); }
     const p = consumePause(view), m = consumeMenu(view);
     if (p && pauseKeyLive()) togglePause(undefined, true);
-    else if (view && curS() === view) { if (m.cancel && disarmAction(true)) sfx('confirm', true); else A.screens.nav(m); }
+    else if (view && curS() === view) { const ab = actArm?.btn; if (m.cancel && disarmAction(true)) A.screens.intent('back', ab); else A.screens.nav(m); }
     else if (!view && !curS() && m.skip && skipReady()) skipToResults();
   }
   const raceHeld = A.scene === 'race' && (!!A.paused || A.resumeT > 0);

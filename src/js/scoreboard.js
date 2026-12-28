@@ -191,6 +191,7 @@ export function connectScores(win, screens, hooks = {}) {
         b.href = '/scores/?game=tub-rally';
         b.target = '_blank';
         b.rel = 'noopener';
+        b.addEventListener('click', () => screens.intent?.('accept', b));
       } else {
         b.type = 'button';
         b.addEventListener('click', (e) => { if (e.isTrusted) api.activate(b); });
@@ -209,6 +210,7 @@ export function connectScores(win, screens, hooks = {}) {
       if (!ready || trigger || hooks.isBlocked?.() || !screens.root.contains(b)) return;
       const type = b.dataset.score;
       if (type !== 'open' && (type !== 'share' || !result?.runId)) return;
+      screens.intent?.('accept', b);
       trigger = b;
       screens.root.inert = true;
       screens.root.setAttribute?.('inert', '');

@@ -154,8 +154,7 @@ function compactTemplate(lit) {
 }
 function stripLineComments(code) {
   let out = '', lineStart = true, lastTok = '', lineComment = false;
-  let pDepth = 0;
-  const bStack = [], cStack = [null]; // bStack: 'B' (stmt block) | 'E' (expr/obj), cStack: null | 'const' | 'let'
+  const pStack = [0], bStack = [], cStack = [null]; // bStack: 'B' (stmt block) | 'E' (expr/obj), cStack: null | 'let'
   const nextNonWs = (k) => {
     while (k < code.length) {
       const ch = code[k];
@@ -165,9 +164,10 @@ function stripLineComments(code) {
     }
     return k;
   };
-  const isStmtStart = () => !out || lastTok === ';' || lastTok === '{' || (lastTok === '}' && bStack._lastClosed === 'B') || lastTok === '\n';
+  const isStmtStart = () => !out || lastTok === ';' || (lastTok === '{' && bStack[bStack.length - 1] !== 'E') || (lastTok === '}' && bStack._lastClosed === 'B') || lastTok === '\n';
   for (let i = 0; i < code.length;) {
     const c = code[i];
+    const pDepth = pStack[pStack.length - 1];
     if (c === '\n') {
       if (!lineStart) {
         let drop = false;
@@ -280,8 +280,11 @@ function stripLineComments(code) {
     if (c === ';' && pDepth === 0) {
       const curDecl = cStack[cStack.length - 1];
       const j = nextNonWs(i + 1);
-      if (curDecl && code.startsWith(curDecl, j) && /[\s{[]/.test(code[j + curDecl.length] || '')) {
-        let k = j + curDecl.length;
+      const nextIsDecl = curDecl === 'let'
+        && ((code.startsWith('let', j) && /[\s{[]/.test(code[j + 3] || '') && code[nextNonWs(j + 3)] !== ':')
+          || (code.startsWith('const', j) && /[\s{[]/.test(code[j + 5] || '') && code[nextNonWs(j + 5)] !== ':'));
+      if (nextIsDecl) {
+        let k = j + (code.startsWith('const', j) ? 5 : 3);
         while (k < code.length && (code[k] === ' ' || code[k] === '\t')) k++;
         out += ','; lastTok = ','; i = k; continue;
       }
@@ -320,40 +323,47 @@ function stripLineComments(code) {
         }
       }
     }
+    if (c === '(' && (!lastTok || '(,:=?[{!&|;\n'.includes(lastTok) || out.endsWith('=>'))) {
+      const m = /^\(([A-Za-z_$][\w$]*)\)[ \t]*=>/.exec(code.slice(i, i + 40));
+      if (m) { out += m[1] + '=>'; lastTok = '>'; i += m[0].length; continue; }
+    }
+    if (c === 'c' && code.startsWith('const', i) && /[\s{[]/.test(code[i + 5] || '') && code[nextNonWs(i + 5)] !== ':' && ((pDepth === 0 && isStmtStart()) || /\bfor\($/.test(out.slice(-6)))) {
+      if (pDepth === 0 && isStmtStart()) cStack[cStack.length - 1] = 'let';
+      out += 'let'; lastTok = 't'; i += 5; continue;
+    }
     if (pDepth === 0 && isStmtStart()) {
-      if (code.startsWith('const', i) && /[\s{[]/.test(code[i + 5] || '')) cStack[cStack.length - 1] = 'const';
-      else if (code.startsWith('let', i) && /[\s{[]/.test(code[i + 3] || '')) cStack[cStack.length - 1] = 'let';
+      if (code.startsWith('let', i) && /[\s{[]/.test(code[i + 3] || '') && code[nextNonWs(i + 3)] !== ':') cStack[cStack.length - 1] = 'let';
       else if (c !== '}' && c !== ';') cStack[cStack.length - 1] = null;
     }
-    if (c === '(') pDepth++;
-    else if (c === ')') pDepth = Math.max(0, pDepth - 1);
+    if (c === '(') pStack[pStack.length - 1]++;
+    else if (c === ')') pStack[pStack.length - 1] = Math.max(0, pStack[pStack.length - 1] - 1);
     else if (c === '{') {
       let kind = 'E';
-      if (pDepth === 0) {
-        const tail = out.slice(-32);
-        if (/\b(?:else|try|finally|do)$/.test(tail)) kind = 'B';
-        else if (lastTok === ')') {
-          let d = 0, k = out.length - 1, q = '';
-          for (; k >= 0 && out.length - k <= 260; k--) {
-            const ch = out[k];
-            if (q) { if (ch === q && out[k - 1] !== '\\') q = ''; continue; }
-            if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
-            if (ch === ')') d++;
-            else if (ch === '(' && --d === 0) break;
-          }
-          if (d === 0 && k >= 0) {
-            const pre = out.slice(Math.max(0, k - 48), k).trimEnd();
-            if (/\b(?:if|for|while|switch|catch)$/.test(pre)) kind = 'B';
-            else if (/(?:^|[;{}\n])(?:async\s+)?function\*?\s+[\w$]+$/.test(pre)) kind = 'B';
-          }
+      const tail = out.slice(-32);
+      if (/\b(?:else|try|finally|do)$/.test(tail) || out.endsWith('=>')) kind = 'B';
+      else if (lastTok === ')') {
+        let d = 0, k = out.length - 1, q = '';
+        for (; k >= 0 && out.length - k <= 260; k--) {
+          const ch = out[k];
+          if (q) { if (ch === q && out[k - 1] !== '\\') q = ''; continue; }
+          if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
+          if (ch === ')') d++;
+          else if (ch === '(' && --d === 0) break;
+        }
+        if (d === 0 && k >= 0) {
+          const pre = out.slice(Math.max(0, k - 48), k).trimEnd();
+          if (/\b(?:if|for|while|switch|catch)$/.test(pre)) kind = 'B';
+          else if (/(?:^|[;{}\n])(?:async\s+)?function\*?\s*[\w$]+$/.test(pre)) kind = 'B';
         }
       }
       bStack.push(kind);
+      pStack.push(0);
       cStack.push(null);
     } else if (c === '}') {
       bStack._lastClosed = bStack.pop() || 'E';
+      if (pStack.length > 1) pStack.pop();
       if (cStack.length > 1) cStack.pop();
-      if (pDepth === 0 && bStack._lastClosed === 'B') cStack[cStack.length - 1] = null;
+      if (pStack[pStack.length - 1] === 0 && bStack._lastClosed === 'B') cStack[cStack.length - 1] = null;
     }
     out += c;
     lastTok = c;

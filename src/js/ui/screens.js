@@ -35,10 +35,18 @@ const READ_LABELS = {
   rowResult: 'Standings and details',
 };
 
-// S4-22 / W2-S4-01: confirm chirps up (down for Back), locked choices play a distinct quiet refusal cue
-function menuSound(b) {
-  if (b.dataset.act === 'locked') sfx('refuse');
-  else sfx('confirm', b.dataset.act === 'back');
+// S4-22 / W2-S4-01 / W5-S4-02 / W5-S2-13: one intent router for nav, accept, back and refusal cues
+const CTRL = 'button:not([disabled]),a[data-score]';
+export function menuIntentKind(el) {
+  const d = el?.dataset;
+  if (!d) return 'accept';
+  if (d.act === 'locked' || el.getAttribute?.('aria-disabled') === 'true') return 'refuse';
+  return d.act === 'back' || d.saveCancel != null || (d.back != null && d.act !== 'resume') ? 'back' : 'accept';
+}
+export function playMenuIntent(k) {
+  if (k === 'nav') sfx('tick');
+  else if (k === 'refuse') sfx('refuse');
+  else if (k === 'back' || k === 'accept') sfx('confirm', k === 'back');
 }
 
 // C4-09: a Space still held as a screen appears (the Hop key through the finish, say) must not press the button the
@@ -158,60 +166,109 @@ function revealTarget(el, center = false) {
 
 export class Screens {
   constructor(root, app) {
-    this.root = root;
+    this.root = root; this.app = app;
+    this.cur = null; this.pressed = null; this.resp = null; this.entrance = null;
+    this.shownAt = 0; this.spaceDown = this.spaceCarry = this.enterDown = this.pDown = false;
+    const on = (t, e, f, c) => t.addEventListener(e, f, c);
+    const ctrlOf = (n) => { const b = n?.closest?.(CTRL); return b && root.contains(b) ? b : null; };
+    const down = (el, m) => { this.cancelAccents(el); this.clearPress(); this.pressed = { el, ...m }; el.dataset.uiResp = 'press'; };
     const reveal = () => {
       if (this.pDown) return;
       const b = document.activeElement;
-      if (root.contains(b) && b.matches('button, a[href]')) revealTarget(b, false);
+      if (root.contains(b) && b.matches('button,a[href]')) revealTarget(b, false);
     };
-    root.addEventListener('focusin', reveal);
-    root.addEventListener('focusout', (e) => { if (e.relatedTarget !== e.target) this.app.onArmLeave?.(e.target, e.relatedTarget); });
-    root.addEventListener('pointerdown', () => { this.pDown = true; }, true);
-    const endPtr = () => setTimeout(() => { this.pDown = false; this.app.onPtrUp?.(); }, 0);
-    window.addEventListener('pointerup', endPtr, true);
-    window.addEventListener('pointercancel', endPtr, true);
-    window.addEventListener('resize', reveal);
-    this.app = app;
-    this.cur = null;
-    this.shownAt = 0; this.spaceDown = false; this.spaceCarry = false; this.enterDown = false; this.pDown = false;
-    // in the capture phase, before the focused button's own key handling
-    window.addEventListener('keydown', (e) => {
-      this.pDown = false;
-      if (e.code === 'Enter' || e.code === 'NumpadEnter') this.enterDown = true;
-      if (this.cur && e.repeat && /^(Enter|NumpadEnter|Space)$/.test(e.code)) { e.preventDefault(); return; }
-      if (e.code === 'Space') { this.spaceDown = true; if (this.spaceBlocked()) e.preventDefault(); }
+    on(root, 'focusin', reveal);
+    on(root, 'focusout', (e) => {
+      if (this.pressed?.el === e.target) this.clearPress();
+      if (e.target?.dataset?.uiResp === 'refuse' && e.relatedTarget !== e.target && root.contains(e.relatedTarget)) this.clearRefuse();
+      if (e.relatedTarget !== e.target) this.app.onArmLeave?.(e.target, e.relatedTarget);
+    });
+    on(root, 'pointerdown', (e) => {
+      this.pDown = true;
+      if (e.button > 0) return;
+      const b = ctrlOf(e.target);
+      if (b) down(b, { id: e.pointerId }); else this.cancelAccents();
     }, true);
-    window.addEventListener('blur', () => { this.spaceDown = false; this.spaceCarry = false; this.enterDown = false; this.app.onConfirmUp?.(); });
-    window.addEventListener('keyup', (e) => {
+    on(window, 'pointermove', (e) => {
+      const pr = this.pressed;
+      if (!pr || pr.id !== e.pointerId || !pr.el.isConnected) return;
+      const r = pr.el.getBoundingClientRect();
+      const hit = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (hit) { if (!pr.el.dataset.uiResp) pr.el.dataset.uiResp = 'press'; }
+      else if (pr.el.dataset.uiResp === 'press') delete pr.el.dataset.uiResp;
+    }, true);
+    const endPtr = (e) => {
+      if (this.pressed && (e.type === 'pointercancel' || this.pressed.id === e.pointerId)) this.clearPress();
+      setTimeout(() => { this.pDown = false; this.app.onPtrUp?.(); }, 0);
+    };
+    on(window, 'pointerup', endPtr, true);
+    on(window, 'pointercancel', endPtr, true);
+    on(window, 'resize', reveal);
+    // in the capture phase, before the focused button's own key handling
+    on(window, 'keydown', (e) => {
+      this.pDown = false;
+      const ent = e.code === 'Enter' || e.code === 'NumpadEnter', sp = e.code === 'Space';
+      if (ent) this.enterDown = true;
+      if (this.cur && e.repeat && (ent || sp)) { e.preventDefault(); return; }
+      if (sp) { this.spaceDown = true; if (this.spaceBlocked()) e.preventDefault(); }
+      if (this.cur && !e.repeat && (ent || (sp && !this.spaceBlocked()))) {
+        const b = ctrlOf(document.activeElement);
+        if (b && (ent || b.tagName === 'BUTTON')) down(b, { key: e.code });
+      }
+    }, true);
+    on(window, 'blur', () => { this.clearPress(); this.cancelAccents(); this.spaceDown = this.spaceCarry = this.enterDown = false; this.app.onConfirmUp?.(); });
+    on(window, 'keyup', (e) => {
+      if (this.pressed?.key === e.code) this.clearPress();
       if (e.code === 'Enter' || e.code === 'NumpadEnter') { this.enterDown = false; this.app.onConfirmUp?.(); }
-      if (e.code === 'Space') { if (this.spaceBlocked()) e.preventDefault(); this.spaceDown = false; this.spaceCarry = false; this.app.onConfirmUp?.(); }
+      if (e.code === 'Space') { if (this.spaceBlocked()) e.preventDefault(); this.spaceDown = this.spaceCarry = false; this.app.onConfirmUp?.(); }
     }, true);
     // Keep Tab and Shift+Tab inside the active modal silently (zero audio cue).
-    window.addEventListener('keydown', (e) => {
-      if (e.code !== 'Tab' || !this.cur) return;
-      if (this.app.glLost || this.app.hostHold) return;
+    on(window, 'keydown', (e) => {
+      if (e.code !== 'Tab' || !this.cur || this.app.glLost || this.app.hostHold) return;
+      this.cancelAccents();
       const list = this.tabbables();
       if (!list.length) { e.preventDefault(); return; }
-      const cur = document.activeElement, idx = list.indexOf(cur);
-      if (idx < 0) {
-        e.preventDefault();
-        const target = e.shiftKey ? list[list.length - 1] : list[0];
-        target.focus({ preventScroll: true });
-        if (target.matches('button, a[href]')) revealTarget(target, false);
-        return;
-      }
-      if (!e.shiftKey && idx === list.length - 1) {
-        e.preventDefault();
-        list[0].focus({ preventScroll: true });
-        if (list[0].matches('button, a[href]')) revealTarget(list[0], false);
-      } else if (e.shiftKey && idx === 0) {
-        e.preventDefault();
-        const last = list[list.length - 1];
-        last.focus({ preventScroll: true });
-        if (last.matches('button, a[href]')) revealTarget(last, false);
-      }
+      const idx = list.indexOf(document.activeElement);
+      const go = (t) => { e.preventDefault(); t.focus({ preventScroll: true }); if (t.matches('button,a[href]')) revealTarget(t, false); };
+      if (idx < 0) go(e.shiftKey ? list[list.length - 1] : list[0]);
+      else if (!e.shiftKey && idx === list.length - 1) go(list[0]);
+      else if (e.shiftKey && idx === 0) go(list[list.length - 1]);
     });
   }
+  cancelAccents(keep = null) {
+    if (this.entrance) { this.entrance.cancel(); this.entrance = null; }
+    if (this.resp && this.resp.el !== keep) {
+      clearTimeout(this.resp.t);
+      if (this.resp.el?.dataset?.uiResp === this.resp.kind) delete this.resp.el.dataset.uiResp;
+      this.resp = null;
+    }
+  }
+  clearPress() {
+    if (this.pressed?.el?.dataset?.uiResp === 'press') delete this.pressed.el.dataset.uiResp;
+    this.pressed = null;
+  }
+  clearRefuse(keep = null) {
+    for (const el of this.root.querySelectorAll('[data-ui-resp="refuse"]')) {
+      if (el === keep) continue;
+      delete el.dataset.uiResp;
+      if (el.getAttribute('aria-describedby') === 'menu-note') el.removeAttribute('aria-describedby');
+    }
+  }
+  intent(kind, el = null) {
+    this.cancelAccents(el); this.clearPress();
+    if (kind !== 'refuse') this.clearRefuse();
+    playMenuIntent(kind);
+    if (!el?.isConnected) return kind;
+    if (kind === 'refuse') { this.clearRefuse(el); el.dataset.uiResp = 'refuse'; }
+    else if (kind === 'accept' || kind === 'back') {
+      clearTimeout(this.resp?.t);
+      el.dataset.uiResp = kind;
+      this.resp = { el, kind, t: setTimeout(() => { if (this.resp?.el === el) this.resp = null; if (el.dataset.uiResp === kind) delete el.dataset.uiResp; }, 90) };
+    }
+    return kind;
+  }
+  clickAct(b) { this.intent(menuIntentKind(b), b); this.app.onMenu(b.dataset.act, b.dataset, b); }
+  bindActs(n) { n.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => this.clickAct(b))); }
   spaceBlocked() { return !!this.cur && (this.spaceCarry || performance.now() - this.shownAt < SPACE_GRACE); }
   tabbables() {
     const sel = 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
@@ -224,7 +281,7 @@ export class Screens {
   }
   setMotion(reduced) {
     this.app.reducedMotion = reduced;
-    if (reduced) this.entrance?.cancel();
+    if (reduced) this.cancelAccents();
     if (this.cur !== 'settings') return;
     const s = this.app.save.settings;
     for (const b of this.root.querySelectorAll('[data-k="reducedMotion"]')) {
@@ -251,6 +308,7 @@ export class Screens {
       const inf = this.root.querySelector('.team-info'); if (inf && sc.info != null) inf.scrollTop = sc.info;
     };
     if (p && this.cur === name && ['settings','teams','cups','courses','controls','help'].includes(name)) {
+      if (this.entrance) { this.entrance.cancel(); this.entrance = null; }
       const savedScroll = {
         root: this.root.scrollTop,
         sheet: p.querySelector('.sheet')?.scrollTop ?? 0,
@@ -279,18 +337,14 @@ export class Screens {
       }
       if (name === 'help') {
         const curCols = p.querySelector('.help-cols'), nextCols = draft.content.querySelector('.help-cols');
-        if (curCols && nextCols) {
-          curCols.replaceWith(nextCols);
-          nextCols.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
-        }
+        if (curCols && nextCols) { curCols.replaceWith(nextCols); this.bindActs(nextCols); }
         applyScroll(savedScroll);
         const target = (data.focus && p.querySelector(data.focus)) || p.querySelector('[data-act="helpAll"]');
         if (target) { target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
         return;
       }
-      const bind = (n) => n.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
       const om = p.querySelector('.mirror-row'), nm = draft.content.querySelector('.mirror-row');
-      if (om && nm && !!om.querySelector('[data-act="mirror"]') !== !!nm.querySelector('[data-act="mirror"]')) { om.replaceWith(nm); bind(nm); }
+      if (om && nm && !!om.querySelector('[data-act="mirror"]') !== !!nm.querySelector('[data-act="mirror"]')) { om.replaceWith(nm); this.bindActs(nm); }
       const buttons = draft.content.querySelectorAll('[aria-pressed]');
       p.querySelectorAll('[aria-pressed]').forEach((b, i) => {
         if (!buttons[i]) return;
@@ -300,6 +354,7 @@ export class Screens {
       if (!data.keepNotes) {
         p.querySelector('[data-menu-note]')?.remove();
         p.querySelector('[data-load-error]')?.remove();
+        this.clearRefuse();
       }
       if (name === 'settings') {
         this.setMotion(this.app.reducedMotion);
@@ -318,7 +373,7 @@ export class Screens {
         for (const nc of draft.content.querySelectorAll('.ccard[data-id]')) {
           const oc = p.querySelector(`.ccard[data-id="${nc.dataset.id}"]`);
           if (!oc) continue;
-          if (oc.dataset.act !== nc.dataset.act) { oc.replaceWith(nc); nc.addEventListener('click', () => { menuSound(nc); this.app.onMenu(nc.dataset.act, nc.dataset); }); continue; }
+          if (oc.dataset.act !== nc.dataset.act) { oc.replaceWith(nc); nc.addEventListener('click', () => this.clickAct(nc)); continue; }
           const oe = oc.querySelector('em'), ne = nc.querySelector('em');
           if (oe && ne && oe.textContent !== ne.textContent) oe.textContent = ne.textContent;
           const ot = oc.querySelector('.tt'), nt = nc.querySelector('.tt');
@@ -343,6 +398,7 @@ export class Screens {
     }
     // a screen redrawing itself (a chip pressed in Settings) is not a new screen
     const previous = this.cur;
+    this.clearPress(); this.cancelAccents();
     if (previous !== name) {
       this.shownAt = performance.now(); this.spaceCarry = this.spaceDown;
       onViewChange(false);
@@ -371,7 +427,7 @@ export class Screens {
     }
     document.body.dataset.screen = name;
     this.root.querySelectorAll('canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
-    this.root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { menuSound(b); this.app.onMenu(b.dataset.act, b.dataset); }));
+    this.bindActs(this.root);
     this.scores?.show();
     applyScroll(data.scroll);
     // the screen's own choice of first button wins over the first one in the page (S2-13)
@@ -379,24 +435,25 @@ export class Screens {
     if (!data.scroll) this.root.querySelector('.tcard.sel')?.scrollIntoView({ block: 'nearest' });
     first?.focus({ preventScroll: true });
     if (data.focus && first) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    // Move only the heading. Hit targets and the measured results panel stay put.
-    this.entrance?.cancel();
+    // Move only the heading (140 ms, reversed on Back, immediately interruptible). Hit targets and results panel stay fixed.
     if (previous && previous !== name && !this.app.reducedMotion) {
       const heading = this.root.querySelector('.panel > canvas[data-pixel]:first-child, .logo');
       const back = data.back ?? (name === 'title' || name === 'pause' || previous === 'controls');
-      this.entrance = heading?.animate?.([{ transform: 'translateX(' + (back ? -8 : 8) + 'px)' }, { transform: 'none' }], { duration: 135, easing: 'ease-out' });
+      const anim = heading?.animate?.([{ transform: 'translateX(' + (back ? -8 : 8) + 'px)' }, { transform: 'none' }], { duration: 140, easing: 'ease-out' });
+      if (anim) { this.entrance = anim; anim.onfinish = anim.oncancel = () => { if (this.entrance === anim) this.entrance = null; }; }
     }
   }
   hide() {
     this.app.onDisarm?.();
-    this.entrance?.cancel(); this.entrance = null;
+    this.clearPress(); this.cancelAccents();
     this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen;
     onViewChange(false);
     setBgInert(false);
   }
   // arrow-key / d-pad focus movement scoped by active screen
   nav(m) {
-    if (!this.cur) return false;
+    if (!this.cur || !(m.cancel || m.ok || m.up || m.down || m.left || m.right)) return false;
+    this.cancelAccents();
     if (m.cancel) { const back = this.root.querySelector('[data-back]'); if (back) back.click(); return true; }
     // Keep vertical input scrolling long reading sheets (credits, records, help, results/standings)
     // without swallowing arrows into a 1-button Back loop.
@@ -408,7 +465,7 @@ export class Screens {
       if (readSheet.scrollTop !== y || readingScreen) return true;
     }
     // a button that is not on screen (the Touch layout row without touch controls) cannot take the focus
-    const btns = [...this.root.querySelectorAll('button:not([disabled]),a[data-score]')].filter((b) => b.getClientRects().length > 0);
+    const btns = [...this.root.querySelectorAll(CTRL)].filter((b) => b.getClientRects().length > 0);
     if (!btns.length) return false;
     const cur = document.activeElement;
     let i = btns.indexOf(cur);
@@ -428,8 +485,8 @@ export class Screens {
     if (!target || target === cur) return false;
     target.focus({ preventScroll: true });
     revealTarget(target, true);
-    // S4-22: focus moved by arrow key or d-pad
-    sfx('tick');
+    // S4-22 / W5-S2-13: focus moved by arrow key or d-pad through unified intent
+    this.intent('nav');
     return true;
   }
 }

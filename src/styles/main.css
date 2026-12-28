@@ -133,8 +133,8 @@ html.android body.lefty .t-steer { left: auto; right: max(env(safe-area-inset-ri
 .mbtn { min-height: 48px; padding: 10px 22px; border-radius: 14px; border: 3px solid var(--ink); background: linear-gradient(180deg, #FFE7A8 0%, var(--gold) 55%, #D9862A 100%); color: var(--ink); font: 900 19px/1 var(--font-deco); letter-spacing: 0.5px; box-shadow: 0 4px 0 var(--ink); cursor: pointer; }
 .mbtn .cls-how { display: block; margin-top: 4px; font: 700 12px/1.25 var(--font-ui); letter-spacing: 0; }
 .mbtn:hover { border-color: #4B2A12; }
-.mbtn:focus-visible, .mbtn:focus { outline: none; transform: translateY(-1px); }
-.mbtn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.mbtn:focus-visible, .mbtn:focus { outline: 3px solid white; outline-offset: 1px; transform: none; }
+.mbtn:is(:active,[data-ui-resp=press]) { transform: none; transition-duration: 0ms; box-shadow: inset 0 5px 0 #4623086b, inset 0 -1px 0 #fff4, var(--r); }
 .fineprint { font-size: 13px; line-height: 1.4; color: #fff; text-shadow: 1px 1px 0 var(--ink); max-width: 560px; margin: 0; background: rgba(13,26,38,0.6); padding: 6px 10px; border-radius: 8px; }
 .panel { background: linear-gradient(180deg, var(--lake) 0%, var(--lake-deep) 100%); border: 4px solid var(--ink); border-radius: 20px; padding: 20px 22px; box-shadow: 0 8px 0 rgba(0,0,0,0.4), inset 0 2px 0 rgba(255,255,255,0.15); display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: min(860px, 96vw); max-height: 92vh; overflow: auto; }
 .panel canvas { max-width: 100%; height: auto; }
@@ -333,9 +333,9 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
 /* ---------- loop 3: the menus and HUD as brick parts ----------
    buttons are bricks (bevelled plastic face, darker moulded base, studs on top); panels are studded plates;
    HUD boxes, cards and chips are smooth tiles with a top highlight and a bottom bevel */
-.mbtn { position: relative; --stud: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 12' preserveAspectRatio='xMidYMax meet'%3E%3Cpath d='M3 13V5.5Q3 2 6.5 2H33.5Q37 2 37 5.5V13' fill='%23FFD978' stroke='%231A1410' stroke-width='3'/%3E%3Crect x='8' y='4.5' width='11' height='2.5' rx='1.2' fill='%23fff' opacity='.6'/%3E%3C/svg%3E"); border-radius: 6px;
+.mbtn { position: relative; --r: 0 5px 0 var(--ink); --stud: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 12' preserveAspectRatio='xMidYMax meet'%3E%3Cpath d='M3 13V5.5Q3 2 6.5 2H33.5Q37 2 37 5.5V13' fill='%23FFD978' stroke='%231A1410' stroke-width='3'/%3E%3Crect x='8' y='4.5' width='11' height='2.5' rx='1.2' fill='%23fff' opacity='.6'/%3E%3C/svg%3E"); border-radius: 6px;
   background: linear-gradient(180deg, #FFE08A 0%, #F6B73C 18%, var(--gold) 70%, #E0912E 100%);
-  box-shadow: inset 0 3px 0 rgba(255,255,255,0.5), inset 0 -5px 0 rgba(120,60,10,0.28), 0 5px 0 var(--ink); }
+  box-shadow: inset 0 3px 0 rgba(255,255,255,0.5), inset 0 -5px 0 rgba(120,60,10,0.28), var(--r); }
 /* studs: one per quarter of the brick's width (two on the short row buttons), standing on the top edge */
 .mbtn::before { content: ''; position: absolute; left: 6%; right: 6%; top: -12px; height: 12px; pointer-events: none;
   background: var(--stud) 0 100% / 25% 100% repeat-x; }
@@ -349,9 +349,9 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
     radial-gradient(circle 12px at 50% 56%, rgba(5,20,35,0.5) 0 76%, transparent 84%) 0 5px / 32px 26px space no-repeat,
     linear-gradient(180deg, var(--lake) 0%, var(--lake-deep) 100%);
   box-shadow: 0 8px 0 #0E2740, 0 8px 0 4px var(--ink), inset 0 3px 0 rgba(255,255,255,0.2), inset 0 -5px 0 rgba(0,0,0,0.28); }
-.tcard, .ccard, .chip { border-radius: 6px; box-shadow: inset 0 2px 0 rgba(255,255,255,0.2), inset 0 -4px 0 rgba(0,0,0,0.3), 0 3px 0 var(--ink); }
-.tcard.sel, .chip.sel { box-shadow: inset 0 0 0 2px var(--steam), inset 0 -4px 0 rgba(0,0,0,0.3), 0 3px 0 var(--ink); }
-.ccard.postcard { box-shadow: inset 0 0 0 6px #F7F0DC, 0 3px 0 #7a5a35; }
+.tcard, .ccard, .chip { --r: 0 3px 0 var(--ink); border-radius: 6px; box-shadow: inset 0 2px 0 rgba(255,255,255,0.2), inset 0 -4px 0 rgba(0,0,0,0.3), var(--r); }
+.tcard.sel, .chip.sel { box-shadow: inset 0 0 0 2px var(--steam), inset 0 -4px 0 rgba(0,0,0,0.3), var(--r); }
+.ccard.postcard { --r: 0 3px 0 #7a5a35; box-shadow: inset 0 0 0 6px #F7F0DC, var(--r); }
 .hud-item .tickets, .hud-call, .hud-task { border-radius: 6px; box-shadow: inset 0 3px 0 rgba(255,255,255,0.22), inset 0 -4px 0 rgba(0,0,0,0.3), 0 4px 0 rgba(0,0,0,0.4); }
 .hud-task { padding-top: 22px;
   background: radial-gradient(circle 5px at 50% 50%, rgba(255,255,255,0.25) 0 70%, transparent 76%) center 4px / 22px 14px repeat-x,
@@ -426,7 +426,7 @@ body[data-screen="results"] .touch, body[data-screen="standings"] .touch, body[d
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .hud-task { top: 100px; } }
 /* review captures freeze the render clock; the HUD's CSS transitions and animations jump to their end state with it */
 body:is(.clock-frozen,.reduced-motion) *, body:is(.clock-frozen,.reduced-motion) *::before, body:is(.clock-frozen,.reduced-motion) *::after { transition: none !important; animation: none !important; }
-body.reduced-motion .mbtn:is(:focus,:active), body.reduced-motion .tb.on { transform: none; }
+body.reduced-motion .tb.on { transform: none; }
 #hud.held * { animation-play-state: paused; transition: none; }
 
 /* an empty item orb reads as an empty slot, not a dark ball */
@@ -564,20 +564,28 @@ body .hud-task:not(.show) { visibility:hidden }
 .sheet>*,.panel .menu { flex:none; max-width:100% }
 .panel>.menu.row { display:flex; flex:none; width:100%; padding-top:10px; gap:16px 8px }
 .screens button { scroll-margin:7px; overflow-wrap:anywhere }
-.screens :is(.mbtn,.chip,.ccard,.tcard) { min-height:44px; min-width:44px; max-width:100% }
-.screens button:focus,.screens button:focus-visible { outline:3px solid white; outline-offset:1px; transform:none; z-index:1 }
+.screens :is(.mbtn,.chip,.ccard,.tcard) { min-height:44px; min-width:44px; max-width:100%; transition:box-shadow 90ms ease-out,border-color 90ms ease-out }
+.screens :is(button,a[data-score]):is(:focus,:focus-visible) { outline:3px solid white; outline-offset:1px; transform:none; z-index:1 }
 .screens :is(.sheet[tabindex="0"],.team-info,[data-read-region]):is(:focus,:focus-visible) { outline:3px solid white; outline-offset:-3px; border-radius:6px }
-.screens .mbtn:focus { box-shadow:inset 0 3px 0 #ffffff80,inset 0 -5px 0 #783c0a47,0 0 0 5px var(--ink) }
+.screens .mbtn:is(:focus,:focus-visible) { --r:0 0 0 5px var(--ink) }
 .screens .mbtn:focus::before { visibility:hidden }
 .screens :is(.chip,.tcard).sel { color:white }
 .screens .tcard.sel small { color:var(--steam) }
 .screens [aria-disabled=true] { opacity:1 }
 .screens .tcard.sel .tsw::after { content:'✓'; display:block; margin:-7px 0 0 27px; font-size:16px }
-.screens .chip.sel { box-shadow:inset 0 0 0 2px var(--steam),inset 0 -6px 0 var(--steam),0 3px 0 var(--ink) }
-.screens .chip[data-capturing="1"] { background:#2C210C; color:#FFF6C8; border-color:var(--gold); box-shadow:inset 0 0 0 3px var(--gold),0 3px 0 var(--ink) }
+.screens .chip.sel { box-shadow:inset 0 0 0 2px var(--steam),inset 0 -6px 0 var(--steam),var(--r) }
+.screens .chip[data-capturing="1"] { background:#2C210C; color:#FFF6C8; border-color:var(--gold); box-shadow:inset 0 0 0 3px var(--gold),var(--r) }
 .screens :is(.chip,.ccard,.tcard):not(.sel,.postcard) { border-color:#A6C8DA }
 .screens :is(.chip,.ccard,.tcard):focus { border-color:var(--ink) }
-.screens :is(.chip,.ccard,.tcard):active { border-style:double }
+.screens :is(.mbtn,.chip,.ccard,.tcard):is(:active,[data-ui-resp]) { transition-duration:0ms }
+.screens :is(.chip,.ccard,.tcard):is(:active,[data-ui-resp=press]) { box-shadow:inset 0 4px 0 #0007,inset 0 -1px 0 #fff3,var(--r) }
+.screens :is(.chip,.tcard).sel:is(:active,[data-ui-resp=press]) { box-shadow:inset 0 0 0 2px var(--steam),inset 0 5px 0 #0007,var(--r) }
+.screens .ccard.postcard:is(:active,[data-ui-resp=press]) { box-shadow:inset 0 0 0 4px #F7F0DC,inset 0 5px 0 #5a3c1961,var(--r) }
+.screens :is(.mbtn,.chip,.ccard,.tcard)[data-ui-resp=accept] { box-shadow:inset 0 0 0 3px var(--steam),inset 0 -2px 0 #0004,var(--r) }
+.screens :is(.mbtn,.chip,.ccard,.tcard)[data-ui-resp=back] { box-shadow:inset 0 3px 0 #10233973,inset 0 0 0 2px #A6C8DA,var(--r) }
+.screens :is(.mbtn,.chip,.ccard,.tcard)[data-ui-resp=refuse] { border-color:#FF8A7A; box-shadow:inset 0 0 0 3px #FF8A7A,inset 0 -3px 0 #5a120e73,var(--r) }
+.screens .mbtn[aria-disabled=true][data-ui-resp=refuse] { filter:none; background:linear-gradient(#DDD4C2,#A89C86) }
+.menu .menu-note { width:100% }
 .screens :is([data-save-status],[data-load-error]) { color:#fff; background:#102339; border-radius:6px; padding:8px 10px; grid-column:1/-1; margin:0 }
 .screens :is([data-save-status],[data-load-error]) button { margin:12px auto 6px; display:block }
 .screens .status-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:10px }
@@ -837,7 +845,6 @@ body.touch-on.lefty .hud-warn[data-edge="behind"] { left:75% }
 .results td:nth-child(3) small { display:block }
 .panel.results>.menu.row,.records>.menu.row { flex-wrap:nowrap }
 .panel .menu.row .mbtn[data-score] { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; text-decoration:none; scroll-margin:7px }
-.panel .menu.row a[data-score]:is(:focus,:focus-visible) { outline:3px solid white; outline-offset:1px; transform:none; z-index:1 }
 body[data-podium] .scr-results { justify-content:flex-start; background:linear-gradient(90deg,#0a101acc,transparent) }
 body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
 @media (orientation:portrait) {
