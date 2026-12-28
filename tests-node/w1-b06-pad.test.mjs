@@ -15,6 +15,7 @@ test('stale pad pulses are discarded without dropping concurrent keyboard and to
     for (const missing of [()=>({}),()=>{throw new DOMException('Denied','SecurityError');},
       ()=>({getGamepads(){throw new DOMException('Denied','SecurityError');}}),()=>({getGamepads:()=>[null]})]) {
       const ok=()=>({getGamepads:()=>[pad]});
+      delete document.body.dataset.screen;
       get(ok);
       pad.connected=true;
       assert.ok(pollGamepads());
@@ -26,19 +27,34 @@ test('stale pad pulses are discarded without dropping concurrent keyboard and to
       assert.equal(intent.item,true);
       assert.equal(intent.brake,true);
       assert.equal(intent.steer,-1);
-      assert.ok(menu.left && !menu.ok && !menu.down && !menu.cancel);
+      assert.ok(!menu.left && !menu.ok && !menu.down && !menu.cancel);
       assert.ok(!intent.push && !intent.pushP && !intent.back && !intent.hop && !consumePause() && !I.padPress);
+      // Concurrent keyboard menu navigation also survives pad drop on an open screen
+      document.body.dataset.screen='title';
+      key('keydown','ArrowLeft');
+      assert.equal(pollGamepads(),false);
+      assert.equal(consumeMenu('title').left,true);
+      delete document.body.dataset.screen;
       I.touch.brake=false; key('keyup','KeyA'); key('keyup','KeyX');
       get(ok);
       assert.equal(pollGamepads(),false);
       const back=readIntent();
       assert.ok(!back.push && !back.steer && !back.item && !back.hop && !consumeMenu().ok && !consumePause());
       const saved=pad.buttons;
+      // After neutral: driving edge (X without Start) works; Start+A+X gives Pause precedence without firing item or menu.ok; menu A works on a screen
       pad.axes=[0,0];pad.buttons=[];pollGamepads();
-      pad.buttons=saved;pad.axes=[1,0];pollGamepads();
-      assert.ok(readIntent().item && consumeMenu().ok && consumePause());
+      pad.buttons=saved.map((b,i)=>i===9?undefined:b);pad.axes=[1,0];pollGamepads();
+      assert.ok(readIntent().item && !consumeMenu().ok && !consumePause());
       pollGamepads();
       assert.ok(!readIntent().item && !consumeMenu().ok && !consumePause());
+      pad.axes=[0,0];pad.buttons=[];pollGamepads();
+      pad.buttons=saved;pad.axes=[1,0];pollGamepads();
+      assert.ok(consumePause() && !readIntent().item && !consumeMenu().ok);
+      document.body.dataset.screen='title';
+      pad.axes=[0,0];pad.buttons=[];pollGamepads();
+      pad.buttons=saved;pad.axes=[0,0];pollGamepads();
+      assert.ok(consumeMenu('title').ok);
+      delete document.body.dataset.screen;
       pad.buttons=[];pad.axes=[0,0];pollGamepads();pad.buttons=saved;pad.axes=[1,0];
     }
   } finally {

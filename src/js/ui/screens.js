@@ -13,7 +13,7 @@ import { MEDAL_NAMES, medalTimes } from '../sim/medals.js';
 import { addDays } from '../daily.js';
 import { availableTeam, bestFor, bestEntries } from '../save.js';
 import { TRACK_BY_ID } from '../data/tracks.js';
-import { I as INPUT, getBindings, keyName, READING_SCREENS } from './input.js';
+import { I as INPUT, getBindings, keyName, READING_SCREENS, onViewChange } from './input.js';
 import { sfx } from './audio.js';
 
 const BG_IDS = ['gl', 'hud', 'touch', 't-pause'];
@@ -241,7 +241,7 @@ export class Screens {
     const previous = this.cur;
     if (previous !== name) {
       this.shownAt = performance.now(); this.spaceCarry = this.spaceDown;
-      for (const k in INPUT.menu) INPUT.menu[k] = false;
+      onViewChange(false);
     }
     this.cur = name;
     const html = TEMPLATES[name] ? TEMPLATES[name](this.app, data) : '';
@@ -287,6 +287,7 @@ export class Screens {
     this.app.onDisarm?.();
     this.entrance?.cancel(); this.entrance = null;
     this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen;
+    onViewChange(false);
     setBgInert(false);
   }
   // arrow-key / d-pad focus movement scoped by active screen

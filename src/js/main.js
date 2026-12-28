@@ -30,7 +30,7 @@ import { trackData, TRACK_BY_ID, TRACKS, builtIds } from './data/tracks.js';
 import { CUP_BY_ID } from './data/cups.js';
 import { TEAMS, TEAM_BY_ID, CLASSES } from './data/teams.js';
 import { haptic, setHaptics, stopHaptics } from './ui/haptics.js';
-import { initInput, initTouch, rebaseTouch, releaseTouch, neutralizeDrive, releaseAllInputs, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, canSkipTipCode, READING_SCREENS, I as INPUT } from './ui/input.js';
+import { initInput, initTouch, rebaseTouch, releaseTouch, neutralizeDrive, releaseAllInputs, onViewChange, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, canSkipTipCode, READING_SCREENS, I as INPUT } from './ui/input.js';
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { Screens, armSpec } from './ui/screens.js';
@@ -756,7 +756,7 @@ function pauseGoalFor(r, o) {
   return `Quick Race${isCustom ? ' (Custom)' : ''} · ${cls} · Lap ${lap}/${r.laps} · Finish first${r.noItems ? ' (items off)' : ''}; 10+ gal & 4 items earn Clean (bonus badge, not DQ).${isCustom ? ' Custom setup is not kept as a local standard record.' : ''}`;
 }
 
-function togglePause(force) {
+function togglePause(force, fromPad = false) {
   const A = App, r = A.race;
   if (A.scene !== 'race' || !r || r.phase === 'done') return;
   const next = force ?? !A.paused;
@@ -764,6 +764,7 @@ function togglePause(force) {
   disarmAction();
   A.paused = next;
   dropDrive();
+  onViewChange(!fromPad);
   if (A.paused) {
     resetWrongWay(); stopHaptics(); A.acc = 0; setMuffle(true);
     if (A.hud.el.call.classList.contains('resuming')) A.hud.clearCall();
@@ -1500,12 +1501,13 @@ function frameStep(t) {
   // moving the frozen clock forward hands exactly that step to one frame (motion strips)
   if (A.clock != null) dt = Math.min(0.25, Math.max(0, A.clock - A.time));
   if (!A.hostHold) {
+    const view = curS() || '';
     pollGamepads();
     if (INPUT.padPress) { INPUT.padPress = false; wakeAudio(); }
-    const m = consumeMenu();
-    if (consumePause() && pauseKeyLive()) togglePause();
-    else if (curS()) { if (m.cancel && disarmAction(true)) sfx('confirm', true); else A.screens.nav(m); }
-    else if (m.ok && skipReady()) skipToResults();
+    const p = consumePause(view), m = consumeMenu(view);
+    if (p && pauseKeyLive()) togglePause(undefined, true);
+    else if (view && curS() === view) { if (m.cancel && disarmAction(true)) sfx('confirm', true); else A.screens.nav(m); }
+    else if (!view && !curS() && m.skip && skipReady()) skipToResults();
   }
   const raceHeld = A.scene === 'race' && (!!A.paused || A.resumeT > 0);
   setMuffle(raceHeld);

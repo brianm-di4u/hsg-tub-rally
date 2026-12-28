@@ -117,8 +117,45 @@ function skipRegex(code, i) {
   }
   return -1;
 }
+function compactTemplate(lit) {
+  if (/\b(?:gl_FragColor|gl_Position|void main|uniform\s+(?:float|int|vec[234]|mat[234]|sampler2D)|varying\s+(?:float|vec[234])|(?:vec[234]|float)\s+\w+\s*\()/.test(lit)) {
+    return lit.replace(/\n[ \t]*\/\/[^\n]*/g, '').replace(/\n[ \t]+/g, '\n').replace(/\n{2,}/g, '\n');
+  }
+  const isHtml = /<[a-z]/i.test(lit) && !/<pre\b/i.test(lit);
+  let out = '`', seg = '';
+  const flush = (hasNext, hadPrev) => {
+    if (!seg) return;
+    if (isHtml) {
+      seg = seg.replace(/\n[ \t]+/g, '\n').replace(/>\n</g, '><');
+      if (hasNext) seg = seg.replace(/>\n$/g, '>');
+      if (hadPrev) seg = seg.replace(/^\n</g, '<');
+    }
+    out += seg; seg = '';
+  };
+  let hadPrev = false;
+  for (let i = 1; i < lit.length - 1; i++) {
+    const c = lit[i];
+    if (c === '\\') { seg += lit.slice(i, i + 2); i++; continue; }
+    if (c === '$' && lit[i + 1] === '{') {
+      flush(true, hadPrev);
+      let d = 1, j = i + 2;
+      for (; j < lit.length - 1 && d; j++) {
+        const ch = lit[j];
+        if (ch === '"' || ch === "'" || ch === '`') { j = skipQuoted(lit, j) - 1; continue; }
+        if (ch === '{') d++; else if (ch === '}') d--;
+      }
+      out += '${' + stripLineComments(lit.slice(i + 2, j - 1)).trim() + '}';
+      i = j - 1; hadPrev = true; continue;
+    }
+    seg += c;
+  }
+  flush(false, hadPrev);
+  return out + '`';
+}
 function stripLineComments(code) {
   let out = '', lineStart = true, lastTok = '', lineComment = false;
+  let pDepth = 0;
+  const bStack = [], cStack = [null]; // bStack: 'B' (stmt block) | 'E' (expr/obj), cStack: null | 'const' | 'let'
   const nextNonWs = (k) => {
     while (k < code.length) {
       const ch = code[k];
@@ -128,6 +165,7 @@ function stripLineComments(code) {
     }
     return k;
   };
+  const isStmtStart = () => !out || lastTok === ';' || lastTok === '{' || lastTok === '}' || lastTok === '\n';
   for (let i = 0; i < code.length;) {
     const c = code[i];
     if (c === '\n') {
@@ -139,9 +177,10 @@ function stripLineComments(code) {
           else if (lastTok === '}') {
             const j = nextNonWs(i + 1), nxt = code[j] || '';
             if (nxt === '}' || nxt === ')' || nxt === ']' || nxt === ',' || nxt === ';' || /^(?:else|catch|finally)\b/.test(code.slice(j, j + 8))) drop = true;
+            else if (bStack._lastClosed === 'B' && /^(?:function|const|let|var|if|for|while|switch|try|return|class|throw|break|continue|do)\b/.test(code.slice(j, j + 10))) drop = true;
           }
         }
-        if (!drop) out += c;
+        if (!drop) { out += c; lastTok = '\n'; if (pDepth === 0) cStack[cStack.length - 1] = null; }
         lineStart = true; lineComment = false;
       }
       i++; continue;
@@ -156,15 +195,9 @@ function stripLineComments(code) {
     let end = -1;
     if (c === '"' || c === "'" || c === '`') {
       end = skipQuoted(code, i);
-      let lit = code.slice(i, end);
-      if (c === '`') {
-        if (/\b(?:gl_FragColor|gl_Position|void main|uniform\s+(?:float|int|vec[234]|mat[234]|sampler2D)|varying\s+(?:float|vec[234])|(?:vec[234]|float)\s+\w+\s*\()/.test(lit)) {
-          lit = lit.replace(/\n[ \t]*\/\/[^\n]*/g, '').replace(/\n[ \t]+/g, '\n').replace(/\n{2,}/g, '\n');
-        } else if (/<[a-z]/i.test(lit) && !/<pre\b/i.test(lit)) {
-          lit = lit.replace(/\n[ \t]+/g, '\n').replace(/>\n</g, '><');
-        }
-      }
-      out += lit; lastTok = c; i = end; continue;
+      const lit = code.slice(i, end);
+      out += c === '`' ? compactTemplate(lit) : lit;
+      lastTok = c; i = end; continue;
     }
     if (c === '/' && code[i + 1] === '/') {
       end = code.indexOf('\n', i); if (end < 0) end = code.length;
@@ -174,7 +207,7 @@ function stripLineComments(code) {
       end = code.indexOf('*/', i + 2); end = end < 0 ? code.length : end + 2;
       const cm = code.slice(i, end);
       if (/License/i.test(cm)) out += cm;
-      else if (cm.includes('\n')) { out += '\n'; lineStart = true; }
+      else if (cm.includes('\n')) { out += '\n'; lastTok = '\n'; lineStart = true; }
       else out += ' ';
       i = end; continue;
     }
@@ -185,7 +218,7 @@ function stripLineComments(code) {
     if (c === ' ' || c === '\t') {
       let j = i;
       while (j < code.length && (code[j] === ' ' || code[j] === '\t')) j++;
-      const nxt = code[j] || '', n2 = code.slice(j, j + 2), p2 = out.slice(-2), tail = out.slice(-16);
+      const nxt = code[j] || '', n2 = code.slice(j, j + 2), p2 = out.slice(-2), tail = out.slice(-24);
       const valEnd = /[\w$)\]]/.test(lastTok) && !REGEX_KW.test(tail);
       const dropAfter = lastTok === ',' || lastTok === ';' || lastTok === '(' || lastTok === '[' || lastTok === '{' || lastTok === ':'
         || ((lastTok === ')' || lastTok === ']' || lastTok === '}' || lastTok === '"' || lastTok === "'" || lastTok === '`') && nxt !== '/')
@@ -203,11 +236,11 @@ function stripLineComments(code) {
         || (lastTok === '&' && nxt !== '&' && nxt !== '=')
         || (lastTok === '<' && nxt !== '<' && nxt !== '=' && nxt !== '!')
         || (lastTok === '>' && nxt !== '>' && nxt !== '=')
-        || (/\breturn$/.test(tail) && /[\[{('"`:!~]/.test(nxt) && nxt !== ':');
+        || (/\b(?:return|throw|case)$/.test(tail) && (/[\[{('"`:!~]/.test(nxt) && nxt !== ':' || ((nxt === '-' || nxt === '+') && n2 !== '--' && n2 !== '++')));
       const dropBefore = nxt === ')' || nxt === ']' || nxt === '}' || nxt === ',' || nxt === ';' || nxt === '\n'
-        || (nxt === '{' && (lastTok === ')' || lastTok === '>' || /\b(?:const|let|var|of|in|return|else|try|finally|do)$/.test(tail)))
+        || (nxt === '{' && (lastTok === ')' || lastTok === '>' || /\b(?:const|let|var|of|in|return|else|try|finally|do)$/.test(tail) || /\b(?:class|extends)\s+[\w$]+$/.test(tail)))
         || (nxt === '[' && /\b(?:const|let|var|of|in|return)$/.test(tail))
-        || (nxt === '(' && /\b(?:if|for|while|switch|catch)$/.test(tail))
+        || (nxt === '(' && /\b(?:if|for|while|switch|catch|of|in|async|return|throw|typeof|void|delete|case)$/.test(tail))
         || ((nxt === '"' || nxt === "'" || nxt === '`') && /\b(?:case|return|throw|typeof|in|of|else)$/.test(tail))
         || (nxt === '=' && /[\w$)\]}]/.test(lastTok))
         || (n2 === '=>' && /[\w$)]/.test(lastTok))
@@ -219,8 +252,8 @@ function stripLineComments(code) {
         || (valEnd && nxt === '*' && lastTok !== '*' && lastTok !== '/' && n2 !== '**')
         || (valEnd && nxt === '/' && n2 !== '//' && n2 !== '/*')
         || (valEnd && (nxt === '%' || nxt === '^' || (nxt === '|' && lastTok !== '|') || (nxt === '&' && lastTok !== '&')))
-        || (valEnd && nxt === '<' && lastTok !== '<' && n2 !== '<<')
-        || (valEnd && nxt === '>' && lastTok !== '>' && lastTok !== '=' && lastTok !== '-' && n2 !== '>>')
+        || (valEnd && nxt === '<' && lastTok !== '<')
+        || (valEnd && nxt === '>' && lastTok !== '>' && lastTok !== '=' && lastTok !== '-')
         || (nxt === '?' && lastTok !== '?' && n2 !== '?.' && (valEnd || /['"`]/.test(lastTok)))
         || (nxt === ':' && (valEnd || /['"`]/.test(lastTok)));
       if (dropAfter || dropBefore) { i = j; continue; }
@@ -239,23 +272,83 @@ function stripLineComments(code) {
         }
       }
     }
-    if (c === ';' && code[nextNonWs(i + 1)] === '}' && lastTok && lastTok !== ':' && lastTok !== ';' && !/\b(?:else|do)$/.test(out.slice(-8))) {
-      let drop = lastTok !== ')';
-      if (!drop) {
-        let d = 0, k = out.length - 1, q = '';
-        for (; k >= 0 && out.length - k <= 240; k--) {
-          const ch = out[k];
-          if (q) { if (ch === q && out[k - 1] !== '\\') q = ''; continue; }
-          if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
-          if (ch === ')') d++;
-          else if (ch === '(' && --d === 0) break;
-        }
-        if (d === 0 && k >= 0 && !/\b(?:if|for|while|with)$/.test(out.slice(Math.max(0, k - 8), k).trimEnd())) drop = true;
+    if (c === ';' && pDepth === 0) {
+      const curDecl = cStack[cStack.length - 1];
+      const j = nextNonWs(i + 1);
+      if (curDecl && code.startsWith(curDecl, j) && /[\s{[]/.test(code[j + curDecl.length] || '')) {
+        let k = j + curDecl.length;
+        while (k < code.length && (code[k] === ' ' || code[k] === '\t')) k++;
+        out += ','; lastTok = ','; i = k; continue;
       }
-      if (drop) { i++; continue; }
+      cStack[cStack.length - 1] = null;
+      if (code[j] === '}' && lastTok && lastTok !== ':' && lastTok !== ';' && !/\b(?:else|do)$/.test(out.slice(-8))) {
+        let drop = lastTok !== ')';
+        if (!drop) {
+          let d = 0, k = out.length - 1, q = '';
+          for (; k >= 0 && out.length - k <= 240; k--) {
+            const ch = out[k];
+            if (q) { if (ch === q && out[k - 1] !== '\\') q = ''; continue; }
+            if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
+            if (ch === ')') d++;
+            else if (ch === '(' && --d === 0) break;
+          }
+          if (d === 0 && k >= 0 && !/\b(?:if|for|while|with)$/.test(out.slice(Math.max(0, k - 8), k).trimEnd())) drop = true;
+        }
+        if (drop) { i++; continue; }
+      }
     }
     if (c === '0' && code[i + 1] === '.' && code[i + 2] >= '0' && code[i + 2] <= '9' && !/[\w$.]/.test(out[out.length - 1] || '')) {
       i++; continue;
+    }
+    if (c === '.' && code[i + 1] >= '0' && code[i + 1] <= '9' && !/[\w$]/.test(code[i - 1] || '')) {
+      let j = i + 1;
+      while (j < code.length && code[j] >= '0' && code[j] <= '9') j++;
+      if (!/[eE\w$.]/.test(code[j] || '')) {
+        let k = j;
+        while (k > i + 1 && code[k - 1] === '0') k--;
+        if (k < j) {
+          const frac = code.slice(i, k);
+          if (frac === '.') {
+            if (!/\d/.test(out[out.length - 1] || '')) out += '0';
+          } else out += frac;
+          lastTok = out[out.length - 1]; i = j; continue;
+        }
+      }
+    }
+    if (pDepth === 0 && isStmtStart()) {
+      if (code.startsWith('const', i) && /[\s{[]/.test(code[i + 5] || '')) cStack[cStack.length - 1] = 'const';
+      else if (code.startsWith('let', i) && /[\s{[]/.test(code[i + 3] || '')) cStack[cStack.length - 1] = 'let';
+      else if (c !== '}' && c !== ';') cStack[cStack.length - 1] = null;
+    }
+    if (c === '(') pDepth++;
+    else if (c === ')') pDepth = Math.max(0, pDepth - 1);
+    else if (c === '{') {
+      let kind = 'E';
+      if (pDepth === 0) {
+        const tail = out.slice(-32);
+        if (/\b(?:else|try|finally|do)$/.test(tail)) kind = 'B';
+        else if (lastTok === ')') {
+          let d = 0, k = out.length - 1, q = '';
+          for (; k >= 0 && out.length - k <= 260; k--) {
+            const ch = out[k];
+            if (q) { if (ch === q && out[k - 1] !== '\\') q = ''; continue; }
+            if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
+            if (ch === ')') d++;
+            else if (ch === '(' && --d === 0) break;
+          }
+          if (d === 0 && k >= 0) {
+            const pre = out.slice(Math.max(0, k - 48), k).trimEnd();
+            if (/\b(?:if|for|while|switch|catch)$/.test(pre)) kind = 'B';
+            else if (/(?:^|[;{}\n])(?:async\s+)?function\*?\s+[\w$]+$/.test(pre)) kind = 'B';
+          }
+        }
+      }
+      bStack.push(kind);
+      cStack.push(null);
+    } else if (c === '}') {
+      bStack._lastClosed = bStack.pop() || 'E';
+      if (cStack.length > 1) cStack.pop();
+      if (pDepth === 0) cStack[cStack.length - 1] = null;
     }
     out += c;
     lastTok = c;

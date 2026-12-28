@@ -25,8 +25,8 @@ export const I = {
   menu: { up: false, down: false, left: false, right: false, ok: false, cancel: false },
   autoPush: false, steerAssist: false, padPress: false, last: 'keyboard', touch: { steer: 0, id: null, push: false, brake: false, hop: false, item: false },
 };
-let binds = dk(), en = true;
-const keys = new Set();
+let binds = dk(), en = true, mView = null, pView = null, pTr = false;
+const keys = new Set(), kLk = new Set();
 const c2a = () => { const m = {}; for (const [a, cs] of Object.entries(binds)) for (const c of cs) m[c] = a; return m; };
 let map = c2a();
 export function setBindings(b) { binds = { ...dk(), ...(b || {}) }; map = c2a(); }
@@ -51,31 +51,34 @@ export function initInput(onKey) {
     I.last = 'keyboard';
     if (onKey && onKey(e) === true) { e.preventDefault(); return; }
     const m = I.menu, s = scr(), c = e.code, d = DR[c];
-    // Ignore held cancel before latching so holding Esc/Backspace never pops more than one panel.
-    if (c === 'Escape' || c === 'Backspace') {
-      if (e.repeat) { if (s) e.preventDefault(); return; }
-      m.cancel = true;
-      if (s) { e.preventDefault(); return; }
-    }
     if (s) {
+      if (kLk.has(c) && e.repeat) { e.preventDefault(); return; }
+      kLk.delete(c);
+      // Ignore held cancel before latching so holding Esc/Backspace never pops more than one panel.
+      if (c === 'Escape' || c === 'Backspace') {
+        e.preventDefault();
+        if (!e.repeat) { m.cancel = true; mView = s; }
+        return;
+      }
       // P-N03 / W5-S5-02: with a menu open, never run race bindings; keep Space and Tab native.
       if (c === 'Space' || c === 'Tab') return;
       const ae = globalThis.document?.activeElement, rd = READING_SCREENS.has(s) || isRd(ae);
       if (rd && RK.has(c)) return;
-      if (d && (d === 'up' || d === 'down' ? !rd : !isRd(ae))) { m[d] = true; e.preventDefault(); return; }
-      if (s === 'pause' && map[c] === 'pause' && en) { e.preventDefault(); if (!e.repeat) I.pauseP = true; }
+      if (d && (d === 'up' || d === 'down' ? !rd : !isRd(ae))) { m[d] = true; mView = s; e.preventDefault(); return; }
+      if (s === 'pause' && map[c] === 'pause' && en) { e.preventDefault(); if (!e.repeat) { I.pauseP = true; pView = s; } }
       return;
     }
-    if (d) m[d] = true;
     const a = map[c];
     if (!a || !en) return;
     e.preventDefault();
     if (e.repeat) return;
+    kLk.delete(c);
     keys.add(c);
-    if (a === 'push' || a === 'item' || a === 'hop' || a === 'pause') I[a + 'P'] = true;
+    if (a === 'pause') { I.pauseP = true; pView = ''; }
+    else if (a === 'push' || a === 'item' || a === 'hop') I[a + 'P'] = true;
     rec();
   });
-  window.addEventListener('keyup', (e) => { keys.delete(e.code); rec(); });
+  window.addEventListener('keyup', (e) => { kLk.delete(e.code); keys.delete(e.code); rec(); });
   window.addEventListener('blur', () => { releaseAllInputs(); });
 }
 
@@ -88,9 +91,11 @@ export const stickCurve = (a) => { const m = Math.abs(a); return m <= PAD_DEAD ?
 // must not eat a key or a tap sampled before the next physics step.
 const ps = new Map();
 let pErr = false, den = false, pClr = false;
-const pm = (n) => (n.ax ? 1 : 0) | (n.a || n.rt || n.rtV > 0 ? 2 : 0) | (n.b || n.lt ? 4 : 0) | (n.rb ? 8 : 0) | (n.y ? 16 : 0) | (n.lb || n.x ? 32 : 0);
+const pm = (n) => (n ? (n.ax ? 1 : 0) | (n.a || n.rt || n.rtV > 0 ? 2 : 0) | (n.b || n.lt ? 4 : 0) | (n.rb ? 8 : 0) | (n.y ? 16 : 0) | (n.lb || n.x ? 32 : 0) : 0);
+const mm = (n) => (n ? (n.a ? 1 : 0) | (n.b ? 2 : 0) | (n.up ? 4 : 0) | (n.down ? 8 : 0) | (n.left ? 16 : 0) | (n.right ? 32 : 0) | (n.start ? 64 : 0) : 0);
 export function pollGamepads() {
   I.padPress = false;
+  const view = scr(), drain = pTr; pTr = false;
   let pads;
   try {
     const g = navigator.getGamepads;
@@ -112,24 +117,42 @@ export function pollGamepads() {
     const nw = { a: b(0), b: b(1), x: b(2), y: b(3), lb: b(4), rb: b(5), lt: b(6), rt: b(7), start: b(9), up: b(12) || p.axes[1] < -0.6, down: b(13) || p.axes[1] > 0.6, left: b(14) || p.axes[0] < -0.6, right: b(15) || p.axes[0] > 0.6 };
     const used = ax !== 0 || Object.values(nw).some(Boolean);
     if (!d && (den || d === null) && (used || rtV)) continue;
-    const ed = d || { menu: {}, lk: 0 };
+    const ed = d || { menu: {}, lk: 0, mlk: 0 };
     nw.rtV = rtV; nw.ax = ax;
     const lk = (ed.lk = (ed.lk || 0) & pm(nw));
+    const mlk = (ed.mlk = (ed.mlk || 0) & mm(nw));
     if (used) { any = true; I.last = 'gamepad'; }
     // S5-29: a button or a hard stick push is a gesture that can start the sound
     if (Object.values(nw).some(Boolean)) I.padPress = true;
-    if (!scr()) {
+    if (drain) {
+      ed.lk |= pm(nw); ed.mlk |= mm(nw);
+      ed.menu = {}; ed.mView = ed.pView = null; ed.pauseP = ed.skipP = ed.pushP = ed.hopP = ed.itemP = false;
+      ed.seen = true; ed.prev = nw; ps.set(p.index, ed); continue;
+    }
+    if ((!view || view === 'pause') && nw.start && !pv.start && !(mlk & 64)) {
+      ed.pauseP = true; ed.pView = view;
+      ed.lk |= pm(nw); ed.mlk |= mm(nw);
+      ed.menu = {}; ed.mView = null; ed.skipP = ed.pushP = ed.hopP = ed.itemP = false;
+      ed.seen = true; ed.prev = nw; ps.set(p.index, ed); continue;
+    }
+    if (!view) {
       if (!(lk & 1)) pad.steer = ax || pad.steer;
-      if (!(lk & 2)) { pad.push ||= nw.a || nw.rt; pad.pushV = Math.max(pad.pushV, nw.a ? 1 : rtV); if ((nw.a && !pv.a) || (rtV > .5 && !(pv.rtV > .5))) ed.pushP = true; }
+      if (!(lk & 2)) { pad.push ||= nw.a || nw.rt; pad.pushV = Math.max(pad.pushV, nw.a ? 1 : rtV); if ((nw.a && !pv.a) || (rtV > .5 && !(pv.rtV > .5))) ed.pushP = true; if (nw.a && !pv.a) ed.skipP = true; }
       if (!(lk & 4)) pad.brake ||= nw.b || nw.lt;
       if (!(lk & 8)) { pad.hop ||= nw.rb; if (nw.rb && !pv.rb) ed.hopP = true; }
       if (!(lk & 16)) pad.back ||= nw.y;
       if (!(lk & 32)) { pad.item ||= nw.lb || nw.x; if ((nw.lb || nw.x) && !(pv.lb || pv.x)) ed.itemP = true; }
+      ed.menu = {}; ed.mView = null;
+    } else {
+      if (ed.mView !== view) { ed.menu = {}; ed.mView = view; }
+      const m = ed.menu;
+      if (nw.up && !pv.up && !(mlk & 4)) m.up = true;
+      if (nw.down && !pv.down && !(mlk & 8)) m.down = true;
+      if (nw.left && !pv.left && !(mlk & 16)) m.left = true;
+      if (nw.right && !pv.right && !(mlk & 32)) m.right = true;
+      if (nw.a && !pv.a && !(mlk & 1)) m.ok = true;
+      if (nw.b && !pv.b && !(mlk & 2)) m.cancel = true;
     }
-    if (nw.start && !pv.start) ed.pauseP = true;
-    const m = ed.menu;
-    for (const k of ['up', 'down', 'left', 'right']) if (nw[k] && !pv[k]) m[k] = true;
-    if (nw.a && !pv.a) m.ok = true; if (nw.b && !pv.b) m.cancel = true;
     ed.seen = true; ed.prev = nw; ps.set(p.index, ed);
   }
   for (const [i, d] of ps) if (d && !d.seen) ps.set(i, null);
@@ -213,16 +236,29 @@ export function releaseTouch() {
   rec();
 }
 
+// Flush stale menu/pause edges on view transitions and lock already-held controls until release.
+export function onViewChange(drainNext = false) {
+  for (const c of keys) kLk.add(c);
+  for (const k in I.menu) I.menu[k] = false;
+  I.pauseP = false; mView = pView = null;
+  for (const d of ps.values()) if (d) {
+    d.menu = {}; d.mView = d.pView = null; d.pauseP = d.skipP = false;
+    if (d.prev) d.mlk = (d.mlk || 0) | mm(d.prev);
+  }
+  if (drainNext) pTr = true;
+}
+
 // Flush driving holds/edges and require neutral on currently held pad controls before accepting new driving input,
 // while leaving menu/pause navigation functional.
 export function neutralizeDrive() {
+  for (const c of keys) kLk.add(c);
   keys.clear(); clearDriveEdges(); I.pad = zPad();
   for (const d of ps.values()) if (d?.prev) d.lk = (d.lk || 0) | pm(d.prev);
   releaseTouch();
 }
 
 export function releaseAllInputs() {
-  keys.clear(); I.pauseP = false;
+  kLk.clear(); keys.clear(); I.pauseP = false; mView = pView = null; pTr = false;
   for (const k in I.menu) I.menu[k] = false;
   I.pad = zPad(); I.padPress = false; pClr = true;
   for (const i of ps.keys()) ps.set(i, null);
@@ -243,14 +279,24 @@ export function clearDriveEdges() {
   I.pushP = I.itemP = I.hopP = false;
   for (const e of ps.values()) if (e) e.pushP = e.itemP = e.hopP = false;
 }
-export function consumeMenu() {
-  const m = { ...I.menu };
+export function consumeMenu(view = scr()) {
+  const m = { up: false, down: false, left: false, right: false, ok: false, cancel: false, skip: false };
+  if (view && mView === view) for (const k in I.menu) if (I.menu[k]) m[k] = true;
   for (const k in I.menu) I.menu[k] = false;
-  for (const e of ps.values()) if (e) { Object.assign(m, e.menu); e.menu = {}; }
+  mView = null;
+  for (const e of ps.values()) if (e) {
+    if (view && e.mView === view) Object.assign(m, e.menu);
+    if (!view && e.skipP) m.skip = true;
+    e.menu = {}; e.mView = null; e.skipP = false;
+  }
   return m;
 }
-export function consumePause() {
-  let p = I.pauseP; I.pauseP = false;
-  for (const e of ps.values()) if (e) { p ||= !!e.pauseP; e.pauseP = false; }
+export function consumePause(view = scr()) {
+  let p = I.pauseP && (pView == null || pView === view);
+  I.pauseP = false; pView = null;
+  for (const e of ps.values()) if (e) {
+    if (e.pauseP && (e.pView == null || e.pView === view)) p = true;
+    e.pauseP = false; e.pView = null;
+  }
   return p;
 }
