@@ -31,8 +31,11 @@ const c2a = () => { const m = {}; for (const [a, cs] of Object.entries(binds)) f
 let map = c2a();
 export function setBindings(b) { binds = { ...dk(), ...(b || {}) }; map = c2a(); }
 export function getBindings() { return binds; }
+export const keyNames = (cs) => [...new Set((cs || []).map(keyName).filter(Boolean))];
+export const formatKeys = (cs, sep = ' or ') => keyNames(cs).join(sep);
 export function isCodeBound(c, b = binds) { return Object.values(b || binds).some((cs) => Array.isArray(cs) && cs.includes(c)); }
 export function canSkipTipCode(c, b = binds) { return c === TIP_SKIP_CODE && !isCodeBound(c, b); }
+export const tipSkipHint = (dev, b = binds) => (dev === 'keyboard' && canSkipTipCode(TIP_SKIP_CODE, b) ? 'Skip tips (T)' : 'Skip tips');
 export function setEnabled(on) { en = on; if (!on) { keys.clear(); clearDriveEdges(); rec(); } }
 const has = (a) => binds[a].some((c) => keys.has(c));
 

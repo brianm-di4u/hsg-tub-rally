@@ -38,9 +38,9 @@ export const tests = [
         await t.waitFrames(2);
         if (t.viewport === 'desktop' && (await t.page.locator('[data-act="helpAll"]').getAttribute('aria-expanded')) !== 'true') { await t.page.locator('[data-act="helpAll"]').click(); await t.waitFrames(2); }
         const text = await helpText(t);
-        const want = lefty ? 'right' : 'left', other = lefty ? 'left' : 'right';
-        t.expect(text.includes(`Drag anywhere on the ${want} half of the screen to steer.`), `${lefty ? 'Mirrored' : 'Standard'}: How to Play names the ${want} half`);
-        t.expect(!text.includes(`on the ${other} half`), 'and not the other one');
+        const want = lefty ? 'right' : 'left', other = lefty ? 'left' : 'right', hand = lefty ? 'Mirrored' : 'Standard';
+        t.expect(text.includes(`Drag inside the bottom-${want} Steer pad (${hand} layout) to steer.`), `${hand}: How to Play names the bottom-${want} Steer pad and hand layout`);
+        t.expect(!text.includes(`bottom-${other} Steer pad`), 'and not the other side');
         if (lefty) { await shot(t, 'S2-17', 'help-mirrored'); await t.checkLayout({ allowScrollY: true }); }
       }
       if (t.viewport === 'mobile') {

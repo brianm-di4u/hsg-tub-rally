@@ -4,10 +4,14 @@
 (function (G) {
   'use strict';
   const NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt', Space: 'Space', Enter: 'Enter', Backspace: 'Backspace', Tab: 'Tab', Escape: 'Esc' };
-  const keyName = (c) => NAMES[c] || String(c).replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
+  const fbKey = (c) => NAMES[c] || String(c || '').replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
+  const keyName = (c) => (G.TR_TEACH?.api?.keyName ? G.TR_TEACH.api.keyName(c) : fbKey(c));
+  const fmtKeys = (cs) => (G.TR_TEACH?.api?.formatKeys ? G.TR_TEACH.api.formatKeys(cs, ' or ') : [...new Set((cs || []).map(keyName).filter(Boolean))].join(' or '));
   const first = (b, a) => keyName((b[a] || [])[0] || '');
   const hasCode = (b, code) => !!b && Object.values(b).some((codes) => Array.isArray(codes) && codes.includes(code));
+  const skipHint = (dev, b) => (G.TR_TEACH?.api?.tipSkipHint ? G.TR_TEACH.api.tipSkipHint(dev, b) : (dev === 'keyboard' && !hasCode(b, 'KeyT') ? 'Skip tips (T)' : 'Skip tips'));
   const ACTIONS = [['left', 'Steer left'], ['right', 'Steer right'], ['push', 'Push'], ['brake', 'Brake'], ['hop', 'Hop and slide'], ['item', 'Use item'], ['back', 'Look back']];
+  const actLabel = (a) => ACTIONS.find((x) => x[0] === a)?.[1] || a;
   const RESERVED = new Set(['Escape', 'Tab', 'Enter', 'Backspace']);
 
   // ---- the wording of each tip, by the input in use (twelve words or fewer)
@@ -66,6 +70,10 @@
     { id: 'water', go: (c) => c.race.phase !== 'countdown' && c.race.time > 4 && c.me.water.gal < 10, end: () => false, max: 5 },
   ];
   const T = { on: false, cur: null, said: null, shown: null, done: {}, age: 0, gap: 0, steerT: 0, el: null, txt: null, h: null, onSeen: null, onProgress: null };
+  function blurTip() {
+    const ae = G.document?.activeElement;
+    if (T.el && ae && T.el.contains?.(ae) && typeof ae.blur === 'function') ae.blur();
+  }
   function dom(h) {
     if (T.el && T.el.isConnected) return;
     T.el = document.createElement('div'); T.el.className = 'hud-tip'; T.el.hidden = true;
@@ -78,17 +86,17 @@
   function show(id, c) {
     const ctx = { time: c.race.time, mode: c.race.mode, daily: !!c.daily, held: c.me.held };
     const text = say(id, c.dev, c.auto, c.binds, c.lefty, ctx);
-    const skipLabel = c.dev === 'keyboard' && !hasCode(c.binds, 'KeyT') ? 'Skip tips (T)' : 'Skip tips';
+    const skipLabel = skipHint(c.dev, c.binds);
     const sayKey = id === 'launch' && !c.auto && c.race.time >= -0.45 ? 'launch:now' : id;
     if (T.shown !== text || T.el.lastChild.textContent !== skipLabel) {
       T.shown = text; T.txt.textContent = text;
       T.el.lastChild.textContent = skipLabel;
-      if (T.said !== sayKey) { T.said = sayKey; T.h.el.sr.textContent = text; }
+      if (T.said !== sayKey) { T.said = sayKey; if (T.h.say) T.h.say(text); else T.h.el.sr.textContent = text; }
     }
     T.el.hidden = false;
   }
-  function finish(id, gap = 0.8) { T.done[id] = true; T.cur = null; T.age = 0; T.gap = gap; T.shown = null; if (T.el) T.el.hidden = true; }
-  function end() { T.on = false; T.cur = null; if (T.el) T.el.hidden = true; }
+  function finish(id, gap = 0.8) { T.done[id] = true; T.cur = null; T.age = 0; T.gap = gap; T.shown = null; blurTip(); if (T.el) T.el.hidden = true; }
+  function end() { T.on = false; T.cur = null; blurTip(); if (T.el) T.el.hidden = true; }
 
   G.TR_TEACH = {
     api: null,
@@ -105,6 +113,7 @@
     tipStep(c) {
       if (!T.on) return;
       if (c.me.task || c.me.state === 'circle' || c.me.finished || c.wrongWay || c.warn) {
+        blurTip();
         T.el.hidden = true;
         return;
       }
@@ -117,8 +126,15 @@
       if (T.age > s.max || s.end(c)) finish(T.cur, s.gap ?? 0.8); else show(T.cur, c);
     },
     tipStop() { end(); },
-    tipVisible() { return !!(T.on && T.cur && T.el && !T.el.hidden); },
-    tipSkip() { if (!T.on) return false; end(); if (T.onSeen) T.onSeen(); return true; },
+    tipVisible() {
+      if (!(T.on && T.cur && T.el && !T.el.hidden)) return false;
+      if (T.el.nodeType === 1 && typeof G.getComputedStyle === 'function') {
+        const cs = G.getComputedStyle(T.el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      }
+      return true;
+    },
+    tipSkip() { if (!G.TR_TEACH.tipVisible()) return false; end(); if (T.onSeen) T.onSeen(); return true; },
     // Finish saves completed lessons without opting out of unseen lessons (CD-WF2-07).
     tipFinish() {
       if (!T.on) return;
@@ -126,18 +142,19 @@
       end();
       if (T.onProgress) T.onProgress(done);
     },
-    tipState() { return { on: T.on, tip: T.cur, text: T.cur && T.el && !T.el.hidden ? T.txt.textContent : '', done: Object.keys(T.done) }; },
+    tipState() { return { on: T.on, tip: T.cur, text: G.TR_TEACH.tipVisible() ? T.txt.textContent : '', done: Object.keys(T.done) }; },
     // ---- the Controls screen
     controlsHtml(app, d) {
       const b = G.TR_TEACH.api.get();
       const rows = ACTIONS.map(([a, label]) => {
-        const keys = [...new Set((b[a] || []).map(keyName))].join(' or ');
-        const cap = d.capture === a;
-        return `<div class="set-row two" role="group" aria-label="${label}"><span>${label}</span><button type="button" class="chip ${cap ? 'sel' : ''}" data-act="rebind" data-a="${a}" data-capturing="${cap ? '1' : '0'}" aria-pressed="${cap}">${cap ? 'Press a key...' : keys}</button></div>`;
+        const keys = fmtKeys(b[a]);
+        const cap = d.capture === a, foc = cap || d.focus === a;
+        return `<div class="set-row two" role="group" aria-label="${label}"><span id="ctrl-${a}">${label}</span><button type="button" class="chip ${cap ? 'sel' : ''}" id="ctrl-b-${a}" aria-labelledby="ctrl-${a} ctrl-b-${a}" data-act="rebind" data-a="${a}" data-capturing="${cap ? '1' : '0'}" aria-pressed="${cap}"${foc ? ' autofocus' : ''}>${cap ? 'Press a key...' : keys}</button></div>`;
       }).join('');
+      const sub = d.msg || (d.capture ? `Press a key for ${actLabel(d.capture)}. Esc cancels.` : 'Choose a control, then press the key you want. Esc cancels.');
       return `<div class="panel settings controls" role="dialog" aria-modal="true" aria-label="Controls">
       <canvas data-pixel="CONTROLS" data-scale="5"></canvas>
-      <p class="sub" role="status">${d.msg || 'Choose a control, then press the key you want. Esc cancels.'}</p>${rows}
+      <p class="sub" role="status">${sub}</p>${rows}
       <p class="fineprint">Pause stays on Esc and P. Gamepad and touch controls are fixed.</p>
       <nav class="menu row"><button type="button" class="mbtn" data-act="rebindReset">Reset keys</button><button type="button" class="mbtn" data-act="settings" data-back>Done</button></nav>
     </div>`;
@@ -145,8 +162,8 @@
     // a key press while a control waits to be rebound; always consumed. show(data) redraws the Controls screen.
     capture(e, a, show) {
       if (e.repeat) return true;
-      const A = G.TR_TEACH.api;
-      if (e.code === 'Escape') { show({ focus: a }); return true; }
+      const A = G.TR_TEACH.api, label = actLabel(a);
+      if (e.code === 'Escape') { show({ focus: a, msg: `Cancelled. ${label} stays ${fmtKeys(A.get()[a])}.` }); return true; }
       const b = JSON.parse(JSON.stringify(A.get()));
       if (RESERVED.has(e.code) || (b.pause || []).includes(e.code)) { show({ capture: a, msg: 'That key is kept for menus and Pause. Try another.' }); return true; }
       const old = b[a];
@@ -154,8 +171,7 @@
       for (const [o, lbl] of ACTIONS) if (o !== a && b[o].includes(e.code)) { b[o] = old.slice(); swapped = lbl; } // a key already in use swaps places
       b[a] = [e.code];
       A.set(b); A.save(b);
-      const label = ACTIONS.find((x) => x[0] === a)[1];
-      const note = swapped ? ` ${swapped} is now ${[...new Set(old.map(keyName))].join(' or ')}.` : '';
+      const note = swapped ? ` ${swapped} is now ${fmtKeys(old)}.` : '';
       show({ focus: a, msg: `${label} is now ${keyName(e.code)}.${note}` });
       return true;
     },

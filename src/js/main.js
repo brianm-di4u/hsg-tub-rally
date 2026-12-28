@@ -30,7 +30,7 @@ import { trackData, TRACK_BY_ID, TRACKS, builtIds } from './data/tracks.js';
 import { CUP_BY_ID } from './data/cups.js';
 import { TEAMS, TEAM_BY_ID, CLASSES } from './data/teams.js';
 import { haptic, setHaptics, stopHaptics } from './ui/haptics.js';
-import { initInput, initTouch, rebaseTouch, releaseTouch, neutralizeDrive, releaseAllInputs, onViewChange, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, canSkipTipCode, READING_SCREENS, I as INPUT } from './ui/input.js';
+import { initInput, initTouch, rebaseTouch, releaseTouch, neutralizeDrive, releaseAllInputs, onViewChange, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, formatKeys, canSkipTipCode, tipSkipHint, TIP_SKIP_CODE, READING_SCREENS, I as INPUT } from './ui/input.js';
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { Screens, armSpec } from './ui/screens.js';
@@ -239,7 +239,7 @@ function cachedLoad(src, ok, init) {
   return (a) => d && ok(a) ? (init?.(), Promise.resolve(true)) : (d = 0, q ? q.then(() => chk(a)) : (App.loading++, q = loadScript(src).then(() => (d = 1, chk(a))).catch((e) => { d = 0; console.warn(e.message); throw e; }).finally(() => { q = 0; App.loading--; })));
 }
 export const ensureTeach = cachedLoad('assets/teach.js', () => !!(tch()?.controlsHtml && tch()?.capture && tch()?.tipStart),
-  () => { tch().api ||= { get: getBindings, set: setBindings, save: k => setPreferences({ keys: k }) }; });
+  () => { tch().api ||= { get: getBindings, set: setBindings, save: k => setPreferences({ keys: k }), keyName, formatKeys, canSkipTipCode, tipSkipHint, skipCode: TIP_SKIP_CODE }; });
 const controlsScreen = (d = {}) => { App.capture = d.capture || null; show('controls', d); };
 
 function showGlNotice(text) {
@@ -287,7 +287,7 @@ function onKey(e) {
       if (readArrow) return false;
     }
   }
-  if (App.scene === 'race' && !c && !App.paused && !e.repeat && canSkipTipCode(e.code) && tch()?.tipVisible?.()) {
+  if (App.scene === 'race' && !c && !App.paused && !(App.resumeT > 0) && !e.repeat && canSkipTipCode(e.code) && tch()?.tipVisible?.()) {
     tch().tipSkip();
     return true;
   }

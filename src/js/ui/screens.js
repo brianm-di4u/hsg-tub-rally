@@ -13,7 +13,7 @@ import { MEDAL_NAMES, medalTimes } from '../sim/medals.js';
 import { addDays } from '../daily.js';
 import { availableTeam, bestFor, bestEntries } from '../save.js';
 import { TRACK_BY_ID } from '../data/tracks.js';
-import { I as INPUT, getBindings, keyName, READING_SCREENS, onViewChange } from './input.js';
+import { I as INPUT, getBindings, keyName, keyNames, READING_SCREENS, onViewChange } from './input.js';
 import { sfx } from './audio.js';
 
 const BG_IDS = ['gl', 'hud', 'touch', 't-pause'];
@@ -450,20 +450,20 @@ function trialLines(t) {
 
 // How to Play (S2-11): the controls of the device the player is using come first, the others fold away.
 // Keyboard lines are generated from the live bindings so remaps always agree with Help.
-const kbdList = (codes) => [...new Set((codes || []).map(keyName).filter(Boolean))].map((k) => `<kbd>${k}</kbd>`).join('/');
+const kbdList = (codes) => keyNames(codes).map((k) => `<kbd>${k}</kbd>`).join('/');
 const kbdFirst = (codes) => `<kbd>${keyName((codes || [])[0] || '')}</kbd>`;
 function keyboardHelpLines(b) {
   const binds = b || getBindings();
   return [
-    `${kbdList(binds.push)} push · ${kbdList(binds.brake)} brake (hold past a stop to reverse) · ${kbdFirst(binds.left)}${kbdFirst(binds.right)} steer`,
+    `${kbdList(binds.push)} push · ${kbdList(binds.brake)} brake (hold past a stop to reverse) · ${kbdList(binds.left)} / ${kbdList(binds.right)} steer`,
     `${kbdList(binds.hop)} hop. Hold it while steering into a turn to <b>power slide</b>; let go for a steam boost (Warm, then Hot).`,
-    `${kbdList(binds.item)} use item (hold ${kbdFirst(binds.brake)} to aim back with Bar of Soap or Bath Bomb; other shots go forward) · ${kbdFirst(binds.back)} look back · ${kbdFirst(binds.pause)} pause`,
+    `${kbdList(binds.item)} use item (hold ${kbdFirst(binds.brake)} to aim back with Bar of Soap or Bath Bomb; other shots go forward) · ${kbdList(binds.back)} look back · ${kbdList(binds.pause)} pause`,
   ];
 }
 const CONTROLS = {
   keyboard: { name: 'Keyboard', lines: () => keyboardHelpLines(getBindings()) },
   touch: { name: 'Touch', lines: [
-    'Drag anywhere on the {side} half of the screen to steer.',
+    'Drag inside the bottom-{side} <b>Steer</b> pad ({hand} layout) to steer.',
     'Hold <b>Push</b> to run (Auto-push in Settings waits for SCRUB!, then does it for you). Hold <b>Brake</b> to slow down, or keep holding past a stop to reverse.',
     'Hold <b>Hop</b> while steering into a turn to <b>power slide</b>; let go for a steam boost (Warm, then Hot).',
     'Tap <b>Item</b> to use your item. Hold <b>Brake</b> while you tap it to throw it backwards (Bar of Soap and Bath Bomb only; other shots go forward). <b>Pause</b> is above Hop ({actSide} side).'] },
@@ -475,7 +475,7 @@ const CONTROLS = {
 function driveHelp(open, lefty) {
   const first = CONTROLS[INPUT.last] ? INPUT.last : 'keyboard';
   const linesOf = (k) => (typeof CONTROLS[k].lines === 'function' ? CONTROLS[k].lines() : CONTROLS[k].lines);
-  const list = (k) => `<ul>${linesOf(k).map((l) => `<li>${l.replace('{side}', lefty ? 'right' : 'left').replace('{actSide}', lefty ? 'left' : 'right')}</li>`).join('')}</ul>`;
+  const list = (k) => `<ul>${linesOf(k).map((l) => `<li>${l.replace('{side}', lefty ? 'right' : 'left').replace('{actSide}', lefty ? 'left' : 'right').replace('{hand}', lefty ? 'Mirrored' : 'Standard')}</li>`).join('')}</ul>`;
   const others = Object.keys(CONTROLS).filter((k) => k !== first), label = others.map((k) => CONTROLS[k].name).join(' and ') + ' controls';
   return `<section><h3>Drive: ${CONTROLS[first].name}</h3>${list(first)}
           <button type="button" class="chip help-more" data-act="helpAll" aria-expanded="${!!open}">${open ? 'Hide' : 'Show'} ${label}</button>
