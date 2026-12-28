@@ -70,12 +70,99 @@ export function armSpec(act, c = {}) {
   return null;
 }
 
+// Spatial grid neighbor selection across reflowing multi-column screens (W5-S3-10).
+export function buildSpatialRows(zones) {
+  const rows = [];
+  for (const z of zones) {
+    const zRows = [];
+    for (const it of z) {
+      const row = zRows.find((r) => Math.min(r.b, it.b) - Math.max(r.t, it.t) > 4 || Math.abs(r.cy - it.cy) < 12);
+      if (row) {
+        row.items.push(it);
+        row.t = Math.min(row.t, it.t); row.b = Math.max(row.b, it.b); row.cy = (row.t + row.b) / 2;
+      } else zRows.push({ t: it.t, b: it.b, cy: it.cy, items: [it] });
+    }
+    zRows.sort((a, b) => a.t - b.t);
+    for (const r of zRows) { r.items.sort((a, b) => a.l - b.l); rows.push(r.items); }
+  }
+  return rows;
+}
+
+export function spatialNext(rows, curEl, dir) {
+  if (!rows.length) return null;
+  let ri = -1, ci = -1;
+  for (let i = 0; i < rows.length; i++) {
+    const j = rows[i].findIndex((x) => x.el === curEl);
+    if (j >= 0) { ri = i; ci = j; break; }
+  }
+  if (ri < 0) return (dir === 'up' || dir === 'left') ? rows[rows.length - 1][rows[rows.length - 1].length - 1].el : rows[0][0].el;
+  const row = rows[ri];
+  if (dir === 'right') return ci + 1 < row.length ? row[ci + 1].el : rows[(ri + 1) % rows.length][0].el;
+  if (dir === 'left') {
+    if (ci > 0) return row[ci - 1].el;
+    const prev = rows[(ri - 1 + rows.length) % rows.length];
+    return prev[prev.length - 1].el;
+  }
+  if (dir === 'down' || dir === 'up') {
+    if (rows.length === 1) return row[(ci + (dir === 'down' ? 1 : -1) + row.length) % row.length].el;
+    const nextRow = rows[(ri + (dir === 'down' ? 1 : -1) + rows.length) % rows.length], cur = row[ci];
+    let best = nextRow[0], bestKey = Infinity;
+    for (const cand of nextRow) {
+      const ov = Math.max(0, Math.min(cur.r, cand.r) - Math.max(cur.l, cand.l));
+      const key = (ov > 0 ? 0 : 1e6) + Math.abs(cand.cx - cur.cx);
+      if (key < bestKey - 0.5) { bestKey = key; best = cand; }
+    }
+    return best.el;
+  }
+  return null;
+}
+
+function screenZones(root, btns) {
+  const item = (el, dy = 0) => {
+    const r = el.getBoundingClientRect(), t = r.top + dy, b = r.bottom + dy;
+    return { el, l: r.left, r: r.right, t, b, cx: (r.left + r.right) / 2, cy: (t + b) / 2 };
+  };
+  const panel = root.querySelector('.panel'), foot = panel?.querySelector(':scope > .menu.row'), body = panel?.querySelector(':scope > .sheet, :scope > .team-grid');
+  if (!panel || !foot) {
+    const sc = root.querySelector('.scr-title .menu'), dy = sc ? sc.scrollTop : 0;
+    return [btns.map((b) => item(b, sc?.contains(b) ? dy : 0))];
+  }
+  const bodyB = [], footB = [], otherB = [];
+  for (const b of btns) {
+    if (foot.contains(b)) footB.push(item(b, 0));
+    else if (body && body.contains(b)) bodyB.push(item(b, body.scrollTop));
+    else otherB.push(item(b, 0));
+  }
+  const zones = [], footTop = body && foot.getBoundingClientRect().bottom <= body.getBoundingClientRect().top + 4;
+  if (footTop && footB.length) zones.push(footB);
+  if (otherB.length) zones.push(otherB);
+  if (bodyB.length) zones.push(bodyB);
+  if (!footTop && footB.length) zones.push(footB);
+  return zones;
+}
+
+function revealTarget(el, center = false) {
+  if (!el || typeof el.getBoundingClientRect !== 'function') return;
+  const box = el.closest?.('.sheet, .team-grid, .scr-title .menu');
+  if (box && box.scrollHeight > box.clientHeight + 1) {
+    const br = box.getBoundingClientRect(), er = el.getBoundingClientRect(), pad = 10;
+    if (er.height >= box.clientHeight - pad * 2) box.scrollTop += er.top - br.top - pad;
+    else if (center || er.top < br.top + pad || er.bottom > br.bottom - pad) {
+      const want = box.scrollTop + (er.top + er.height / 2) - (br.top + br.height / 2);
+      box.scrollTop = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, want));
+    }
+    return;
+  }
+  el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
+
 export class Screens {
   constructor(root, app) {
     this.root = root;
     const reveal = () => {
+      if (this.pDown) return;
       const b = document.activeElement;
-      if (root.contains(b) && b.matches('button, a[href]')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (root.contains(b) && b.matches('button, a[href]')) revealTarget(b, false);
     };
     root.addEventListener('focusin', reveal);
     root.addEventListener('focusout', (e) => { if (e.relatedTarget !== e.target) this.app.onArmLeave?.(e.target, e.relatedTarget); });
@@ -110,18 +197,18 @@ export class Screens {
         e.preventDefault();
         const target = e.shiftKey ? list[list.length - 1] : list[0];
         target.focus({ preventScroll: true });
-        if (target.matches('button, a[href]')) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (target.matches('button, a[href]')) revealTarget(target, false);
         return;
       }
       if (!e.shiftKey && idx === list.length - 1) {
         e.preventDefault();
         list[0].focus({ preventScroll: true });
-        if (list[0].matches('button, a[href]')) list[0].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (list[0].matches('button, a[href]')) revealTarget(list[0], false);
       } else if (e.shiftKey && idx === 0) {
         e.preventDefault();
         const last = list[list.length - 1];
         last.focus({ preventScroll: true });
-        if (last.matches('button, a[href]')) last.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (last.matches('button, a[href]')) revealTarget(last, false);
       }
     });
   }
@@ -317,42 +404,13 @@ export class Screens {
       }
       return false;
     }
-    // Reflow-aware vertical row movement for the team grid (4 cols desktop / 3 cols mobile).
-    if (this.cur === 'teams' && (m.up || m.down)) {
-      const cards = [...this.root.querySelectorAll('.team-grid .tcard:not([disabled])')].filter((b) => b.getClientRects().length > 0);
-      const foot = [...this.root.querySelectorAll('.panel.teams > .menu.row button:not([disabled])')].filter((b) => b.getClientRects().length > 0);
-      let target = null;
-      if (cards.includes(cur)) {
-        const rows = [];
-        for (const c of cards) {
-          const top = c.getBoundingClientRect().top;
-          const row = rows.find((r) => Math.abs(r.top - top) < 10);
-          if (row) row.items.push(c); else rows.push({ top, items: [c] });
-        }
-        const ri = rows.findIndex((r) => r.items.includes(cur));
-        const ci = ri >= 0 ? rows[ri].items.indexOf(cur) : 0;
-        if (m.down) target = ri + 1 < rows.length ? rows[ri + 1].items[Math.min(ci, rows[ri + 1].items.length - 1)] : foot[0] || rows[0].items[0];
-        else target = ri > 0 ? rows[ri - 1].items[Math.min(ci, rows[ri - 1].items.length - 1)] : foot[0] || rows[rows.length - 1].items[0];
-      } else if (foot.includes(cur)) {
-        target = m.up ? (this.root.querySelector('.team-grid .tcard.sel') || cards[cards.length - 1]) : cards[0];
-      } else {
-        target = cards[0] || foot[0];
-      }
-      if (target && target !== cur) {
-        target.focus();
-        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        sfx('tick');
-        return true;
-      }
-      return false;
-    }
-    if (m.down || m.right) i = (i + 1) % btns.length;
-    else if (m.up || m.left) i = (i - 1 + btns.length) % btns.length;
-    else return false;
-    const target = btns[Math.max(0, i)];
-    if (target === cur) return false;
-    target.focus();
-    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const dir = m.down ? 'down' : m.up ? 'up' : m.right ? 'right' : m.left ? 'left' : '';
+    if (!dir) return false;
+    const rows = buildSpatialRows(screenZones(this.root, btns));
+    const target = spatialNext(rows, cur, dir);
+    if (!target || target === cur) return false;
+    target.focus({ preventScroll: true });
+    revealTarget(target, true);
     // S4-22: focus moved by arrow key or d-pad
     sfx('tick');
     return true;
