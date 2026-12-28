@@ -11,8 +11,10 @@ import { OWNERS, tagOwner, disposeOnce } from './dispose.js';
 import { makeRng } from '../rng.js';
 import { WARM_T, HOT_T } from '../sim/kart.js';
 import { SLICK_R, SPRAY_MIN, SPRAY_MAX, SPRAY_W0, SPRAY_SLOPE, TOWEL_TUB_R, roadNormal } from '../sim/items.js';
+import { TIERS } from './tiers.js';
 
-const MAXP = 600, MAX_LIT_ITEMS = 64, MAX_LIT_VERTS = 8192, MAX_SLICKS = 16, MAX_GLOBES = 12;
+const MAXP = 600, URGENT_END = 96, PLAYER_END = 480, PPOOL = [[0, URGENT_END], [URGENT_END, PLAYER_END], [PLAYER_END, MAXP]];
+const MAX_LIT_ITEMS = 64, MAX_LIT_VERTS = 8192, MAX_SLICKS = 16, MAX_GLOBES = 12;
 const SLICK_SEG = 36, SLICK_SETTLE_T = 4 / 60, MAX_SLICK_VERTS = MAX_SLICKS * 972, SLICK_HOVER = 0.048;
 const SLICK_SIN = new Float32Array(SLICK_SEG), SLICK_COS = new Float32Array(SLICK_SEG);
 const SLICK_LOBE = new Float32Array(SLICK_SEG), SLICK_ROUT = new Float32Array(SLICK_SEG);
@@ -148,7 +150,7 @@ export class Fx {
     this.pp = new Float32Array(MAXP * 3); this.pc = new Float32Array(MAXP * 3); this.ps = new Float32Array(MAXP); this.pKind = new Float32Array(MAXP);
     this.pv = new Float32Array(MAXP * 3); this.life = new Float32Array(MAXP); this.maxLife = new Float32Array(MAXP); this.grav = new Float32Array(MAXP);
     // spawn size; growth per second (steam swells)
-    this.ps0 = new Float32Array(MAXP); this.grow = new Float32Array(MAXP);
+    this.ps0 = new Float32Array(MAXP); this.grow = new Float32Array(MAXP); this.pOwner = new Uint8Array(MAXP);
     g.setAttribute('position', new THREE.BufferAttribute(this.pp, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.pc, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aSize', new THREE.BufferAttribute(this.ps, 1).setUsage(THREE.DynamicDrawUsage));
@@ -226,7 +228,8 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     tagOwner(g, OWNERS.SESSION); tagOwner(pm, OWNERS.SESSION);
     this.points = new THREE.Points(g, pm); this.points.name = 'fx-points'; this.points.frustumCulled = false; this.points.visible = false;
     this.group.add(this.points);
-    this.next = 0;
+    this.next = 0; this._cur = [0, URGENT_END, PLAYER_END];
+    this.particleScale = 1; this._dAcc = new Map();
     // shared meshes & batched dynamic effects
     this.bubbleTex = tagOwner(texFromCanvas(PROC.bubble(), { repeat: false, mips: false }), OWNERS.SESSION);
     this.ticketTex = tagOwner(texFromCanvas(ticketCanvas(), { repeat: false, mips: false }), OWNERS.SESSION);
@@ -246,7 +249,11 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     this.staticAccents = [];
     this.booths = []; this.ticketLanes = []; this.featherCount = 0; this.checkerS = null; this.finishCones = [];
   }
-  syncTier() {
+  setTier(tier) {
+    if (tier && TIERS[tier]) this.particleScale = TIERS[tier].particles ?? 1;
+  }
+  syncTier(tier) {
+    this.setTier(tier);
     const key = matVariantKey();
     if (this._litKey === key) return;
     const oldLit = this.mats.lit, oldSlick = this.mats.slick;
@@ -316,7 +323,12 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     this._slickPrev = new Float64Array(MAX_SLICKS * 5); this._slickPrevN = 0;
     this._sRA = new Float32Array(SLICK_SEG); this._sRB = new Float32Array(SLICK_SEG); this._sRC = new Float32Array(SLICK_SEG);
     this._slickCache = new WeakMap();
-    this.stats = { litActive: 0, litSubmitted: 0, slickActive: 0, slickSubmitted: 0, globeActive: 0, globeSubmitted: 0 };
+    this.stats = {
+      litActive: 0, litSubmitted: 0, slickActive: 0, slickSubmitted: 0, globeActive: 0, globeSubmitted: 0,
+      births: 0, urgentBirths: 0, playerBirths: 0, rivalBirths: 0,
+      evictions: 0, urgentEvictions: 0, playerEvictions: 0, rivalDropped: 0,
+      pointUploads: 0, litUploads: 0, slickUploads: 0,
+    };
   }
   buildGeos() {
     const T = this.T, G = (fn) => { const g = new Geo(); fn(g); return g.build(T); };
@@ -460,28 +472,54 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     disposeOnce(this.bubbleTex, [OWNERS.SESSION]);
     disposeOnce(this.ticketTex, [OWNERS.SESSION]);
   }
+  _takeDemand(key, amt) {
+    if (amt <= 0) return 0;
+    const v = (this._dAcc.get(key) || 0) + amt, n = Math.floor(v + 1e-6);
+    this._dAcc.set(key, Math.max(0, v - n));
+    return n;
+  }
+  _alloc(p, force) {
+    const L = this.life, [a, b] = PPOOL[p], n = b - a, c = this._cur[p];
+    for (let i = 0; i < n; i++) { const k = a + ((c - a + i) % n); if (L[k] <= 0) { this._cur[p] = a + ((k - a + 1) % n); this.pOwner[k] = p; return k; } }
+    if (p === 1) for (let k = PLAYER_END; k < MAXP; k++) if (L[k] <= 0) { this.pOwner[k] = 1; return k; }
+    if (p === 2) {
+      if (!force) { this.stats.rivalDropped++; return -1; }
+      for (let i = 0; i < n; i++) { const k = a + ((c - a + i) % n); if (this.pOwner[k] === 2) { this._cur[p] = a + ((k - a + 1) % n); this.stats.evictions++; return k; } }
+    }
+    this._cur[p] = a + ((c - a + 1) % n); this.pOwner[c] = p;
+    this.stats.evictions++; if (p === 0) this.stats.urgentEvictions++; else if (p === 1) this.stats.playerEvictions++;
+    return c;
+  }
   burst(x, y, z, n, col, opts = {}) {
     const spd = opts.speed ?? 3, up = opts.up ?? 3, size = opts.size ?? 0.18, life = opts.life ?? 0.7, grav = opts.grav ?? 14;
     const kind = opts.kind ?? (grav < 0 ? FX_KIND.steam : FX_KIND.drop);
-    const r = opts.rng || this.rand || Math.random;
-    const sh = this.emitShift, age = this.emitAge || 0;
+    const pl = opts.pool, p = typeof pl === 'number' ? pl : pl === 'urgent' ? 0 : pl === 'rival' ? 2 : 1;
+    const r = opts.rng || this.rand || Math.random, sh = this.emitShift, age = this.emitAge || 0;
     if (sh) { x += sh[0]; z += sh[1]; }
+    let spawned = 0;
     for (let i = 0; i < n; i++) {
-      const k = this.next; this.next = (this.next + 1) % MAXP;
-      this.pp[k * 3] = x + (r() - 0.5) * (opts.spread ?? 0.4); this.pp[k * 3 + 1] = y; this.pp[k * 3 + 2] = z + (r() - 0.5) * (opts.spread ?? 0.4);
-      const a = r() * Math.PI * 2, s = spd * (0.4 + r() * 0.6);
-      this.pv[k * 3] = Math.cos(a) * s + (opts.vx || 0); this.pv[k * 3 + 1] = opts.exactLife ? up : up * (0.5 + r() * 0.7); this.pv[k * 3 + 2] = Math.sin(a) * s + (opts.vz || 0);
-      this.pc[k * 3] = col[0]; this.pc[k * 3 + 1] = col[1]; this.pc[k * 3 + 2] = col[2];
-      this.ps[k] = this.ps0[k] = opts.exactLife ? size : size * (0.7 + r() * 0.6); this.pKind[k] = kind; this.life[k] = opts.exactLife ? life : life * (0.6 + r() * 0.5); this.maxLife[k] = this.life[k]; this.grav[k] = grav;
+      const k = this._alloc(p, !!opts.force);
+      if (k < 0) break;
+      this.next = (k + 1) % MAXP; this.stats.births++;
+      if (p === 0) this.stats.urgentBirths++; else if (p === 2) this.stats.rivalBirths++; else this.stats.playerBirths++;
+      const o = k * 3, a = r() * Math.PI * 2, s = spd * (0.4 + r() * 0.6);
+      this.pp[o] = x + (r() - 0.5) * (opts.spread ?? 0.4); this.pp[o + 1] = y; this.pp[o + 2] = z + (r() - 0.5) * (opts.spread ?? 0.4);
+      this.pv[o] = Math.cos(a) * s + (opts.vx || 0); this.pv[o + 1] = opts.exactLife ? up : up * (0.5 + r() * 0.7); this.pv[o + 2] = Math.sin(a) * s + (opts.vz || 0);
+      this.pc[o] = col[0]; this.pc[o + 1] = col[1]; this.pc[o + 2] = col[2];
+      this.ps[k] = this.ps0[k] = opts.exactLife ? size : size * (0.7 + r() * 0.6); this.pKind[k] = kind;
+      this.life[k] = this.maxLife[k] = opts.exactLife ? life : life * (0.6 + r() * 0.5); this.grav[k] = grav;
       this.grow[k] = opts.grow ?? (grav < 0 ? 1.6 : 0);
-      // emitted earlier in a long frame: already on its way
       if (age > 0) {
         this.life[k] -= age;
-        this.pp[k * 3] += this.pv[k * 3] * age; this.pp[k * 3 + 1] += this.pv[k * 3 + 1] * age - 0.5 * grav * age * age; this.pp[k * 3 + 2] += this.pv[k * 3 + 2] * age;
-        this.pv[k * 3 + 1] -= grav * age;
+        if (this.life[k] <= 0) { this.life[k] = 0; if (this.ps[k]) { this.ps[k] = 0; this.pDirty = true; } continue; }
+        this.pp[o] += this.pv[o] * age; this.pp[o + 1] += this.pv[o + 1] * age - 0.5 * grav * age * age; this.pp[o + 2] += this.pv[o + 2] * age;
+        this.pv[o + 1] -= grav * age;
+        const q = Math.min(1, this.life[k] / (0.25 * this.maxLife[k]));
+        this.ps[k] = this.ps0[k] * (1 + this.grow[k] * age) * q * (2 - q);
       }
+      spawned++;
     }
-    if (n > 0) { this.pAlive = true; this.pDirty = true; }
+    if (spawned > 0) { this.pAlive = true; this.pDirty = true; }
   }
   _flushBatches(camera, me) {
     const cam = camera || null;
@@ -585,6 +623,7 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
         geo.attributes.color.needsUpdate = true;
         geo.attributes.uv.needsUpdate = true;
         geo.attributes.aEdge.needsUpdate = true;
+        this.stats.litUploads++;
         const bcx = (minX + maxX) * 0.5, bcy = (minY + maxY) * 0.5, bcz = (minZ + maxZ) * 0.5;
         geo.boundingSphere.center.set(bcx, bcy, bcz);
         geo.boundingSphere.radius = Math.hypot(maxX - bcx, maxY - bcy, maxZ - bcz) + 0.8;
@@ -700,6 +739,7 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
         geo.attributes.normal.needsUpdate = true;
         geo.attributes.color.needsUpdate = true;
         geo.attributes.uv.needsUpdate = true;
+        this.stats.slickUploads++;
         const bcx = (minX + maxX) * 0.5, bcy = (minY + maxY) * 0.5, bcz = (minZ + maxZ) * 0.5;
         geo.boundingSphere.center.set(bcx, bcy, bcz);
         geo.boundingSphere.radius = Math.hypot(maxX - bcx, maxY - bcy, maxZ - bcz) + 0.5;
@@ -775,19 +815,53 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
   update(race, track, dt, time, reduced, events = [], camera = null) {
     if (!race) return;
     if (!reduced) this.bobT += dt;
-    // continuous emitters only run while time moves on an active race (paused, frozen, or settled frames emit nothing)
+    // 1. Integrate prior-frame particles ONCE by dt before spawning any new births (never double-age new births)
+    let pDirty = !!this.pDirty;
+    this.pDirty = false;
+    if (this.pAlive || pDirty) {
+      let anyAlive = false;
+      for (let k = 0; k < MAXP; k++) {
+        if (this.life[k] <= 0) {
+          if (this.ps[k] !== 0) { this.ps[k] = 0; pDirty = true; }
+          continue;
+        }
+        if (dt > 0) {
+          pDirty = true;
+          this.life[k] -= dt;
+          if (this.life[k] <= 0) { this.life[k] = 0; this.ps[k] = 0; continue; }
+          // Only the fixed finish decoration remains in Reduced, with no travel or scaling.
+          if (!reduced) {
+            const o = k * 3, g = this.grav[k];
+            this.pp[o] += this.pv[o] * dt;
+            this.pp[o + 1] += this.pv[o + 1] * dt - 0.5 * g * dt * dt;
+            this.pp[o + 2] += this.pv[o + 2] * dt;
+            this.pv[o + 1] -= g * dt;
+            // rising steam swells as it goes; every particle shrinks away over its last quarter instead of popping off
+            const age = this.maxLife[k] - this.life[k], q = Math.min(1, this.life[k] / (0.25 * this.maxLife[k]));
+            this.ps[k] = this.ps0[k] * (1 + this.grow[k] * age) * q * (2 - q);
+          }
+        }
+        anyAlive = true;
+      }
+      this.pAlive = anyAlive;
+    }
+    // 2. Continuous emitters only run while time moves on an active race (paused, frozen, or settled frames emit nothing)
     const live = !reduced && dt > 0 && race.phase !== 'done';
-    // fractional 60 Hz emission budget: 120 Hz frames share one budget instead of doubling particle counts
-    if (live) this.emitAcc = Math.min(10, (this.emitAcc || 0) + dt * 60);
-    const reps = live ? Math.min(10, Math.floor(this.emitAcc + 1e-6)) : 0;
-    if (live) this.emitAcc = Math.max(0, this.emitAcc - reps);
+    let reps = 0, rem = 0;
+    if (live) {
+      // fractional 60 Hz emission budget (capped at 15 ticks = 250 ms matching main.js): cadence-invariant at 30/60/90/120 Hz & long frames
+      this.emitAcc = Math.min(15, (this.emitAcc || 0) + dt * 60);
+      reps = Math.min(15, Math.floor(this.emitAcc + 1e-6));
+      this.emitAcc = Math.max(0, this.emitAcc - reps);
+      rem = this.emitAcc;
+    }
     // pickups: hidden ones shrink to zero size
-    const S = race.items;
+    const S = race.items, fr = Math.fround;
     if (this.pickupMesh) {
       const a = this.pickupMesh.geometry.getAttribute('iSize'), p = this.pickupMesh.geometry.getAttribute('iPos');
       let sizeDirty = false, posDirty = false;
       for (let i = 0; i < S.bubbles.length; i++) {
-        const b = S.bubbles[i], s = b.on ? 1.6 : 0, py = b.y - 0.8 + (reduced ? 0 : Math.sin(this.bobT * 3 + i) * 0.15);
+        const b = S.bubbles[i], s = fr(b.on ? 1.6 : 0), py = fr(b.y - 0.8 + (reduced ? 0 : Math.sin(this.bobT * 3 + i) * 0.15));
         if (a.getX(i) !== s || a.getY(i) !== s) { a.setXY(i, s, s); sizeDirty = true; }
         if (p.getY(i) !== py) { p.setY(i, py); posDirty = true; }
       }
@@ -799,8 +873,8 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
       let sizeDirty = false;
       for (let i = 0; i < S.tickets.length; i++) {
         const t = S.tickets[i];
-        const w = t.on ? (reduced ? 1.25 : 1.1 * Math.abs(Math.cos(this.bobT * 3 + i)) + 0.15) : 0;
-        const h = t.on ? 0.7 : 0;
+        const w = fr(t.on ? (reduced ? 1.25 : 1.1 * Math.abs(Math.cos(this.bobT * 3 + i)) + 0.15) : 0);
+        const h = fr(t.on ? 0.7 : 0);
         if (a.getX(i) !== w || a.getY(i) !== h) { a.setXY(i, w, h); sizeDirty = true; }
       }
       if (sizeDirty) a.needsUpdate = true;
@@ -808,6 +882,7 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
     // thrown items
     const me = race.player >= 0 ? race.karts[race.player] : null;
     const used = { duck: 0, soap: 0, loofah: 0, bomb: 0, slick: 0, globe: 0 };
+    const armedSlicks = [];
     for (const o of S.live) {
       let kind = o.type === 'soap' ? (o.loofah ? 'loofah' : 'soap') : o.type === 'bombArc' ? 'bomb' : o.type;
       if (!(kind in used)) continue;
@@ -828,99 +903,107 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
         m.position.set(o.x, surf.h0 + SLICK_HOVER, o.z);
         m.scale.setScalar(1);
         m._slick = { id: o.id || 0, armed, inner, ease, liveT, surf, x: o.x, z: o.z };
-        if (armed && live && this.rand() < 0.3) this.burst(o.x, surf.h0 + 0.1, o.z, 1, [0.85, 0.65, 1], { kind: FX_KIND.bubble, speed: 0.6, up: 1.5, size: 0.16, life: 0.5, grav: 0, spread: 2.6 });
+        if (armed && reps > 0) armedSlicks.push({ id: o.id || 0, x: o.x, y: surf.h0 + 0.1, z: o.z });
       }
     }
     // shields and globes around tubs
-    for (const k of race.karts) {
+    const refX = me ? me.x : camera?.position?.x || 0, refZ = me ? me.z : camera?.position?.z || 0;
+    const order = [];
+    for (let ki = 0; ki < race.karts.length; ki++) {
+      const k = race.karts[ki];
       if (k.shield > 0) for (let s = 0; s < k.shield; s++) {
         const m = this.mesh('loofah', used.loofah++); m.visible = true; m.rotation.y = 0; m.scale.setScalar(1); m._hero = k === me;
         const a = (reduced ? 0 : time * 4) + (s * Math.PI * 2) / 3;
         m.position.set(k.x + Math.sin(a) * 1.5, k.y + 0.6, k.z + Math.cos(a) * 1.5);
       }
       if (k.bubbleT > 0) { const m = this.mesh('globe', used.globe++); m.visible = true; m.rotation.y = 0; m.scale.setScalar(1); m._hero = k === me; m.position.set(k.x, k.y + 0.9, k.z); }
-      // particles from the tub (retired tubs stay quiet)
-      const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
-      if (!k.finished && !k.out) for (let rr = 0; rr < reps; rr++) {
-      // a long frame's emissions are spread back along the tub's path and pre-aged, oldest first, so they lay a
-      // trail instead of one clump at the tub
-      const age = ((reps - 1 - rr) / reps) * dt;
-      this.emitAge = age; this.emitShift = age > 0 ? [-fx * k.vf * age, -fz * k.vf * age] : null;
-      if (k.water.spillFx > 0.05) {
-        const sp = spillRimPos(k);
-        this.burst(sp.x, sp.y, sp.z, Math.ceil(k.water.spillFx * 3), [0.46, 0.78, 0.94], { kind: FX_KIND.drop, speed: sp.loaded ? 1.5 : 2.3, up: 2.2, size: 0.21, life: 0.55, grav: 16, vx: sp.vx, vz: sp.vz, spread: sp.loaded ? 0.22 : 0.55 });
-      }
-      // power slide: wheel spray while charging, then widening twin-lobe steam behind the runners with each stage
-      if (k.drift) {
-        // stage 0 throws falling water facets, stage 1 white steam, stage 2 hot amber steam; all of it trails behind the tub
-        const st = k.stage || 0, ch = k.charge || 0, w = Math.min(1, ch / WARM_T), h = Math.max(0, Math.min(1, (ch - WARM_T) / (HOT_T - WARM_T)));
-        const col = [0.72 + 0.25 * w + 0.03 * h, 0.87 + 0.11 * w - 0.43 * h, 0.98 + 0.02 * w - 0.58 * h];
-        const steam = st >= 1 || w > 0.7, out = steam ? 0.5 : 1.2;
-        for (const sgn of [-1, 1]) this.burst(k.x - fx * 0.78 + fz * 0.5 * sgn, k.y + 0.24, k.z - fz * 0.78 - fx * 0.5 * sgn, 2 + st, col, { kind: steam ? FX_KIND.steam : FX_KIND.drop, speed: steam ? 0.3 : 0.7, up: steam ? 1.3 + w * 0.5 + st * 0.3 : 0.9 + w * 0.6, size: 0.22 + w * 0.08 + st * 0.11, life: steam ? 0.6 + st * 0.1 : 0.3 + w * 0.15, grav: steam ? -1.8 : 9, grow: steam ? 2.3 : 0, vx: fz * sgn * out - fx * (steam ? 0.9 : 0.4), vz: -fx * sgn * out - fz * (steam ? 0.9 : 0.4), spread: 0.1 });
-      }
-      // boost trail from the rear wheels: rising twin-lobe steam (or falling water facets for Fire Hose)
-      if (k.boostT > 0 || k.hoseT > 0) {
-        const hose = k.hoseT > 0;
-        const bc = hose ? [0.52, 0.82, 0.98] : k.boostKind === 'hot' ? [1, 0.82, 0.58] : [0.96, 0.97, 0.99];
-        for (const sgn of [-1, 1]) this.burst(k.x - fx * 0.8 + fz * 0.5 * sgn, k.y + 0.32, k.z - fz * 0.8 - fx * 0.5 * sgn, 2, bc, { kind: hose ? FX_KIND.drop : FX_KIND.steam, speed: 0.5, up: 1.1, size: hose ? 0.22 : 0.28, life: 0.5, grav: hose ? 10 : -1.4, vx: -fx * 2.2, vz: -fz * 2.2, spread: 0.12, grow: hose ? 0 : 2.6 });
-      }
-      if (k.sprayT > 0) {
-        // Broken outer tapered fan matching sim cone [SPRAY_MIN..SPRAY_MAX], ±(SPRAY_W0 + along*SPRAY_SLOPE), leaving clear interior gaps
-        const rx = -fz, rz = fx, T = 0.5, vA = (SPRAY_MAX - SPRAY_MIN) / T, vS = vA * SPRAY_SLOPE;
-        const s0 = SPRAY_W0 + SPRAY_MIN * SPRAY_SLOPE;
-        if (((this._sprayStep = (this._sprayStep || 0) + 1) & 1) === 1) {
-          for (const sgn of [-1, 1]) {
-            this.burst(k.x + fx * SPRAY_MIN + rx * s0 * sgn, k.y + 0.96, k.z + fz * SPRAY_MIN + rz * s0 * sgn, 1, [0.46, 0.8, 0.98], {
-              kind: FX_KIND.drop, speed: 0, spread: 0, up: 0.65, size: 0.19, life: T, exactLife: true, grav: 2.0,
-              vx: fx * (vA + k.vf) + rx * vS * sgn, vz: fz * (vA + k.vf) + rz * vS * sgn,
-            });
-          }
-        } else {
-          this.burst(k.x + fx * 1.1, k.y + 0.98, k.z + fz * 1.1, 1, [0.68, 0.89, 1], { kind: FX_KIND.drop, speed: 0.4, up: 0.8, size: 0.15, life: 0.24, grav: 8, vx: fx * (12 + k.vf), vz: fz * (12 + k.vf), spread: 0.18 });
-        }
-      }
-      if (k._sprayHit) this.burst(k.x, k.y + 0.92, k.z, 1, [0.74, 0.93, 1], { kind: FX_KIND.drop, speed: 1.5, up: 2.0, size: 0.18, life: 0.22, grav: 12, spread: 0.65 });
-      if (k._hoseHit) this.burst(k.x, k.y + 0.86, k.z, 1, [0.54, 0.84, 1], { kind: FX_KIND.drop, speed: 1.8, up: 1.8, size: 0.19, life: 0.22, grav: 12, spread: 0.6 });
+      if (reps > 0) {
+        const isHero = k === me || (!me && ki === 0);
+        order.push([k, k.id ?? ki, isHero, isHero ? 0 : Math.hypot(k.x - refX, k.z - refZ)]);
       }
     }
+    const scale = this.particleScale, step0 = this._sprayStep || 0;
+    if (armedSlicks.length) {
+      for (let rr = 0; rr < reps; rr++) {
+        this.emitAge = (reps - 1 - rr + rem) / 60; this.emitShift = null;
+        for (const sk of armedSlicks) {
+          const sn = this._takeDemand('sk:' + sk.id, 0.3 * scale);
+          if (sn > 0) this.burst(sk.x, sk.y, sk.z, sn, [0.85, 0.65, 1], { kind: FX_KIND.bubble, pool: 2, speed: 0.6, up: 1.5, size: 0.16, life: 0.5, grav: 0, spread: 2.6 });
+        }
+      }
+    }
+    if (order.length > 1) order.sort((a, b) => (a[2] ? -1 : b[2] ? 1 : a[3] - b[3]));
+    for (const [k, kid, isHero, dist] of order) {
+      const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw), wx = fx * (k.vf || 0) - fz * (k.vl || 0), wz = fz * (k.vf || 0) + fx * (k.vl || 0);
+      const pool = isHero ? 1 : 2, tScale = scale * (isHero ? 1 : dist > 45 ? 0 : dist <= 15 ? 0.25 : 0.25 * (1 - (dist - 15) / 30));
+      if (!k.finished && !k.out) for (let rr = 0; rr < reps; rr++) {
+        const age = (reps - 1 - rr + rem) / 60;
+        this.emitAge = age; this.emitShift = age > 0 ? [-wx * age, -wz * age] : null;
+        if (tScale > 0 && k.water && k.water.spillFx > 0.05) {
+          const n = this._takeDemand(kid * 8, Math.ceil(k.water.spillFx * 3) * tScale);
+          if (n > 0) {
+            const sp = spillRimPos(k);
+            this.burst(sp.x, sp.y, sp.z, n, [0.46, 0.78, 0.94], { kind: FX_KIND.drop, pool, speed: sp.loaded ? 1.5 : 2.3, up: 2.2, size: 0.21, life: 0.55, grav: 16, vx: sp.vx, vz: sp.vz, spread: sp.loaded ? 0.22 : 0.55 });
+          }
+        }
+        if (tScale > 0 && k.drift) {
+          const st = k.stage || 0, ch = k.charge || 0, w = Math.min(1, ch / WARM_T), h = Math.max(0, Math.min(1, (ch - WARM_T) / (HOT_T - WARM_T)));
+          const col = [0.72 + 0.25 * w + 0.03 * h, 0.87 + 0.11 * w - 0.43 * h, 0.98 + 0.02 * w - 0.58 * h];
+          const steam = st >= 1 || w > 0.7, out = steam ? 0.5 : 1.2;
+          for (const sgn of [-1, 1]) {
+            const n = this._takeDemand(kid * 8 + (sgn < 0 ? 1 : 2), (2 + st) * tScale);
+            if (n > 0) this.burst(k.x - fx * 0.78 + fz * 0.5 * sgn, k.y + 0.24, k.z - fz * 0.78 - fx * 0.5 * sgn, n, col, { kind: steam ? FX_KIND.steam : FX_KIND.drop, pool, speed: steam ? 0.3 : 0.7, up: steam ? 1.3 + w * 0.5 + st * 0.3 : 0.9 + w * 0.6, size: 0.22 + w * 0.08 + st * 0.11, life: steam ? 0.6 + st * 0.1 : 0.3 + w * 0.15, grav: steam ? -1.8 : 9, grow: steam ? 2.3 : 0, vx: fz * sgn * out - fx * (steam ? 0.9 : 0.4), vz: -fx * sgn * out - fz * (steam ? 0.9 : 0.4), spread: 0.1 });
+          }
+        }
+        if (tScale > 0 && (k.boostT > 0 || k.hoseT > 0)) {
+          const hose = k.hoseT > 0, bc = hose ? [0.52, 0.82, 0.98] : k.boostKind === 'hot' ? [1, 0.82, 0.58] : [0.96, 0.97, 0.99];
+          for (const sgn of [-1, 1]) {
+            const n = this._takeDemand(kid * 8 + (sgn < 0 ? 3 : 4), 2 * tScale);
+            if (n > 0) this.burst(k.x - fx * 0.8 + fz * 0.5 * sgn, k.y + 0.32, k.z - fz * 0.8 - fx * 0.5 * sgn, n, bc, { kind: hose ? FX_KIND.drop : FX_KIND.steam, pool, speed: 0.5, up: 1.1, size: hose ? 0.22 : 0.28, life: 0.5, grav: hose ? 10 : -1.4, vx: -fx * 2.2, vz: -fz * 2.2, spread: 0.12, grow: hose ? 0 : 2.6 });
+          }
+        }
+        if (k.sprayT > 0 && (isHero || dist <= 45)) {
+          const rx = -fz, rz = fx, T = 0.5, vA = (SPRAY_MAX - SPRAY_MIN) / T, vS = vA * SPRAY_SLOPE, s0 = SPRAY_W0 + SPRAY_MIN * SPRAY_SLOPE;
+          if (((step0 + rr + 1) & 1) === 1) {
+            for (const sgn of [-1, 1]) this.burst(k.x + fx * SPRAY_MIN + rx * s0 * sgn, k.y + 0.96, k.z + fz * SPRAY_MIN + rz * s0 * sgn, 1, [0.46, 0.8, 0.98], { kind: FX_KIND.drop, pool, force: true, speed: 0, spread: 0, up: 0.65, size: 0.19, life: T, exactLife: true, grav: 2.0, vx: fx * (vA + (k.vf || 0)) + rx * vS * sgn, vz: fz * (vA + (k.vf || 0)) + rz * vS * sgn });
+          } else {
+            this.burst(k.x + fx * 1.1, k.y + 0.98, k.z + fz * 1.1, 1, [0.68, 0.89, 1], { kind: FX_KIND.drop, pool, force: true, speed: 0.4, up: 0.8, size: 0.15, life: 0.24, grav: 8, vx: fx * (12 + (k.vf || 0)), vz: fz * (12 + (k.vf || 0)), spread: 0.18 });
+          }
+        }
+        if (k._sprayHit && (isHero || dist <= 45)) this.burst(k.x, k.y + 0.92, k.z, 1, [0.74, 0.93, 1], { kind: FX_KIND.drop, pool, force: isHero, speed: 1.5, up: 2.0, size: 0.18, life: 0.22, grav: 12, spread: 0.65 });
+        if (k._hoseHit && (isHero || dist <= 45)) this.burst(k.x, k.y + 0.86, k.z, 1, [0.54, 0.84, 1], { kind: FX_KIND.drop, pool, force: isHero, speed: 1.8, up: 1.8, size: 0.19, life: 0.22, grav: 12, spread: 0.6 });
+      }
+    }
+    this._sprayStep = step0 + reps;
     this.emitAge = 0; this.emitShift = null;
-    for (const { k, e } of events) {
+    for (const ev of events) {
+      const k = ev.k, e = ev.e, ex = ev.x ?? k.x, ey = ev.y ?? k.y, ez = ev.z ?? k.z, eyaw = ev.yaw ?? k.yaw;
+      const evPool = k === me || !me ? 0 : 2;
+      this.emitAge = dt > 0 && ev.t != null && race.time != null ? Math.max(0, Math.min(dt, race.time - ev.t)) : (dt > 0 && ev.age != null ? Math.max(0, Math.min(dt, ev.age)) : 0);
+      this.emitShift = null;
       if (e.type === 'blocked') {
         if (!reduced) {
-          this.burst(k.x, k.y + 0.72, k.z, 4, [0.88, 0.76, 0.52], { kind: FX_KIND.chip, speed: 2.6, up: 1.8, size: 0.16, life: 0.28, grav: 12, spread: 0.8 });
+          this.burst(ex, ey + 0.72, ez, 4, [0.88, 0.76, 0.52], { kind: FX_KIND.chip, pool: 0, speed: 2.6, up: 1.8, size: 0.16, life: 0.28, grav: 12, spread: 0.8 });
         } else {
           const pts = [];
-          for (let j = 0; j < 4; j++) {
-            const a = (j * Math.PI) / 2 + 0.4;
-            pts.push([k.x + Math.sin(a) * 1.15, k.y + 0.78, k.z + Math.cos(a) * 1.15, 0.88, 0.76, 0.52, 0.20, FX_KIND.chip]);
-          }
+          for (let j = 0; j < 4; j++) { const a = (j * Math.PI) / 2 + 0.4; pts.push([ex + Math.sin(a) * 1.15, ey + 0.78, ez + Math.cos(a) * 1.15, 0.88, 0.76, 0.52, 0.20, FX_KIND.chip]); }
           this.staticAccents.push({ ttl: 0.35, pts });
         }
         continue;
       }
       if (e.type === 'use' && e.snap) {
-        // Short folded towel sweep strictly inside TOWEL_TUB_R (3.6 m) + restrained high-contrast intercept notch at each parried shot
-        const rSweep = TOWEL_TUB_R - 1.05, rStatic = TOWEL_TUB_R - 0.6;
-        const pts = [];
+        const rSweep = TOWEL_TUB_R - 1.05, rStatic = TOWEL_TUB_R - 0.6, pts = [];
         for (let j = 0; j < 7; j++) {
-          const a = k.yaw + ((j - 3) / 3) * 1.45;
-          const sa = Math.sin(a), ca = Math.cos(a);
-          const col = j % 2 === 0 ? [0.95, 0.94, 0.90] : [0.84, 0.22, 0.22];
-          if (!reduced) {
-            this.burst(k.x + sa * rSweep, k.y + 0.92, k.z + ca * rSweep, 1, col, { kind: FX_KIND.chip, speed: 0, spread: 0, up: 0.25, size: 0.23, life: 0.22, exactLife: true, grav: 2, vx: sa * 3.0, vz: ca * 3.0 });
-          } else {
-            pts.push([k.x + sa * rStatic, k.y + 0.92, k.z + ca * rStatic, col[0], col[1], col[2], 0.23, FX_KIND.chip]);
-          }
+          const a = eyaw + ((j - 3) / 3) * 1.45, sa = Math.sin(a), ca = Math.cos(a), col = j % 2 === 0 ? [0.95, 0.94, 0.90] : [0.84, 0.22, 0.22];
+          if (!reduced) this.burst(ex + sa * rSweep, ey + 0.92, ez + ca * rSweep, 1, col, { kind: FX_KIND.chip, pool: 0, speed: 0, spread: 0, up: 0.25, size: 0.23, life: 0.22, exactLife: true, grav: 2, vx: sa * 3.0, vz: ca * 3.0 });
+          else pts.push([ex + sa * rStatic, ey + 0.92, ez + ca * rStatic, col[0], col[1], col[2], 0.23, FX_KIND.chip]);
         }
         if (e.parryPos) {
           for (const [px, py, pz] of e.parryPos) {
             const offs = [[-0.26, 0.26, 0.12, 0.10, 0.14], [0.26, -0.26, 0.12, 0.10, 0.14], [-0.26, -0.26, 0.98, 0.98, 1.0], [0.26, 0.26, 0.98, 0.98, 1.0]];
             for (const [ox, oz, cr, cg, cb] of offs) {
-              if (!reduced) {
-                this.burst(px + ox, py + 0.42, pz + oz, 1, [cr, cg, cb], { kind: FX_KIND.chip, speed: 0, spread: 0, up: 0.35, size: 0.25, life: 0.30, exactLife: true, grav: 2, vx: ox * 1.4, vz: oz * 1.4 });
-              } else {
-                pts.push([px + ox, py + 0.42, pz + oz, cr, cg, cb, 0.25, FX_KIND.chip]);
-              }
+              if (!reduced) this.burst(px + ox, py + 0.42, pz + oz, 1, [cr, cg, cb], { kind: FX_KIND.chip, pool: 0, speed: 0, spread: 0, up: 0.35, size: 0.25, life: 0.30, exactLife: true, grav: 2, vx: ox * 1.4, vz: oz * 1.4 });
+              else pts.push([px + ox, py + 0.42, pz + oz, cr, cg, cb, 0.25, FX_KIND.chip]);
             }
           }
         }
@@ -928,51 +1011,27 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
         continue;
       }
       if (reduced) continue;
-      // small and bounded, with low-value contact chips so the crew and uniform stay crisp through impacts
       if (e.type === 'fumble' || (e.type === 'hit' && !e.blocked && !events.some((x) => x.k === k && x.e.type === 'fumble'))) {
-        const sp = spillRimPos(k);
-        this.burst(sp.x, sp.y + 0.06, sp.z, 6, [0.5, 0.82, 0.96], { kind: FX_KIND.drop, speed: 3.6, up: 4.2, size: 0.15, life: 0.45, grav: 16 });
-        this.burst(k.x, k.y + 0.85, k.z, 4, [0.3, 0.28, 0.26], { kind: FX_KIND.chip, speed: 3.8, up: 3.2, size: 0.16, life: 0.38, grav: 18 });
+        const sp = spillRimPos({ x: ex, y: ey, z: ez, yaw: eyaw, water: { tf: ev.tf ?? k.water?.tf ?? 0, tr: ev.tr ?? k.water?.tr ?? 0 } });
+        this.burst(sp.x, sp.y + 0.06, sp.z, 6, [0.5, 0.82, 0.96], { kind: FX_KIND.drop, pool: 0, speed: 3.6, up: 4.2, size: 0.15, life: 0.45, grav: 16 });
+        this.burst(ex, ey + 0.85, ez, 4, [0.3, 0.28, 0.26], { kind: FX_KIND.chip, pool: 0, speed: 3.8, up: 3.2, size: 0.16, life: 0.38, grav: 18 });
       }
-      if (e.type === 'boost' && (e.kind === 'hot' || e.kind === 'warm')) { const bf = Math.sin(k.yaw), bz = Math.cos(k.yaw); this.burst(k.x - bf * 0.9, k.y + 0.36, k.z - bz * 0.9, 14, e.kind === 'hot' ? [1, 0.78, 0.48] : [0.96, 0.98, 1], { kind: FX_KIND.steam, speed: 2.2, up: 2.0, size: 0.3, life: 0.55, grav: -1.1, grow: 2.2 }); }
-      if (e.type === 'pickup') this.burst(k.x, k.y + 1.6, k.z, 10, [0.76, 0.92, 1], { kind: FX_KIND.bubble, speed: 2, up: 2, size: 0.19, life: 0.5, grav: 0 });
-      if (e.type === 'ticket') this.burst(k.x, k.y + 1.4, k.z, 5, [0.95, 0.76, 0.19], { kind: FX_KIND.ticket, speed: 1.5, up: 2, size: 0.17, life: 0.4, grav: 2 });
-      if (e.type === 'bribe') this.burst(k.x, k.y + 1.6, k.z, 12, [0.95, 0.76, 0.19], { kind: FX_KIND.ticket, speed: 3, up: 4, size: 0.2, life: 0.8, grav: 4 });
-      if (e.type === 'land') this.burst(k.x, k.y + 0.2, k.z, 8, [0.46, 0.43, 0.38], { kind: FX_KIND.chip, speed: 3, up: 1.5, size: 0.2, life: 0.45, grav: 16 });
-      if (e.type === 'wall') this.burst(k.x, k.y + 0.6, k.z, 6, [0.38, 0.36, 0.34], { kind: FX_KIND.chip, speed: 2.5, up: 2, size: 0.16, life: 0.4, grav: 16 });
+      if (e.type === 'boost' && (e.kind === 'hot' || e.kind === 'warm')) { const bf = Math.sin(eyaw), bz = Math.cos(eyaw); this.burst(ex - bf * 0.9, ey + 0.36, ez - bz * 0.9, 14, e.kind === 'hot' ? [1, 0.78, 0.48] : [0.96, 0.98, 1], { kind: FX_KIND.steam, pool: evPool, speed: 2.2, up: 2.0, size: 0.3, life: 0.55, grav: -1.1, grow: 2.2 }); }
+      if (e.type === 'pickup') this.burst(ex, ey + 1.6, ez, 10, [0.76, 0.92, 1], { kind: FX_KIND.bubble, pool: evPool, speed: 2, up: 2, size: 0.19, life: 0.5, grav: 0 });
+      if (e.type === 'ticket') this.burst(ex, ey + 1.4, ez, 5, [0.95, 0.76, 0.19], { kind: FX_KIND.ticket, pool: evPool, speed: 1.5, up: 2, size: 0.17, life: 0.4, grav: 2 });
+      if (e.type === 'bribe') this.burst(ex, ey + 1.6, ez, 12, [0.95, 0.76, 0.19], { kind: FX_KIND.ticket, pool: evPool, speed: 3, up: 4, size: 0.2, life: 0.8, grav: 4 });
+      if (e.type === 'land') this.burst(ex, ey + 0.2, ez, 8, [0.46, 0.43, 0.38], { kind: FX_KIND.chip, pool: evPool, speed: 3, up: 1.5, size: 0.2, life: 0.45, grav: 16 });
+      if (e.type === 'wall') this.burst(ex, ey + 0.6, ez, 6, [0.38, 0.36, 0.34], { kind: FX_KIND.chip, pool: evPool, speed: 2.5, up: 2, size: 0.16, life: 0.4, grav: 16 });
     }
+    this.emitAge = 0; this.emitShift = null;
     for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m, i) => { if (i >= used[kind]) { m.visible = false; m.culled = false; } });
     this._flushBatches(camera, me);
-    // integrate particles only when live or dirty, avoiding unchanged GPU uploads
-    let pDirty = !!this.pDirty;
-    if (this.pAlive || pDirty) {
-      let anyAlive = false;
-      for (let k = 0; k < MAXP; k++) {
-        if (this.life[k] <= 0) {
-          if (this.ps[k] !== 0) { this.ps[k] = 0; pDirty = true; }
-          continue;
-        }
-        anyAlive = true;
-        if (dt <= 0) continue;
-        pDirty = true;
-        this.life[k] -= dt;
-        // Only the fixed finish decoration remains in Reduced, with no travel or scaling.
-        if (reduced) { if (this.life[k] <= 0) this.ps[k] = 0; continue; }
-        this.pv[k * 3 + 1] -= this.grav[k] * dt;
-        this.pp[k * 3] += this.pv[k * 3] * dt; this.pp[k * 3 + 1] += this.pv[k * 3 + 1] * dt; this.pp[k * 3 + 2] += this.pv[k * 3 + 2] * dt;
-        // rising steam swells as it goes; every particle shrinks away over its last quarter instead of popping off
-        const age = this.maxLife[k] - this.life[k], q = Math.min(1, this.life[k] / (0.25 * this.maxLife[k]));
-        this.ps[k] = this.life[k] <= 0 ? 0 : this.ps0[k] * (1 + this.grow[k] * age) * q * (2 - q);
-      }
-      this.pAlive = anyAlive;
-    }
-    // Keep active spray, spill, and steam thrust/charge readable without a moving trail.
-    // These points are fixed to the tub with distinct shapes (drop vs steam). In Reduced only the finish uses live slots.
     if (reduced) {
       let i = MAXP;
       const putR = (px, py, pz, cr, cg, cb, ps, pk) => {
         if (i <= 0) return;
         const idx = --i, o = idx * 3;
+        px = fr(px); py = fr(py); pz = fr(pz); cr = fr(cr); cg = fr(cg); cb = fr(cb); ps = fr(ps);
         if (this.pp[o] !== px || this.pp[o + 1] !== py || this.pp[o + 2] !== pz || this.pc[o] !== cr || this.pc[o + 1] !== cg || this.pc[o + 2] !== cb || this.ps[idx] !== ps || this.pKind[idx] !== pk) {
           this.pp[o] = px; this.pp[o + 1] = py; this.pp[o + 2] = pz;
           this.pc[o] = cr; this.pc[o + 1] = cg; this.pc[o + 2] = cb;
@@ -1006,38 +1065,38 @@ gl_FragColor=vec4(mix(c,uFogColor,vFog),a);
           putR(k.x - rx * 0.75, k.y + 0.95, k.z - rz * 0.75, c[0], c[1], c[2], 0.20, FX_KIND.drop);
         }
         if (spray) {
-          // Broken tapered outer fan matching exact sim cone [SPRAY_MIN..SPRAY_MAX] with wide clear interior
           for (let j = 0; j < 6; j++) {
-            const d = SPRAY_MIN + 1.0 + j * ((SPRAY_MAX - SPRAY_MIN - 1.5) / 5);
-            const w = SPRAY_W0 + d * SPRAY_SLOPE;
+            const d = SPRAY_MIN + 1.0 + j * ((SPRAY_MAX - SPRAY_MIN - 1.5) / 5), w = SPRAY_W0 + d * SPRAY_SLOPE;
             for (const sgn of [-1, 1]) putR(k.x + x * d + rx * w * sgn, k.y + 0.96, k.z + z * d + rz * w * sgn, 0.46, 0.82, 1, 0.20, FX_KIND.drop);
           }
         }
       }
-      if (this.reducedMin && this.reducedMin < i) {
-        for (let j = this.reducedMin; j < i; j++) { if (this.ps[j] !== 0) { this.ps[j] = 0; pDirty = true; } }
-      }
+      if (this.reducedMin && this.reducedMin < i) for (let j = this.reducedMin; j < i; j++) if (this.ps[j] !== 0) { this.ps[j] = 0; pDirty = true; }
       this.reducedMin = i < MAXP ? i : 0;
     } else if (this.reducedMin) {
-      for (let j = this.reducedMin; j < MAXP; j++) { if (this.life[j] <= 0 && this.ps[j] !== 0) { this.ps[j] = 0; pDirty = true; } }
+      for (let j = this.reducedMin; j < MAXP; j++) if (this.life[j] <= 0 && this.ps[j] !== 0) { this.ps[j] = 0; pDirty = true; }
       this.reducedMin = 0;
     }
-    this.pDirty = false;
+    if (this.pDirty) { pDirty = true; this.pDirty = false; }
     this.points.visible = !!(this.pAlive || this.reducedMin);
     if (pDirty) {
       const geo = this.points.geometry;
       geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.attributes.aSize.needsUpdate = true; geo.attributes.aKind.needsUpdate = true;
+      this.stats.pointUploads++;
     }
   }
   setScale(h) { this.points.material.uniforms.uScale.value = h * 1.2; }
   clear() {
-    this.life.fill(0); this.ps.fill(0); this.pKind.fill(0); this.next = 0; this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0; this._sprayStep = 0; this.staticAccents.length = 0;
+    this.life.fill(0); this.ps.fill(0); this.pKind.fill(0); this.pOwner.fill(0);
+    this.next = 0; this._cur = [0, URGENT_END, PLAYER_END];
+    this.pAlive = false; this.pDirty = true; this.reducedMin = 0; this.emitAcc = 0; this._sprayStep = 0;
+    this._dAcc.clear(); this.staticAccents.length = 0;
     this.points.visible = false;
     for (const kind of Object.keys(this.pool)) this.pool[kind].forEach((m) => { m.visible = false; m.culled = false; });
     this._litPrevN = 0; this._slickPrevN = 0;
     this.litMesh.geometry.setDrawRange(0, 0); this.litMesh.visible = false;
     this.slickMesh.geometry.setDrawRange(0, 0); this.slickMesh.count = 0; this.slickMesh.visible = false;
     this.globeMesh.count = 0; this.globeMesh.visible = false;
-    this.stats.litActive = this.stats.litSubmitted = this.stats.slickActive = this.stats.slickSubmitted = this.stats.globeActive = this.stats.globeSubmitted = 0;
+    for (const k of Object.keys(this.stats)) this.stats[k] = 0;
   }
 }

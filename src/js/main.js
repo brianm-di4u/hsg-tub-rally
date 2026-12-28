@@ -161,7 +161,7 @@ async function boot() {
   A.footBlobs = new FootBlobs(T);
   A.renderer.scene.add(A.footBlobs.mesh);
   SHADOW_DIR = new T.Vector3();
-  A.fx = new Fx(T, A.renderer.scene);
+  A.fx = new Fx(T, A.renderer.scene); A.fx.syncTier(A.tier);
   A.frameEvents = []; A.hud = new Hud($('#hud'));
   initInput(onKey); initAudio(A.save.settings); applyMotion();
   motionQuery?.addEventListener ? motionQuery.addEventListener('change', applyMotion) : motionQuery?.addListener?.(applyMotion);
@@ -473,7 +473,7 @@ function applyTier(tier, forceResize = false) {
     A.shadow.skip = TT.shadowCrowd ? null : /^crowd$/;
   }
   if (A.renderer) setCrewDetail(A.tier, A.renderer.camera);
-  if (A.fx && A.fx.syncTier) A.fx.syncTier();
+  if (A.fx && A.fx.syncTier) A.fx.syncTier(A.tier);
 }
 
 function stepTierDown(down) {
@@ -1293,11 +1293,13 @@ function playerFeedback(me, events = me.events) {
     else if (e.type === 'sprayed') fl('Getting soaked!', 'bad', 0.8);
   }
 }
+// Snapshot contact origin, slosh, and sim time so multi-step frames keep urgent bursts anchored at exact contact.
+const snapEv = (k, e, r) => ({ k, e, x: k.x, y: k.y, z: k.z, yaw: k.yaw, tf: k.water?.tf || 0, tr: k.water?.tr || 0, t: r ? r.time : 0 });
 // test hooks that act on a kart outside a sim step (act('hit')) hand its events to the frame here, as a step would
 function kartEvents(k, first) {
   if (App._resultsShown) return;
   const events = k.events.slice(first);
-  for (const e of events) App.frameEvents.push({ k, e });
+  for (const e of events) App.frameEvents.push(snapEv(k, e, App.race));
   const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
   if (me === k) playerFeedback(k, events);
   else if (me) for (const e of events) rivalEvent(me, k, e, r.time);
@@ -1332,7 +1334,7 @@ function stepOnce() {
   App.steps++;
   if (App.rec && r.phase === 'race' && me && !me.finished) record(App.rec, me, r.time);
   // HUD call-outs and camera shake from sim events; effects get every kart's events for this frame
-  for (const kk of r.karts) for (const e of kk.events) App.frameEvents.push({ k: kk, e });
+  for (const kk of r.karts) for (const e of kk.events) App.frameEvents.push(snapEv(kk, e, r));
   stepWrongWay(App.wrongWay, r, App.track, me, prevMeS, DT);
   App.hud.wrongWay = !!(App.wrongWay.active && !App.raceOpts?.autoplay);
   // the other tubs are heard too

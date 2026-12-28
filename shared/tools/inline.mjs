@@ -55,6 +55,7 @@ function inlineCss(file, seen = new Set()) {
       .replace(/([{};])\n+/g, '$1')
       .replace(/;[ \t\n]*\}/g, '}')
       .replace(/,\s+/g, ',')
+      .replace(/[ \t]*([>~])[ \t]*/g, '$1')
       .replace(/([a-z0-9-])\s*:\s+/gi, '$1:');
     i = j;
   }
@@ -179,7 +180,7 @@ function stripLineComments(code) {
     }
     if (c === '/' && (REGEX_PREV.has(lastTok) || REGEX_KW.test(out.slice(-16).trimEnd()))) {
       end = skipRegex(code, i);
-      if (end > 0) { out += code.slice(i, end); lastTok = '/'; i = end; continue; }
+      if (end > 0) { out += code.slice(i, end); lastTok = 'R'; i = end; continue; }
     }
     if (c === ' ' || c === '\t') {
       let j = i;
@@ -187,6 +188,7 @@ function stripLineComments(code) {
       const nxt = code[j] || '', n2 = code.slice(j, j + 2), p2 = out.slice(-2), tail = out.slice(-16);
       const valEnd = /[\w$)\]]/.test(lastTok) && !REGEX_KW.test(tail);
       const dropAfter = lastTok === ',' || lastTok === ';' || lastTok === '(' || lastTok === '[' || lastTok === '{' || lastTok === ':'
+        || ((lastTok === ')' || lastTok === ']' || lastTok === '}') && nxt !== '/')
         || (p2 === '&&' && nxt !== '&') || (p2 === '||' && nxt !== '|') || (p2 === '??' && nxt !== '?' && nxt !== '.')
         || p2 === '=>'
         || (lastTok === '=' && nxt !== '=' && nxt !== '>')
@@ -194,15 +196,16 @@ function stripLineComments(code) {
         || (lastTok === '+' && nxt !== '+' && nxt !== '=')
         || (lastTok === '-' && nxt !== '-' && nxt !== '=' && nxt !== '>')
         || (lastTok === '*' && nxt !== '*' && nxt !== '/' && nxt !== '=')
+        || (lastTok === '/' && nxt !== '/' && nxt !== '*' && nxt !== '=')
         || (lastTok === '%' && nxt !== '=')
         || (lastTok === '<' && nxt !== '<' && nxt !== '=' && nxt !== '!')
         || (lastTok === '>' && nxt !== '>' && nxt !== '=')
-        || (lastTok === '}' && /^(?:else|catch|finally)\b/.test(code.slice(j, j + 8)))
         || (/\breturn$/.test(tail) && /[\[{('"`:!~]/.test(nxt) && nxt !== ':');
       const dropBefore = nxt === ')' || nxt === ']' || nxt === '}' || nxt === ',' || nxt === ';' || nxt === '\n'
-        || (nxt === '{' && (lastTok === ')' || lastTok === '>' || /\b(?:else|try|finally|do)$/.test(tail)))
+        || (nxt === '{' && (lastTok === ')' || lastTok === '>' || /\b(?:const|let|var|of|in|return|else|try|finally|do)$/.test(tail)))
+        || (nxt === '[' && /\b(?:const|let|var|of|in|return)$/.test(tail))
         || (nxt === '(' && /\b(?:if|for|while|switch|catch)$/.test(tail))
-        || (nxt === '=' && /[\w$)\]]/.test(lastTok))
+        || (nxt === '=' && /[\w$)\]}]/.test(lastTok))
         || (n2 === '=>' && /[\w$)]/.test(lastTok))
         || (n2 === '&&' && lastTok !== '&') || (n2 === '||' && lastTok !== '|') || (n2 === '??' && lastTok !== '?')
         || (n2 === '!=' && lastTok !== '!') || (n2 === '==' && lastTok !== '=' && lastTok !== '!' && lastTok !== '<' && lastTok !== '>')
@@ -210,6 +213,7 @@ function stripLineComments(code) {
         || (valEnd && nxt === '+' && lastTok !== '+' && !/\d[eE]$/.test(tail))
         || (valEnd && nxt === '-' && lastTok !== '-' && n2 !== '--' && !/\d[eE]$/.test(tail))
         || (valEnd && nxt === '*' && lastTok !== '*' && lastTok !== '/' && n2 !== '**')
+        || (valEnd && nxt === '/' && n2 !== '//' && n2 !== '/*')
         || (valEnd && nxt === '%')
         || (valEnd && nxt === '<' && lastTok !== '<' && n2 !== '<<')
         || (valEnd && nxt === '>' && lastTok !== '>' && lastTok !== '=' && lastTok !== '-' && n2 !== '>>')
@@ -301,16 +305,16 @@ function bundleModules(entryFile) {
       const out = [];
       what = what.trim();
       const ns = what.match(/^\*\s+as\s+([\w$]+)$/);
-      if (ns) return `const ${ns[1]} = ${dep};`;
+      if (ns) return `const ${ns[1]}=${dep};`;
       const def = what.match(/^([\w$]+)\s*(?:,\s*(\{[\s\S]*\}))?$/);
       let named = what.startsWith('{') ? what : null;
-      if (def) { out.push(`const ${def[1]} = ${dep}.default;`); named = def[2] || null; }
+      if (def) { out.push(`const ${def[1]}=${dep}.default;`); named = def[2] || null; }
       if (named) {
         const specs = named.replace(/[{}]/g, '').split(',').map((s) => s.trim()).filter(Boolean)
-          .map((s) => { const [a, b] = s.split(/\s+as\s+/); return b ? `${a.trim()}: ${b.trim()}` : a.trim(); });
-        out.push(`const { ${specs.join(', ')} } = ${dep};`);
+          .map((s) => { const [a, b] = s.split(/\s+as\s+/); return b ? `${a.trim()}:${b.trim()}` : a.trim(); });
+        out.push(`const{${specs.join(',')}}=${dep};`);
       }
-      return out.join(' ');
+      return out.join('');
     });
     code = code.replace(/^\s*import\s+['"]([^'"]+)['"]\s*;?/gm, '');
     code = code.replace(/^(\s*)export\s+default\s+/m, (m, ws) => { exportsList.push('default: __default'); return `${ws}const __default = `; });
@@ -334,7 +338,7 @@ function bundleModules(entryFile) {
     }
     parts.push(`const ${id}=(()=>{${stripLineComments(code)}\nreturn{${exportsList.join(',')}};})();`);
   }
-  return parts.join('\n\n');
+  return parts.join('\n');
 }
 
 function build() {
