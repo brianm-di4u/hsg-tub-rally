@@ -32,7 +32,7 @@ import { TEAMS, TEAM_BY_ID, CLASSES } from './data/teams.js';
 import { haptic, setHaptics, stopHaptics } from './ui/haptics.js';
 import { initInput, initTouch, rebaseTouch, releaseTouch, neutralizeDrive, releaseAllInputs, onViewChange, pollGamepads, readIntent, clearDriveEdges, consumeMenu, consumePause, setBindings, getBindings, keyName, formatKeys, canSkipTipCode, tipSkipHint, TIP_SKIP_CODE, READING_SCREENS, I as INPUT } from './ui/input.js';
 import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
-import { Hud, fmtTime } from './ui/hud.js';
+import { Hud, fmtTime, threatText, pauseSnapshot } from './ui/hud.js';
 import { Screens, armSpec } from './ui/screens.js';
 import { availableTeam, loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
 import { initAudio, setAudio, wakeAudio, sfx, sfxPan, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
@@ -727,7 +727,7 @@ function resumeCountdown(dt) {
   App.resumeT = Math.max(0, App.resumeT - dt);
   dropDrive();
   const n = Math.ceil(App.resumeT / (RESUME_HOLD / 3) - 1e-6);
-  if (!n && App.hud.el.call.classList.contains('resuming')) App.hud.clearCall();
+  if (!n && App.hud.el.call.classList.contains('resuming')) { App.hud.clearCall(true); App.hud.say('Racing resumed'); }
   if (n > 0 && n !== App.resumeN) { App.resumeN = n; fl('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
 }
 
@@ -774,6 +774,7 @@ function togglePause(force, fromPad = false) {
     sa.soloTrial = r.mode === 'timetrial';
     sa.battleInfo = r.battle ? { left: r.karts.filter((k) => !k.out).length, gal: bMe ? bMe.water.gal : 0, secs: Math.max(0, Math.ceil(r.battle.secs - Math.max(0, r.time))) } : null;
     sa.pauseGoal = pauseGoalFor(r, A.raceOpts);
+    sa.pauseSnap = pauseSnapshot(r, A.raceOpts, A.hud?.last?.warn || '');
     A.pauseFact = A.raceOpts && A.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact();
     show('pause', { fact: A.pauseFact });
   } else { A.resumeT = RESUME_HOLD; A.resumeN = 0; A.last = 0; A.screens.hide(); }
@@ -1305,7 +1306,9 @@ function emitIncomingAlert(e, r, me, view) {
   }
   const p = projectThreat(vec, view, App.mirror);
   sfxPan('alert', p.pan);
-  App.hud.say('Incoming');
+  if (me && me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped]) return;
+  if (e.id != null && App.hud) App.hud.last.warnId = e.id;
+  App.hud.say(threatText(p.edge));
 }
 
 // One fixed simulation tick for the current race.
@@ -1346,6 +1349,7 @@ function playerFeedback(me, events = me.events) {
     else if (e.type === 'blocked') fl('Blocked by your loofah!', 'lap', 1);
     else if (e.type === 'parry') fl(e.count > 1 ? `Swatted ${e.count} shots!` : 'Swatted away!', 'lap', 1);
     else if (e.type === 'scored') fl('Splash! Got one!', 'lap', 0.9);
+    else if (e.type === 'taskDone') App.hud.say('Task complete. Driving resumed.');
   }
 }
 // Snapshot contact origin, slosh, and sim time so multi-step frames keep urgent bursts anchored at exact contact.
@@ -1416,7 +1420,7 @@ function stepOnce() {
   if (me && !me.out && me.water.gal <= 0.01 && !App._dryShown) { fl('BONE DRY!', 'bad', 1.4); sfx('dry'); App._dryShown = true; }
   if (me && me.water.gal > 1) App._dryShown = false;
   // S5-21: two ticks at 5 gallons, once until the tub is above 6 again
-  if (me && !me.out && r.phase === 'race' && me.water.gal <= LOW_WATER && !App._lowShown) { sfx('low'); App._lowShown = true; }
+  if (me && !me.out && r.phase === 'race' && me.water.gal <= LOW_WATER && !App._lowShown) { sfx('low'); App.hud.say('Critical water, 5 gallons or less'); App._lowShown = true; }
   if (me && me.water.gal > LOW_WATER + 1) App._lowShown = false;
   if (r.phase === 'done') settleRace(r);
 }

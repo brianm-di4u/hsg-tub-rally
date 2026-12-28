@@ -126,7 +126,7 @@ function compactTemplate(lit) {
   const flush = (hasNext, hadPrev) => {
     if (!seg) return;
     if (isHtml) {
-      seg = seg.replace(/\n[ \t]+/g, '\n').replace(/>\n</g, '><');
+      seg = seg.replace(/\n[ \t]+/g, '\n').replace(/>\n+</g, '><').replace(/>\n+/g, '>').replace(/\n+</g, '<');
       if (hasNext) seg = seg.replace(/>\n$/g, '>');
       if (hadPrev) seg = seg.replace(/^\n</g, '<');
     }
@@ -173,10 +173,11 @@ function stripLineComments(code) {
         let drop = false;
         if (!lineComment) {
           const p2 = out.slice(-2);
-          if (lastTok === ';' || lastTok === '{' || lastTok === ',' || lastTok === '(' || lastTok === '[' || lastTok === '=' || lastTok === ':' || lastTok === '?' || p2 === '&&' || p2 === '||' || p2 === '??' || p2 === '=>') drop = true;
+          const j = nextNonWs(i + 1), nxt = code[j] || '';
+          if (nxt === '}' || nxt === ')' || nxt === ']' || nxt === ',' || nxt === ';'
+            || lastTok === ';' || lastTok === '{' || lastTok === ',' || lastTok === '(' || lastTok === '[' || lastTok === '=' || lastTok === ':' || lastTok === '?' || p2 === '&&' || p2 === '||' || p2 === '??' || p2 === '=>') drop = true;
           else if (lastTok === '}') {
-            const j = nextNonWs(i + 1), nxt = code[j] || '';
-            if (nxt === '}' || nxt === ')' || nxt === ']' || nxt === ',' || nxt === ';' || /^(?:else|catch|finally)\b/.test(code.slice(j, j + 8))) drop = true;
+            if (/^(?:else|catch|finally)\b/.test(code.slice(j, j + 8))) drop = true;
             else if (bStack._lastClosed === 'B' && /^(?:function|const|let|var|if|for|while|switch|try|return|class|throw|break|continue|do)\b/.test(code.slice(j, j + 10))) drop = true;
           }
         }
@@ -271,6 +272,10 @@ function stripLineComments(code) {
           out += '!' + v; lastTok = v; i += len; continue;
         }
       }
+    }
+    if (c === ',' && lastTok !== ',' && lastTok !== '[') {
+      const nw = code[nextNonWs(i + 1)];
+      if (nw === '}' || nw === ']' || nw === ')') { i++; continue; }
     }
     if (c === ';' && pDepth === 0) {
       const curDecl = cStack[cStack.length - 1];

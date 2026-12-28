@@ -34,22 +34,52 @@ export function fmtTime(t) {
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
 }
 
+export const threatText = (e) => ({ left: 'Incoming from left', right: 'Incoming from right', ahead: 'Incoming ahead', behind: 'Incoming behind' }[e] || 'Incoming');
+
+export function pauseSnapshot(race, opts, warnEdge = '') {
+  const me = race && race.player >= 0 ? race.karts[race.player] : null;
+  if (!me) return '';
+  const arena = !!race.battle, parts = [];
+  const t = arena ? Math.max(0, race.battle.secs - Math.max(0, race.time)) : race.phase === 'countdown' ? 0 : me.finished ? me.finishT : race.time;
+  const lap = Math.max(1, Math.min(race.laps, me.lap || 1));
+  if (race.mode === 'timetrial') parts.push(`Time Trial · Lap ${lap}/${race.laps}`);
+  else if (arena) parts.push(`${me.out ? 'OUT' : ORD[me.place] || `#${me.place}`} · ${race.karts.filter((k) => !k.out).length} left`);
+  else parts.push(`${ORD[me.place] || `#${me.place}`} · ${race.row ? race.row.label : `Lap ${lap}/${race.laps}`}`);
+  parts.push(`${arena ? 'Time left' : 'Clock'} ${fmtTime(t)}`);
+  const gal = me.water.gal;
+  const galTxt = arena && (me.out || gal <= 0.2) ? 'OUT'
+    : (gal > 0 && gal < 1 ? gal.toFixed(1) : Math.round(gal)) + ' gal' + ((!arena && gal < MIN_FINISH_GAL) || (arena && gal <= 1.5) ? ' (LOW)' : '');
+  parts.push(`Water ${galTxt}`);
+  if (!arena) {
+    const lost = ['towel', 'mat', 'soap', 'loofah'].filter((k) => !me.items[k]);
+    parts.push(me.state === 'circle' && me.dropped ? `Retrieving ${ITEM_NAMES[me.dropped] || me.dropped}` : lost.length ? `Missing ${lost.map((k) => ITEM_NAMES[k]).join(', ')}` : 'Gear 4/4');
+  }
+  if (!race.noItems && !me.out) parts.push(`Item ${me.held && ITEMS[me.held] ? ITEMS[me.held].name : 'None'}${me.shield > 0 ? ` · Guard ×${me.shield}` : ''}`);
+  if (me.task && TASKS[me.task.id]) {
+    const def = TASKS[me.task.id], lim = TASK_LIMIT[def.kind] ?? def.secs;
+    parts.push(`Task ${def.name} (${Math.max(0, lim - me.task.t).toFixed(1)}s left)`);
+  }
+  if (warnEdge) parts.push(threatText(warnEdge));
+  return parts.join(' · ');
+}
+
 export class Hud {
   constructor(root) {
     this.root = root;
-    root.innerHTML = `<div class="hud-tl"><canvas class="hud-lap" aria-hidden="true"></canvas><div class="hud-time" aria-hidden="true"><canvas class="hud-timec"></canvas></div></div>`
+    root.innerHTML = `<div class="hud-tl"><canvas class="hud-lap" aria-hidden="true"></canvas><div class="hud-time" role="timer" aria-live="off"><canvas class="hud-timec" aria-hidden="true"></canvas></div></div>`
       + `<div class="hud-tr empty"><small class="hud-par" aria-hidden="true" hidden>GOLD</small><canvas class="hud-place" aria-hidden="true"></canvas></div>`
       + `<div class="hud-item" aria-hidden="true"><div class="bubble"><canvas class="item-icon" width="48" height="48"></canvas></div><div class="tickets"><span class="tk-ico"></span><b class="tk-n">0</b><small class="tk-l">tickets</small></div><small class="item-name" aria-hidden="true"></small></div>`
-      + `<div class="hud-bl"><div class="hud-volume" aria-hidden="true"><canvas class="hud-water" width="150" height="96"></canvas><b></b></div><div class="hud-pips" aria-hidden="true"></div></div>`
-      + `<div class="hud-effects" aria-hidden="true" hidden></div><div class="sr-only" role="status" id="item-status"></div><div class="sr-only" role="status" id="water-status"></div><canvas class="hud-map" width="150" height="150" aria-hidden="true"></canvas>`
+      + `<div class="hud-bl"><div class="hud-volume"><canvas class="hud-water" width="150" height="96" role="img"></canvas><b aria-hidden="true"></b></div><div class="hud-pips" aria-hidden="true"></div></div>`
+      + `<div class="hud-effects" aria-hidden="true" hidden></div><div class="sr-only" id="item-status"></div><div class="sr-only" id="water-status"></div><canvas class="hud-map" width="150" height="150" aria-hidden="true"></canvas>`
       + `<div class="hud-center"><canvas class="hud-count" aria-hidden="true"></canvas><div class="hud-call" aria-hidden="true"></div><p class="hud-fact" aria-hidden="true"></p><p class="hud-start" aria-hidden="true"></p><p class="hud-lm" aria-hidden="true"></p><button type="button" class="hud-skip" hidden></button></div>`
       + `<div class="hud-warn" aria-hidden="true" hidden><b>INCOMING</b><span><i></i><i></i><i></i></span></div>`
-      + `<div class="hud-task" role="status" aria-live="assertive"><b class="t-name"></b><span class="t-how"></span><span class="t-time" aria-hidden="true"></span><span class="sr-only t-sr"></span><canvas class="t-meter" width="220" height="26" aria-hidden="true"></canvas></div>`
-      + `<div class="sr-only" aria-live="polite" id="hud-sr"></div>`;
+      + `<div class="hud-task"><b class="t-name"></b><span class="t-how"></span><span class="t-time" aria-hidden="true"></span><span class="sr-only t-sr"></span><canvas class="t-meter" width="220" height="26" aria-hidden="true"></canvas></div>`
+      + `<div class="sr-only" role="status" aria-live="polite" aria-atomic="true" id="hud-sr"></div>`;
     const q = (s) => root.querySelector(s);
     this.el = { itemStatus: q('#item-status'), effects: q('.hud-effects'), waterStatus: q('#water-status'), use: document.getElementById('t-item'), warn: q('.hud-warn'), lap: q('.hud-lap'), time: q('.hud-time'), timeC: q('.hud-timec'), place: q('.hud-place'), water: q('.hud-water'), amount: q('.hud-volume b'), pips: q('.hud-pips'), map: q('.hud-map'), count: q('.hud-count'), call: q('.hud-call'), fact: q('.hud-fact'), start: q('.hud-start'), lm: q('.hud-lm'), skipB: q('.hud-skip'), iname: q('.item-name'), icon: q('.item-icon'), tk: q('.tk-n'), tkL: q('.tk-l'), parL: q('.hud-par'), sr: q('#hud-sr'), item: q('.hud-item'), task: q('.hud-task'), tname: q('.t-name'), thow: q('.t-how'), timeLeft: q('.t-time'), tsr: q('.t-sr'), tmeter: q('.t-meter') };
     this.el.pips.innerHTML = Object.keys(ITEM_ICONS).map((k) => `<span class="pip pip-${k}" title="${ITEM_NAMES[k]}"><i></i><em>${ITEM_LABELS[k]}</em></span>`).join('');
     this.last = {};
+    this.lastSr = '';
     this.callT = 0;
     this.fact = '';
     this.mapCache = null;
@@ -127,21 +157,24 @@ export class Hud {
     this.last.parShow = undefined;
     this.last.parText = undefined;
   }
-  clearCall() {
+  clearCall(keepSr = false) {
     this.callT = 0;
     this.el.call.className = 'hud-call';
     this.el.call.textContent = '';
-    this.el.sr.textContent = '';
+    if (!keepSr) { this.lastSr = ''; this.el.sr.textContent = ''; }
   }
   flash(text, kind = '', secs = 1.4) {
     this.el.call.textContent = text;
     this.el.call.className = 'hud-call show ' + kind;
     this.callT = secs;
+    this.say(text);
+  }
+  // Single deduplicated screen-reader event channel (#hud-sr) with no per-frame chatter.
+  say(text) {
+    if (!text || text === this.lastSr) return;
+    this.lastSr = text;
     this.el.sr.textContent = text;
   }
-  // S1-07: the "Enter: results" prompt shown while the field finishes; empty text puts it away
-  // a line for screen readers only (the chevron and the cue say it for everyone else)
-  say(text) { this.el.sr.textContent = text; }
   skip(text) {
     if (this.el.skipB.hidden === !text && this.el.skipB.textContent === text) return;
     this.el.skipB.hidden = !text; this.el.skipB.textContent = text;
@@ -165,7 +198,7 @@ export class Hud {
       this.root.classList.toggle('scrub', ct === 'SCRUB!');
       if (ct) pixelText(ct, { scale: window.innerWidth < 600 ? 6 : 9, canvas: el.count, fill: ct === 'SCRUB!' ? ['#E9FBFF', '#3FA8C0'] : ['#FFF6C8', '#F2A541'] });
       el.count.style.display = ct ? 'block' : 'none';
-      if (ct && !tipOpen) el.sr.textContent = ct;
+      if (ct && !tipOpen) this.say(ct);
     }
     // S1-14, W2-P-N04: a chevron on the displayed screen edge the threat is coming from (damped camera space, Mirror applied once)
     const th = me && race.phase === 'race' && !me.finished && race.items?.live?.length ? incoming(race, me)[0] : null;
@@ -173,7 +206,16 @@ export class Hud {
     const edge = proj ? proj.edge : '';
     this.lastWarnPan = proj ? proj.pan : 0;
     this.lastWarnId = th ? th.id : null;
-    if (edge !== L.warn) { L.warn = edge; el.warn.dataset.edge = edge; el.warn.hidden = !edge; }
+    if (edge !== L.warn) {
+      const prev = L.warn;
+      L.warn = edge; el.warn.dataset.edge = edge; el.warn.hidden = !edge;
+      if (!edge) { L.warnId = null; if (prev && this.lastSr === threatText(prev)) this.lastSr = ''; }
+    }
+    const inCircle = !!(me && me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped]);
+    if (edge && th.id !== L.warnId && !inCircle) {
+      L.warnId = th.id;
+      this.say(threatText(edge));
+    }
     if (!!this.still !== L.still) { L.still = !!this.still; el.warn.classList.toggle('still', L.still); }
     // S2-25: a local fact under READY and SET, unless a first-run tip or active incoming warning is showing
     const factOn = !me?.out && !edge && !!this.fact && (race.phase === 'countdown' || race.time < (race.battle ? 6 : 0.9)) && !tipOpen;
@@ -247,6 +289,11 @@ export class Hud {
       el.waterStatus.textContent = refilling ? 'Refilling water'
         : arena ? (arenaOut ? 'Out of water' : arenaLow ? 'Low water, above 0.2 gallons' : 'Survive above 0.2 gallons')
         : low ? 'Low water, below ten gallons' : 'Water at or above ten gallons';
+      if (L.low !== undefined && race.phase === 'race') {
+        if (!arena && low !== L.low) this.say(low ? 'Low water, below 10 gallons' : 'Water recovered above 10 gallons');
+        else if (arena && arenaOut && !L.out) this.say('Out of water');
+        else if (arena && arenaLow && !L.arenaLow) this.say('Low water, above 0.2 gallons');
+      }
       el.amount.parentNode.classList.toggle('refilling', refilling);
       el.amount.parentNode.dataset.refill = refilling ? '1' : '0';
     }
@@ -339,12 +386,16 @@ export class Hud {
     if (!resuming) {
       if (lost && (!el.call.classList.contains('retrieving') || L.lost !== lostMsg))
         this.flash(lostMsg, 'bad retrieving', Infinity);
-      else if (!lost && el.call.classList.contains('retrieving')) this.clearCall();
+      else if (!lost && el.call.classList.contains('retrieving')) {
+        this.clearCall(true);
+        if (L.lostItem && !me.out && race.phase !== 'done') this.say(`${ITEM_NAMES[L.lostItem] || 'Item'} restored. Driving resumed.`);
+        else { this.lastSr = ''; el.sr.textContent = ''; }
+      }
       if (wrongWay && !el.call.classList.contains('wrongway'))
         this.flash('↺ WRONG WAY · Turn around', 'bad wrongway', Infinity);
       else if (!wrongWay && el.call.classList.contains('wrongway')) this.clearCall();
     }
-    L.lost = lostMsg;
+    L.lost = lostMsg; L.lostItem = lost;
     // Rules of the Row: the judges' task prompt and its meter
     const tk = race.phase === 'done' ? null : me.task;
     const binds = getBindings();
@@ -357,7 +408,7 @@ export class Hud {
       el.task.classList.toggle('show', !!tk);
       el.task.classList.remove('miss');
       if (tk) {
-        if (!resuming) this.clearCall();
+        if (!resuming) this.clearCall(true);
         const def = TASKS[tk.id];
         const prompt = {
           auto: 'Auto · crew circles the tub',
@@ -372,6 +423,7 @@ export class Hud {
         el.tsr.textContent = def.kind === 'auto' ? `${limit.toFixed(1)} s automatic` : `${limit} s limit`;
         L.taskSr = el.tsr.textContent;
         L.taskTime = '';
+        this.say(`${def.name}: ${el.thow.textContent}. ${el.tsr.textContent}.`);
       } else {
         el.tname.textContent = el.thow.textContent = el.timeLeft.textContent = el.tsr.textContent = L.taskTime = L.taskSr = '';
       }
@@ -391,7 +443,7 @@ export class Hud {
         : def.kind === 'timing' && tk.misses > 0 ? `Miss ${tk.misses}, minus ${TOSS_MISS} s`
         : def.kind === 'hold' && tk.hold > 0 ? 'Holding'
         : L.taskSr;
-      if (sr !== L.taskSr) el.tsr.textContent = L.taskSr = sr;
+      if (sr !== L.taskSr) { el.tsr.textContent = L.taskSr = sr; this.say(sr); }
       this.drawTask(tk, nd);
     }
     // call-outs

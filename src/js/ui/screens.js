@@ -422,8 +422,8 @@ const medalChip = (m) => (m > 0 ? `<b class="medal m${m}">${MEDAL_NAMES[m]}</b>`
 // The Mirror switch under the course and cup cards: locked until a cup is won on Scald
 const mirrorRow = (app) => {
   const ok = app.save.unlocked.mirror === true, on = ok && app.save.settings.mirror === true;
-  const chip = (v, label, cur) => `<button type="button" class="chip ${cur ? 'sel' : ''}" data-act="mirror" data-v="${v}" aria-pressed="${cur}">${label}</button>`;
-  return `<div class="set-row two mirror-row" role="group" aria-label="Mirror"><span>Mirror</span>${ok ? chip('false', 'Off', !on) + chip('true', 'On', on) + '<small>Same course, left for right. Signs read backwards.</small>' : '<button type="button" class="chip" data-act="locked" data-why="Win a cup on Scald to unlock Mirror." aria-disabled="true">Win a cup on Scald to unlock</button>'}</div>`;
+  const chip = (v, label, cur) => `<button type="button" class="chip ${cur ? 'sel' : ''}" id="m-${v}" aria-labelledby="s-mirror m-${v}" data-act="mirror" data-v="${v}" aria-pressed="${cur}">${label}</button>`;
+  return `<div class="set-row two mirror-row" role="group" aria-label="Mirror"><span id="s-mirror">Mirror</span>${ok ? chip('false', 'Off', !on) + chip('true', 'On', on) + '<small>Same course, left for right. Signs read backwards.</small>' : '<button type="button" class="chip" id="m-lk" aria-labelledby="s-mirror m-lk" data-act="locked" data-why="Win a cup on Scald to unlock Mirror." aria-disabled="true">Win a cup on Scald to unlock</button>'}</div>`;
 };
 const btn = (act, label, extra = '') => `<button type="button" class="mbtn" data-act="${act}" ${extra}>${label}</button>`;
 
@@ -433,7 +433,7 @@ const dateLabel = (key) => { const [y, m, d] = key.split('-').map(Number); retur
 
 // Daily Race results: the day's board and the streak
 function dailyLines(d) {
-  return `<div class="trial-lines" role="status">
+  return `<div class="trial-lines">
         <p>Daily Race, ${dateLabel(d.date)} · ${ord(d.place)} in ${fmtTime(d.time)}${d.better ? ' <b class="clean">NEW BEST</b>' : ''}</p>
         <p>Streak: ${days(d.streak)}${d.streakBest && d.streak > 1 ? ' <b class="clean">LONGEST</b>' : ''}</p>
         ${d.local ? `<p>Local best by place, then time · ${ord(d.local.place)} in ${fmtTime(d.local.time)}</p>` : ''}</div>`;
@@ -443,7 +443,7 @@ function dailyLines(d) {
 function trialLines(t) {
   const m = t.times;
   const next = t.medal >= 3 ? 'You beat the staff ghost.' : `Next medal: ${MEDAL_NAMES[t.medal + 1]} at ${fmtTime(t.medal === 2 ? m.gold : t.medal === 1 ? m.silver : m.bronze)}.`;
-  return `<div class="trial-lines" role="status">
+  return `<div class="trial-lines">
         <p>${t.medal ? `${medalChip(t.medal)} medal${t.medalNew ? ' <b class="clean">NEW</b>' : ''}` : 'No medal this run.'} ${next}</p>
         <p>Fastest lap ${fmtTime(t.lap)} (better of laps 2–3)${t.lapBest ? ' <b class="clean">NEW</b>' : ''} · staff ghost ${fmtTime(m.gold)}, best lap ${fmtTime(t.parLap)}</p></div>`;
 }
@@ -496,7 +496,7 @@ function cleanLine(r, gp) {
   const why = [];
   if (r.lost && r.lost.length) why.push('lost the ' + r.lost.map((i) => ITEM_WORDS[i] || i).join(' and the '));
   if (r.dry) why.push(r.gal >= MIN_FINISH_GAL ? `finished just under ${MIN_FINISH_GAL} gal` : `finished with ${r.gal.toFixed(1)} gal, under the ${MIN_FINISH_GAL} needed`);
-  return `<p class="clean-note" role="status">No Clean Finish: ${why.join(' and ') || 'something was missing'}.</p>`;
+  return `<p class="clean-note">No Clean Finish: ${why.join(' and ') || 'something was missing'}.</p>`;
 }
 
 // S2-02: the items list in How to Play is made from ITEMS, so it cannot drift from the game
@@ -530,10 +530,10 @@ function finishTime(t) {
   return Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2,'0') + '.' + String(ms % 1000).padStart(3,'0');
 }
 function finishCard(metric, reason) {
-  return '<p class="finish" role="status"><b>' + metric + '</b>' + (reason ? '<span>' + reason + '</span>' : '') + '</p>';
+  return '<p class="finish" id="finish-summary" role="status"><b>' + metric + '</b>' + (reason ? ' <span>' + reason + '</span>' : '') + '</p>';
 }
 function resultCard(rows, mode, gp, trial, daily, custom, record) {
-  if (mode === 'battle') return '<p class="finish sub" role="status">' + arenaResult(rows) + '</p>';
+  if (mode === 'battle') return '<p class="finish sub" id="finish-summary" role="status">' + arenaResult(rows) + '</p>';
   const me = rows.find(r => r.human);
   if (!me) return '';
   const time = finishTime(me.time);
@@ -589,7 +589,7 @@ export function cupStanding(rows, round, rounds) {
     const msg = tiedTop ? `Final tie on points: ${me === 0 ? 'you win' : lName + ' win'} ${tieBy(t0, tp)}.`
       : ab ? `Final tie for ${ord(me)}: ${tname(ab.team)} ahead ${tieBy(tp, tMe)}.`
       : `Final tie for ${ord(me + 1)}: you finish ahead of ${tname(peer.team)} ${tieBy(tMe, tp)}.`;
-    return `<p class="clean-note" role="status">${msg}</p>`;
+    return `<p class="clean-note">${msg}</p>`;
   }
   const max = (POINTS[0] + 1 - POINTS[POINTS.length - 1]) * left, inter = me > 1 ? ' and pass crews ahead' : '';
   const state = tiedTop ? `Tied on points. ${me === 0 ? 'You lead' : lName + ' lead'} ${tieBy(t0, (me > 0 ? h : rows[1]).bribes || 0)}.`
@@ -619,7 +619,7 @@ export function cupStanding(rows, round, rounds) {
     win = gap === max ? ` Only a tie on points is in reach (max ${pts(max)} swing); ${tk}, so tickets decide${inter}.`
       : ` Outscore ${lName} by ${pts(gap)} to tie (${tk}) or by ${pts(gap + 1)} to pass outright${inter} in ${left === 1 ? 'the last race' : left + ' races'}.`;
   }
-  return `<p class="clean-note" role="status">${state}${pod}${win} ${left} ${left === 1 ? 'race' : 'races'} to go: the top three win a Faucet trophy.</p>`;
+  return `<p class="clean-note">${state}${pod}${win} ${left} ${left === 1 ? 'race' : 'races'} to go: the top three win a Faucet trophy.</p>`;
 }
 
 // the CLEAN badge in a rival's row, explained in text (it was a tooltip, which touch never shows)
@@ -635,14 +635,14 @@ const cleanLegend = (results, gp) => (results || []).some((r) => r.clean && !r.h
 const RACE_LAPS = [1, 3, 5], RACE_RIVALS = [3, 7];
 function raceOptsRow(app) {
   const s = app.save.settings;
-  const chip = (k, v, label, cur) => `<button type="button" class="chip ${cur ? 'sel' : ''}" data-act="raceOpt" data-k="${k}" data-v="${v}" aria-pressed="${cur}">${label}</button>`;
-  const grp = (name, chips) => `<div class="opt-grp" role="group" aria-label="${name}"><b>${name}</b>${chips}</div>`;
+  const chip = (k, v, label, cur) => `<button type="button" class="chip ${cur ? 'sel' : ''}" id="ro-${k}-${v}" aria-labelledby="ro-${k} ro-${k}-${v}" data-act="raceOpt" data-k="${k}" data-v="${v}" aria-pressed="${cur}">${label}</button>`;
+  const grp = (k, name, chips) => `<div class="opt-grp" role="group" aria-label="${name}"><b id="ro-${k}">${name}</b>${chips}</div>`;
   // C4-14: on a phone the three groups sit behind one "Race setup" button that says what is chosen, so the first course card is on
   // screen; where there is room (a wide, tall window) they stay open as before. The player's own choice holds while the screen is open.
   const open = app.setupOpen != null ? app.setupOpen : !(window.matchMedia && window.matchMedia('(max-width: 700px), (max-height: 640px)').matches);
   const sum = `${s.raceLaps} ${s.raceLaps === 1 ? 'lap' : 'laps'} · Items ${s.raceItems === false ? 'off' : 'on'} · ${s.raceRivals} rivals`;
   const head = `<button type="button" class="chip setup-toggle" data-act="raceSetup" aria-expanded="${open}" aria-controls="race-opts">Race setup: ${sum}</button>`;
-  return `<div class="set-row race-setup">${head}<div id="race-opts" class="race-opts" ${open ? '' : 'hidden'}>${grp('Laps', RACE_LAPS.map((n) => chip('raceLaps', n, n, s.raceLaps === n)).join(''))}${grp('Items', chip('raceItems', 'true', 'On', s.raceItems !== false) + chip('raceItems', 'false', 'Off', s.raceItems === false))}${grp('Rivals', RACE_RIVALS.map((n) => chip('raceRivals', n, n, s.raceRivals === n)).join(''))}</div></div>`;
+  return `<div class="set-row race-setup">${head}<div id="race-opts" class="race-opts" ${open ? '' : 'hidden'}>${grp('raceLaps', 'Laps', RACE_LAPS.map((n) => chip('raceLaps', n, n, s.raceLaps === n)).join(''))}${grp('raceItems', 'Items', chip('raceItems', 'true', 'On', s.raceItems !== false) + chip('raceItems', 'false', 'Off', s.raceItems === false))}${grp('raceRivals', 'Rivals', RACE_RIVALS.map((n) => chip('raceRivals', n, n, s.raceRivals === n)).join(''))}</div></div>`;
 }
 
 // S4-05 / W2-S5-06: each course postcard shows its own sky, actual closed route silhouette, authorized local landmark/maneuver motif, and postmark
@@ -731,14 +731,15 @@ const TEMPLATES = {
       <p class="title-note">Inspired by the World Championship Running of the Tubs. Not affiliated with the event.</p>
     </div>`,
   pause: (app, { fact } = {}) => `
-    <div class="panel pause" role="dialog" aria-label="Paused">
+    <div class="panel pause" role="dialog" aria-label="Paused" aria-describedby="pause-goal${app.pauseSnap ? ' pause-snap' : ''}">
       <canvas data-pixel="PAUSED" data-scale="6"></canvas>
-      <p class="sub">${app.pauseGoal || (app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : `Survive above 0.2 gal · ${app.battleInfo ? `${app.battleInfo.left} left · ${Math.round(app.battleInfo.gal)} gal · ` : ''}Most water at 150 seconds wins.` : 'Goal: finish first, with 10 gallons or more.')}</p>
+      <p class="sub" id="pause-goal">${app.pauseGoal || (app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : `Survive above 0.2 gal · ${app.battleInfo ? `${app.battleInfo.left} left · ${Math.round(app.battleInfo.gal)} gal · ` : ''}Most water at 150 seconds wins.` : 'Goal: finish first, with 10 gallons or more.')}</p>
+      ${app.pauseSnap ? `<p class="pause-snap" id="pause-snap">${app.pauseSnap}</p>` : ''}
       ${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
       <nav class="menu">${btn('resume', app.battle?.out ? 'Keep watching' : 'Resume', 'autofocus data-back')}${app.soloTrial ? btn('restart', 'Restart race') : ''}${btn('help', 'How to play')}${btn('settings', 'Settings')}${app.soloTrial ? '' : btn('restart', 'Restart race')}${btn('quit', 'Quit to title')}</nav>
     </div>`,
   results: (app, { results, laps, trackName, gp, newRecord, mode, trial, daily, fact, custom }) => `
-    <div class="panel results" role="dialog" aria-label="Race results">
+    <div class="panel results" role="dialog" aria-label="Race results" aria-describedby="finish-summary">
       <canvas data-pixel="${app.banner || 'RESULTS'}" data-scale="6"></canvas>
       ${resultCard(results || [], mode, gp, trial, daily, custom, newRecord)}
       ${mode === 'battle' ? '' : `<p class="sub">${trackName || ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record for the standard race' : ''}</p>`}
@@ -907,7 +908,7 @@ ${rivalsHelp()}
     </div>`;
   },
   standings: (app, { rows, round, rounds, cupName, final, unsaved }) => `
-    <div class="panel results standings" role="dialog" aria-label="Cup standings">
+    <div class="panel results standings" role="dialog" aria-label="Cup standings" aria-describedby="finish-summary">
       <canvas data-pixel="${final ? 'FINAL STANDINGS' : 'STANDINGS'}" data-scale="5"></canvas>
       ${cupCard(rows, final, round)}
       <p class="sub">${cupName} · after race ${round} of ${rounds}</p>
@@ -956,7 +957,7 @@ ${rivalsHelp()}
     </div>`;
   },
   rowResult: (app, { results, title, msg, next, stops }) => `
-    <div class="panel results" role="dialog" aria-label="Heat result">
+    <div class="panel results" role="dialog" aria-label="Heat result" aria-describedby="finish-summary">
       <canvas data-pixel="${title}" data-scale="5"></canvas>
       ${heatCard(results, next, stops)}
       <p class="sub long">${msg}</p>
@@ -1003,28 +1004,31 @@ ${rivalsHelp()}
     </div>`,
   settings: (app) => {
     const s = app.save.settings;
-    const opt = (name, val, label, cur) => `<button type="button" class="chip ${cur === val ? 'sel' : ''}" data-act="set" data-k="${name}" data-v="${val}" aria-pressed="${cur === val}">${label}</button>`;
-    const row = (label, body, cls = 'two') => `<div class="set-row${cls ? ' ' + cls : ''}" role="group" aria-label="${label}"><span>${label}</span>${body}</div>`;
+    const opt = (k, val, label, cur) => {
+      const id = `s-${k}-${String(val).replace(/\W/g, '')}`;
+      return `<button type="button" class="chip ${cur === val ? 'sel' : ''}" id="${id}" aria-labelledby="s-${k} ${id}" data-act="set" data-k="${k}" data-v="${val}" aria-pressed="${cur === val}">${label}</button>`;
+    };
+    const row = (k, label, body, cls = 'two') => `<div class="set-row${cls ? ' ' + cls : ''}" role="group" aria-label="${label}"><span id="s-${k}">${label}</span>${body}</div>`;
     return `
     <div class="panel settings" role="dialog" aria-label="Settings">
       <canvas data-pixel="SETTINGS" data-scale="5"></canvas>
-      ${row('Picture', opt('res', 'native', 'Sharp', s.res) + opt('res', 'crisp', '480p', s.res) + opt('res', 'authentic', 'Retro 240p', s.res), '')}
-      ${row('Detail', opt('quality', 'auto', 'Auto', s.quality) + opt('quality', 'low', 'Low', s.quality) + opt('quality', 'medium', 'Medium', s.quality) + opt('quality', 'high', 'High', s.quality), '')}
-      ${row('Auto-push', opt('autoPush', 'true', 'On', String(s.autoPush)) + opt('autoPush', 'false', 'Off', String(s.autoPush)))}
-      ${row('Touch layout', opt('lefty', 'false', 'Standard', String(s.lefty)) + opt('lefty', 'true', 'Mirrored', String(s.lefty)), 'two touch-only')}
-      ${row('Steer assist', opt('steerAssist', 'true', 'On', String(s.steerAssist)) + opt('steerAssist', 'false', 'Off', String(s.steerAssist)))}
-      ${row('HUD size', [['0.85', 'Small'], ['1', 'Medium'], ['1.15', 'Large']].map(([v, l]) => opt('hudScale', v, l, String(s.hudScale))).join(''))}
-      ${row('Sound', opt('sound', 'true', 'On', String(s.sound)) + opt('sound', 'false', 'Off', String(s.sound)))}
-      ${row('Volume', [['0.3', 'Quiet'], ['0.6', 'Normal'], ['1', 'Loud']].map(([v, l]) => opt('volume', v, l, s.volume < 0.45 ? '0.3' : s.volume < 0.8 ? '0.6' : '1')).join(''))}
-      ${row('Music', opt('music', 'true', 'On', String(s.music)) + opt('music', 'false', 'Off', String(s.music)))}
-      ${row('Music level', [['0.4', 'Low'], ['0.7', 'Medium'], ['1', 'Normal']].map(([v, l]) => opt('musicVol', v, l, s.musicVol < 0.55 ? '0.4' : s.musicVol < 0.85 ? '0.7' : '1')).join(''))}
-      ${row('Ambience', opt('ambience', 'true', 'On', String(s.ambience)) + opt('ambience', 'false', 'Off', String(s.ambience)))}
+      ${row('res', 'Picture', opt('res', 'native', 'Sharp', s.res) + opt('res', 'crisp', '480p', s.res) + opt('res', 'authentic', 'Retro 240p', s.res), '')}
+      ${row('quality', 'Detail', opt('quality', 'auto', 'Auto', s.quality) + opt('quality', 'low', 'Low', s.quality) + opt('quality', 'medium', 'Medium', s.quality) + opt('quality', 'high', 'High', s.quality), '')}
+      ${row('autoPush', 'Auto-push', opt('autoPush', 'true', 'On', String(s.autoPush)) + opt('autoPush', 'false', 'Off', String(s.autoPush)))}
+      ${row('lefty', 'Touch layout', opt('lefty', 'false', 'Standard', String(s.lefty)) + opt('lefty', 'true', 'Mirrored', String(s.lefty)), 'two touch-only')}
+      ${row('steerAssist', 'Steer assist', opt('steerAssist', 'true', 'On', String(s.steerAssist)) + opt('steerAssist', 'false', 'Off', String(s.steerAssist)))}
+      ${row('hudScale', 'HUD size', [['0.85', 'Small'], ['1', 'Medium'], ['1.15', 'Large']].map(([v, l]) => opt('hudScale', v, l, String(s.hudScale))).join(''))}
+      ${row('sound', 'Sound', opt('sound', 'true', 'On', String(s.sound)) + opt('sound', 'false', 'Off', String(s.sound)))}
+      ${row('volume', 'Volume', [['0.3', 'Quiet'], ['0.6', 'Normal'], ['1', 'Loud']].map(([v, l]) => opt('volume', v, l, s.volume < 0.45 ? '0.3' : s.volume < 0.8 ? '0.6' : '1')).join(''))}
+      ${row('music', 'Music', opt('music', 'true', 'On', String(s.music)) + opt('music', 'false', 'Off', String(s.music)))}
+      ${row('musicVol', 'Music level', [['0.4', 'Low'], ['0.7', 'Medium'], ['1', 'Normal']].map(([v, l]) => opt('musicVol', v, l, s.musicVol < 0.55 ? '0.4' : s.musicVol < 0.85 ? '0.7' : '1')).join(''))}
+      ${row('ambience', 'Ambience', opt('ambience', 'true', 'On', String(s.ambience)) + opt('ambience', 'false', 'Off', String(s.ambience)))}
       ${s.sound === false && (s.music !== false || s.ambience !== false) ? '<p class="set-note" role="status">Sound is Off, so Music and Ambience are silent too.</p>' : ''}
-      ${row('Vibration', opt('vibration', 'true', 'On', String(s.vibration)) + opt('vibration', 'false', 'Off', String(s.vibration)))}
-      ${row('Motion', opt('reducedMotion', 'false', 'Full', String(app.reducedMotion)) + opt('reducedMotion', 'true', 'Reduced', String(app.reducedMotion)))}
+      ${row('vibration', 'Vibration', opt('vibration', 'true', 'On', String(s.vibration)) + opt('vibration', 'false', 'Off', String(s.vibration)))}
+      ${row('reducedMotion', 'Motion', opt('reducedMotion', 'false', 'Full', String(app.reducedMotion)) + opt('reducedMotion', 'true', 'Reduced', String(app.reducedMotion)))}
       <p role="status" id="motion-note"></p>
-      ${row('Race tips', opt('seenIntro', 'false', 'Show', String(s.seenIntro)) + opt('seenIntro', 'true', 'Hide', String(s.seenIntro)))}
-      ${row('Controls', '<button type="button" class="chip" data-act="controls">Change keys</button>')}
+      ${row('seenIntro', 'Race tips', opt('seenIntro', 'false', 'Show', String(s.seenIntro)) + opt('seenIntro', 'true', 'Hide', String(s.seenIntro)))}
+      ${row('controls', 'Controls', '<button type="button" class="chip" id="s-controls-go" aria-labelledby="s-controls s-controls-go" data-act="controls">Change keys</button>')}
       <nav class="menu row">${btn('back', 'Done', 'data-back')}</nav>
     </div>`;
   },

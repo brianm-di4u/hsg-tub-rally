@@ -876,4 +876,6 @@ body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
 .hud-effects[data-contact]:not([data-contact=""]) { border-color:#8FE4FF; box-shadow:inset 0 0 0 1px #102339 }
 .screens .mbtn[data-armed="1"] { background:linear-gradient(#9E2018,#7A1510); color:#fff; border-color:#FFD1C9 }
 .screens .arm-note { margin:0; font-size:13px; color:#FFF2BB; background:#102339; border:2px solid #F2A541; border-radius:6px; padding:5px 8px; text-align:center; flex:none }
+.screens .pause-snap { margin:0; font-size:13px; line-height:1.3; font-weight:700; color:#FFF6C8; background:#102339; border-radius:8px; padding:5px 10px; text-align:center; max-width:100% }
+
 
