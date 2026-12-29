@@ -771,7 +771,7 @@ gl_FragColor=vec4(col,uA);
     // judge stops (Rules of the Row): driven by accepted progress, never idle elapsed time
     const task = k.state === 'judge' && k.task ? k.task : null, tt = task ? task.t : 0;
     const beat = !task && k.state === 'run' && !k.air && !k.drift && k.taskBeat?.t > 0 ? k.taskBeat : null;
-    const bP = beat ? beat.t / 0.24 : 0;
+    const bP = beat ? min(1, beat.t / (beat.id === 'toss' ? 0.24 : 0.09)) : 0;
     const toss = task?.id === 'toss', tA = toss ? (task.marker - 0.5) * 2 : 0;
     const tM = toss && task.missFx > 0 ? min(1, task.missFx / 0.45) : 0;
     const tT = toss && !tM ? max(0, 1 - (task.actT ?? 1) / 0.24) : 0;

@@ -229,7 +229,7 @@ function stepTask(race, k, inp, drv, dt) {
       fumble(k, race.rng.items, 3);
       k.events.push({ type: 'taskFail', task: T.id, item: k.dropped });
     } else {
-      k.taskBeat = def.kind === 'auto' ? null : { id: T.id, t: 0.24, last: T.last || 0 };
+      k.taskBeat = def.kind === 'auto' ? null : { id: T.id, t: T.id === 'toss' ? 0.24 : 0.09, last: T.last || 0 };
       if (def.kind !== 'auto') k.tasksWon++;
       k.events.push({ type: 'taskDone', task: T.id });
     }
