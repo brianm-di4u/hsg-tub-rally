@@ -14,7 +14,9 @@ import { addDays } from '../daily.js';
 import { availableTeam, bestFor, bestEntries } from '../save.js';
 import { TRACK_BY_ID } from '../data/tracks.js';
 import { I as INPUT, getBindings, keyName, keyNames, READING_SCREENS, onViewChange } from './input.js';
-import { sfx } from './audio.js';
+import { sfx, stopCeremonyAudio } from './audio.js';
+
+const CERE_SCR = new Set(['results', 'rowResult', 'trophy']);
 
 const BG_IDS = ['gl', 'hud', 'touch', 't-pause'];
 function setBgInert(on) {
@@ -400,6 +402,7 @@ export class Screens {
     const previous = this.cur;
     this.clearPress(); this.cancelAccents();
     if (previous !== name) {
+      if (CERE_SCR.has(previous)) stopCeremonyAudio();
       this.shownAt = performance.now(); this.spaceCarry = this.spaceDown;
       onViewChange(false);
     }
@@ -445,6 +448,7 @@ export class Screens {
   }
   hide() {
     this.app.onDisarm?.();
+    if (CERE_SCR.has(this.cur)) stopCeremonyAudio();
     this.clearPress(); this.cancelAccents();
     this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen;
     onViewChange(false);

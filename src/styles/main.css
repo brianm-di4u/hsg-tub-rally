@@ -841,6 +841,8 @@ body.touch-on.lefty .hud-warn[data-edge="behind"] { left:75% }
 .results>.sheet { padding:6px; gap:10px; overscroll-behavior:contain }
 .results>.sheet:focus-visible { outline:3px solid white; outline-offset:0 }
 .results>.sheet>.sub { margin:0; text-align:center }
+@keyframes me-edge { from { box-shadow:inset 5px 0 0 #fff8d6 } to { box-shadow:inset 3px 0 0 var(--gold) } }
+.results .rtable tr.me td:first-child { box-shadow:inset 3px 0 0 var(--gold); animation:me-edge 140ms ease-out }
 .panel.results .rtable :is(th,td:nth-child(3)) { white-space:nowrap; font-variant-numeric:tabular-nums }
 .results td:nth-child(3) small { display:block }
 .panel.results>.menu.row,.records>.menu.row { flex-wrap:nowrap }
@@ -855,6 +857,7 @@ body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
   .results>.finish { font-size:14px; padding:4px 5px }
   .results>.sheet { padding:4px }
   .panel.results .rtable :is(th,td) { font-size:12px; padding:5px 2px; letter-spacing:0 }
+  .results .rtable :is(th,td):first-child { padding-left:7px }
   .results .rtable th { font-size:11px }
   .results>.menu.row .mbtn { padding:5px; font-size:15px; letter-spacing:0 }
   .results>.menu.row:has([data-score]) .mbtn { padding:4px 2px; font-size:14px; overflow-wrap:normal }
@@ -862,7 +865,7 @@ body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
   .results .rtable td:nth-child(2) small { display:block }
 }
 @media (max-width:520px) {
-  .scr-rowResult .rtable tr { grid-template-columns:6% minmax(0,1fr) 56px 45px 40px }
+  .scr-rowResult .rtable tr { grid-template-columns:18px minmax(0,1fr) 56px 45px 40px }
   .scr-rowResult .panel.results th { font-size:10px }
 }
 @media (orientation:landscape) and (max-height:320px) {

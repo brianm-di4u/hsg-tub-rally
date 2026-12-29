@@ -40,7 +40,10 @@ const CUE_TRIM = { quack: 3.48, splash: 13.2, steam: 7.8, snap: 4.727, whistle: 
 const DUCKS = { boost: 1, hit: 1, finish: 1.9, trophy: 1.9, record: 1 };
 // the crowd roars on a lap, the last lap and the finish
 const SWELLS = { lap: 0.5, finalLap: 0.8, finish: 1 };
-const state = { cues: [], cueN: 0, ducks: 0, on: true, music: true, ambience: true, vol: 0.6, musicVol: 1, started: false, theme: null, scene: null, intensity: 0, muffle: false, hidden: false, glLost: false, hostHold: false, swell: 0, swells: 0, crowd: 0, wind: 0 };
+const state = { cues: [], cueN: 0, ducks: 0, cereStops: 0, on: true, music: true, ambience: true, vol: 0.6, musicVol: 1, started: false, theme: null, scene: null, intensity: 0, muffle: false, hidden: false, glLost: false, hostHold: false, swell: 0, swells: 0, crowd: 0, wind: 0 };
+const CERE_CUES = new Set(['finish', 'record', 'trophy', 'unlock', 'cheer']);
+const cereNodes = new Set();
+let cereRec = false, offline = false;
 
 // was 22000: a gentle low-pass keeps the tune under the cues
 const OPEN_HZ = 5200;
@@ -77,8 +80,8 @@ const newKit = (c, o = {}) => makeAudioKit(c, musicLP, { seed: KIT_SEED, ambOut:
 // Everything inside fn is synchronous, so the live timers cannot interleave.
 function withContext(c, vol, fn) {
   const saved = { rivalVoices, slide, rumble, tub, ctx, rev, comp, master, sfxBus, ambBus, musicLP, noiseBuf };
-  ctx = c; slide = null; rumble = null; tub = null; rivalVoices = null; bindBuses(makeBuses(c, vol));
-  try { return fn(); } finally { ({ rivalVoices, slide, rumble, tub, ctx, rev, comp, master, sfxBus, ambBus, musicLP, noiseBuf } = saved); }
+  ctx = c; slide = null; rumble = null; tub = null; rivalVoices = null; offline = true; bindBuses(makeBuses(c, vol));
+  try { return fn(); } finally { offline = false; ({ rivalVoices, slide, rumble, tub, ctx, rev, comp, master, sfxBus, ambBus, musicLP, noiseBuf } = saved); }
 }
 
 const extHeld = () => !!(state.hidden || (typeof document !== 'undefined' && document.hidden) || state.glLost || state.hostHold);
@@ -171,8 +174,20 @@ export function resumeAudio() {
   if (typeof document !== 'undefined' && document.hidden) return;
   state.hidden = false; applyHold(); syncCtx();
 }
+export function stopCeremonyAudio() {
+  const n = cereNodes.size;
+  if (!n) return 0;
+  const now = ctx ? ctx.currentTime : 0;
+  for (const e of cereNodes) {
+    try { e.g.gain.cancelScheduledValues(now); e.g.gain.setValueAtTime(1e-4, now); e.src.stop(now); e.src.disconnect(); e.g.disconnect(); } catch {}
+  }
+  cereNodes.clear(); state.cereStops++;
+  return n;
+}
 export function audioState() {
-  return { started: state.started, on: state.on, music: state.music, musicVol: state.musicVol, ambience: state.ambience, muffled: state.muffle, hidden: state.hidden, glLost: state.glLost, hostHold: state.hostHold, schedulerRunning: !!(kit && kit.running()), theme: state.theme, scene: state.scene, intensity: state.intensity, ctx: ctx ? ctx.state : 'none', ducks: state.ducks, rivals: { ...rivalInfo, voices: rivalInfo.voices.slice() }, slide: { ...slideInfo }, tub: { ...tubInfo }, cues: state.cues.slice(), cueN: state.cueN,
+  let cereLive = 0;
+  if (ctx) { const t = ctx.currentTime; for (const e of cereNodes) if (e.end > t) cereLive++; }
+  return { started: state.started, on: state.on, music: state.music, musicVol: state.musicVol, ambience: state.ambience, muffled: state.muffle, hidden: state.hidden, glLost: state.glLost, hostHold: state.hostHold, schedulerRunning: !!(kit && kit.running()), theme: state.theme, scene: state.scene, intensity: state.intensity, ctx: ctx ? ctx.state : 'none', ducks: state.ducks, cereLive, cereStops: state.cereStops, rivals: { ...rivalInfo, voices: rivalInfo.voices.slice() }, slide: { ...slideInfo }, tub: { ...tubInfo }, cues: state.cues.slice(), cueN: state.cueN,
     amb: { crowd: +state.crowd.toFixed(3), wind: +state.wind.toFixed(3), swells: state.swells }, kit: kit ? { ...kit.levels(), info: kit.music.info() } : null,
     mix: ctx ? { master: +master.gain.value.toFixed(3), sfx: sfxBus.gain.value, musicLP: Math.round(musicLP.frequency.value), limiter: { threshold: comp.threshold.value, ratio: comp.ratio.value } } : null };
 }
@@ -187,6 +202,7 @@ let cuePan = 0;
 const CENTS = 20, SPREAD_DB = 2;
 const jitterF = () => 2 ** (((Math.random() * 2 - 1) * CENTS) / 1200), jitterG = () => 10 ** ((-Math.random() * SPREAD_DB) / 20);
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const trackCere = (src, g, end) => { if (cereRec) { const e = { src, g, end }; cereNodes.add(e); src.onended = () => cereNodes.delete(e); } };
 // Where a cue's gain node goes: its bus, through a panner when the cue has a position, plus an optional reverb send.
 function route(g, bus, cue, send) {
   let out = bus;
@@ -212,7 +228,7 @@ function tone(freq, dur, { type = 'square', vol = 0.2, at = 0, slide = 0, attack
     const o = ctx.createOscillator();
     o.type = type; o.frequency.setValueAtTime(freq, t); if (det) o.detune.value = [0, -det, det][i];
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
-    o.connect(sink); o.start(t); o.stop(t + dur + 0.02);
+    o.connect(sink); o.start(t); o.stop(t + dur + 0.02); trackCere(o, g, t + dur + 0.02);
   }
   route(g, bus, cue, send);
 }
@@ -228,7 +244,7 @@ function noise(dur, { vol = 0.2, at = 0, type = 'bandpass', freq = 1200, q = 1, 
   if (sweep) f.frequency.exponentialRampToValueAtTime(Math.max(40, freq * sweep), t + dur);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(f); f.connect(g); route(g, bus, cue, send);
-  s.start(t, Math.random()); s.stop(t + dur + 0.02);
+  s.start(t, Math.random()); s.stop(t + dur + 0.02); trackCere(s, g, t + dur + 0.02);
 }
 
 // Cues are layers: a transient (noise or a short click), a body (detuned tones) and, where it suits, a low thump
@@ -331,7 +347,11 @@ export const SFX = {
   fall() { tone(760, 0.55, { type: 'triangle', vol: 0.1, slide: 0.3, det: 8, rev: 0.15 }); noise(0.22, { vol: 0.06, at: 0.45, freq: 1500, q: 0.8, sweep: 0.4, rev: 0.2 }); },
 };
 // pos: { pan, gain } puts the cue somewhere in the stereo field and quieter (a rival's cue); null for the player's own.
-function playCue(name, pos, ...a) { cueG = (CUE_TRIM[name] ?? 1) * (pos ? pos.gain : 1); cuePan = pos ? pos.pan : 0; try { SFX[name](...a); } finally { cueG = 1; cuePan = 0; } }
+function playCue(name, pos, ...a) {
+  cueG = (CUE_TRIM[name] ?? 1) * (pos ? pos.gain : 1); cuePan = pos ? pos.pan : 0;
+  const prev = cereRec; if (!offline && CERE_CUES.has(name)) cereRec = true;
+  try { SFX[name](...a); } finally { cereRec = prev; cueG = 1; cuePan = 0; }
+}
 // cueN counts every cue ever played; cues keeps only the last 24, so a test counts events by cueN
 function logCue(name, pos, a) { state.cueN++; state.cues.push(name + (a.length && a[0] !== undefined ? ':' + a.map(String).join(',') : '') + (pos ? '@' + pos.pan.toFixed(2) + '*' + pos.gain.toFixed(2) : '')); if (state.cues.length > 24) state.cues.shift(); }
 // A cue placed on one side (pan -0.7 to 0.7) without the distance a rival's cue has: the warning knows where the threat is.

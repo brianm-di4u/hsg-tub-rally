@@ -217,10 +217,13 @@
     if (S.cere) S.cere.beads += m;
     for (let i = 0; i < m; i++) App.fx.burst(x, y, z, 1, CONFETTI[(r() * CONFETTI.length) | 0], { speed: 3.2, up: up || 4.5, size: 0.12, life: 1.9, grav: 4.2, spread: spread || 2.2 });
   }
-  function stepCeremony(dt) {
+  const held = () => !!(App.glLost || document.hidden || App.hostHold);
+  function stepCeremony(dt, frozen) {
     const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
-    if (S.cere && S.cere.race !== r) S.cere = null;
-    if (!S.cere && me && (r.battle ? r.phase === 'done' && me.place === 1 : me.finished) && !me.out && App.scene === 'race' && r.mode !== 'row') {
+    if (S.cere && (S.cere.race !== r || App.scene !== 'race')) S.cere = null;
+    const hr = r && r.results && r.results.find((x) => x.human);
+    const bad = !!(me && me.out) || !!(hr && (hr.estimated || hr.out || hr.dq || hr.eligible === false));
+    if (!S.cere && !held() && !S.pod && me && !bad && (r.battle ? r.phase === 'done' && me.place === 1 : me.finished) && App.scene === 'race' && r.mode !== 'row') {
       const place = r.finishOrder.indexOf(me.id) + 1 || me.place, cam = App.renderer.camera.position;
       const start = Math.atan2(cam.x - me.x, cam.z - me.z);
       S.cere = { race: r, t: 0, place, start, rad0: Math.min(9, Math.hypot(cam.x - me.x, cam.z - me.z)), acc: 0, beads: 0 };
@@ -232,9 +235,9 @@
         App.fx.burst(me.x, me.y + 2.6, me.z, 4, CONFETTI[0], { speed: 0, up: 0, grav: 0, size: 0.12, life: 1, spread: 1.2 });
       }
     }
-    const C = S.cere; if (!C || !me) return;
+    const C = S.cere; if (!C || !me || S.pod) return;
     C.t += dt;
-    if (C.t < 2.4 && C.place <= 3 && motionOn()) { C.acc += dt; while (C.acc > 0.12) { C.acc -= 0.12; confetti(me.x, me.y + 3.2, me.z, 6, 3.4, 2.5); } }
+    if (C.t < 2.4 && C.place <= 3 && motionOn() && !frozen) { C.acc += dt; while (C.acc > 0.12) { C.acc -= 0.12; confetti(me.x, me.y + 3.2, me.z, 6, 3.4, 2.5); } }
     if (App.camOverride || App.reducedMotion || C.t > CERE) return;
     const cam = App.renderer.camera, w = ease(0, 0.5, C.t) * (1 - ease(CERE - 0.9, CERE, C.t));
     const chaseP = cam.position.clone(), chaseQ = cam.quaternion.clone();
@@ -266,11 +269,28 @@
     g.translate(0, base + h / 2, 0);
     return g;
   }
+  function readRect(P) {
+    const el = document.querySelector('.panel.results');
+    P.el = el; P.vw = innerWidth; P.vh = innerHeight; P.rect = el ? el.getBoundingClientRect() : null; P.reads++; P.dirty = true;
+  }
+  function framePodium(P) {
+    if (App.camOverride || !P.rect) return;
+    // Aim at the podium itself. Shift its projection into the space the final panel leaves, using the cached panel box.
+    const cam = App.renderer.camera, W = P.vw, H = P.vh, wide = W > H, b = P.rect, vt = Math.tan(App.renderer.baseFov * Math.PI / 360);
+    const rad = Math.max(11, ((3 * P.W + 0.5) / 2 + 2) * H / (vt * Math.max(1, wide ? W - b.right : W)), 3.5 * H / (vt * Math.max(1, wide ? H : b.top)));
+    const sway = App.reducedMotion ? 0 : Math.sin(P.t * 0.35) * 0.32, f = [Math.sin(P.fwd), Math.cos(P.fwd)], n = [-f[1], f[0]];
+    const ca = Math.cos(sway) * rad, cb = Math.sin(sway) * rad, cx = P.ctr.x + f[0] * ca + n[0] * cb, cz = P.ctr.z + f[1] * ca + n[1] * cb;
+    const cy = Math.max(P.gy + (wide ? 3.4 : 4.4), App.track.surface(cx, cz, P.c.s).h + 1.5);
+    cam.position.set(cx, cy, cz); cam.lookAt(P.ctr.x, P.gy + 2.1, P.ctr.z); cam.fov = App.renderer.baseFov;
+    cam.setViewOffset(W, H, wide ? (App.mirror ? 1 : -1) * b.right / 2 : 0, wide ? 0 : (H - b.top) / 2, W, H);
+    P.framed = true; P.dirty = false;
+  }
+  const refitPodium = () => { const P = S.pod; if (!P) return; readRect(P); if (!held()) framePodium(P); };
   function buildPodium(data) {
     const r = App.race, tr = App.track;
     if (!r || !tr || r.phase !== 'done' || data.mode === 'timetrial' || !data.results || data.results.length < 3) return;
-    if (r.battle && data.results.slice(0,3).some(x => x.out)) return;
-    if (data.results.some(x => x.human && (x.estimated || x.out || x.dq))) return;
+    if (r.battle && data.results.slice(0, 3).some((x) => x.out)) return;
+    if (data.results.some((x) => x.human && (x.estimated || x.out || x.dq || x.eligible === false))) return;
     const top = data.results.slice(0, 3), s0 = Math.min(tr.length - 40, 16), c = tr.at(s0);
     const road = c.wl + c.wr, W = Math.max(3, Math.min(3.8, road / 3.3)), D = 3.6;
     const group = new T.Group(); group.name = 'podium';
@@ -292,14 +312,19 @@
     }
     App.renderer.scene.add(group);
     document.body.dataset.podium = '1';
-    S.pod = { race: r, group, views, mats, geos, tex, t: 0, ctr, gy, fwd, c, W, acc: 0, places: top.map((x) => x.place), done: false };
+    const P = { race: r, group, views, mats, geos, tex, t: 0, ctr, gy, fwd, c, W, acc: 0, places: top.map((x) => x.place), done: false, el: null, rect: null, vw: 0, vh: 0, reads: 0, dirty: true, ro: null, onR: () => { if (S.pod === P) refitPodium(); } };
+    S.pod = P; readRect(P);
+    if (P.el && typeof ResizeObserver === 'function') { P.ro = new ResizeObserver(P.onR); P.ro.observe(P.el); }
+    addEventListener('resize', P.onR); addEventListener('orientationchange', P.onR); document.fonts?.ready?.then(P.onR);
     for (const v of views) v.view.shadow.visible = true;
     const first = views[0];
-    if (motionOn() || !App.reducedMotion) confetti(first.x, first.y + 3.4, first.z, App.reducedMotion ? 5 : 30, 3.6, 3);
+    if (App.fx) App.fx.clearRace();
+    if (!App.reducedMotion) confetti(first.x, first.y + 3.4, first.z, 30, 3.6, 3);
   }
   function endPodium() {
     const P = S.pod; if (!P) return;
     S.pod = null;
+    P.ro?.disconnect(); removeEventListener('resize', P.onR); removeEventListener('orientationchange', P.onR);
     if (P.framed) App.renderer.camera.clearViewOffset();
     App.renderer.scene.remove(P.group);
     for (const v of P.views) v.view.geo.dispose();
@@ -308,52 +333,36 @@
     if (App.footBlobs) App.footBlobs.set(App.views);
     delete document.body.dataset.podium;
   }
-  function stepPodium(dt) {
+  function endCeremony(fx) { const had = S.cere || S.pod; S.cere = null; endPodium(); if (fx && had && App.fx) App.fx.clearRace(); }
+  function stepPodium(dt, frozen) {
     const P = S.pod; if (!P) return;
     if (App.scene !== 'race' || App.race !== P.race || App.screens.cur !== 'results') { endPodium(); return; }
-    P.t += dt;
+    if (!frozen) P.t += dt;
     const reduced = App.reducedMotion;
     // the race's own tubs step out of the picture; the podium's tubs take the contact blobs
     for (const v of App.views) { v.mesh.visible = false; v.shadow.visible = false; }
     for (const g of [App.ghostView, App.parView]) if (g) g.mesh.visible = false;
     for (const v of P.views) {
       const hop = reduced ? 0 : v.place === 0 ? Math.abs(Math.sin(P.t * 4.2)) * 0.14 : Math.sin(P.t * 2.4 + v.place) * 0.03 + 0.03;
-      v.view.update(v.k, { x: v.x, y: v.y + hop, z: v.z, yaw: P.fwd + Math.PI + (reduced ? 0 : Math.sin(P.t * 0.6 + v.place) * 0.12), groundY: v.y }, dt, App.motionTime, reduced);
+      v.view.update(v.k, { x: v.x, y: v.y + hop, z: v.z, yaw: P.fwd + Math.PI + (reduced ? 0 : Math.sin(P.t * 0.6 + v.place) * 0.12), groundY: v.y }, frozen ? 0 : dt, App.motionTime, reduced);
     }
     App.footBlobs.set(P.views.map((v) => v.view));
-    if (!reduced && P.t < 3.5 && motionOn()) { P.acc += dt; while (P.acc > 0.2) { P.acc -= 0.2; const f = P.views[0]; confetti(f.x, f.y + 3.4, f.z, 4, 3.6, 2.5); } }
-    if (App.camOverride) return;
-    // Aim at the podium itself. Shift its projection into the space the
-    // final panel leaves, even on a frozen or newly rotated frame.
-    const cam = App.renderer.camera, W = innerWidth, H = innerHeight, wide = W > H;
-    const b = document.querySelector('.panel.results').getBoundingClientRect();
-    const vt = Math.tan(App.renderer.baseFov * Math.PI / 360);
-    const freeW = wide ? W - b.right : W, freeH = wide ? H : b.top;
-    const podHalf = (3 * P.W + 0.5) / 2 + 2;
-    const rad = Math.max(11, podHalf * H / (vt * Math.max(1,freeW)), 3.5 * H / (vt * Math.max(1,freeH)));
-    const sway = reduced ? 0 : Math.sin(P.t * 0.35) * 0.32;
-    const f = [Math.sin(P.fwd), Math.cos(P.fwd)], n = [-f[1], f[0]];
-    const ca = Math.cos(sway) * rad, cb = Math.sin(sway) * rad;
-    const cx = P.ctr.x + f[0] * ca + n[0] * cb, cz = P.ctr.z + f[1] * ca + n[1] * cb;
-    let cy = P.gy + (wide ? 3.4 : 4.4);
-    const gh = App.track.surface(cx, cz, P.c.s).h; if (cy < gh + 1.5) cy = gh + 1.5;
-    cam.position.set(cx, cy, cz);
-    cam.lookAt(P.ctr.x, P.gy + 2.1, P.ctr.z);
-    cam.fov = App.renderer.baseFov;
-    cam.setViewOffset(W, H, wide ? (App.mirror ? 1 : -1) * b.right / 2 : 0, wide ? 0 : (H - b.top) / 2, W, H);
-    P.framed = true;
+    if (!frozen && !reduced && P.t < 3.5 && motionOn()) { P.acc += dt; while (P.acc > 0.2) { P.acc -= 0.2; const f = P.views[0]; confetti(f.x, f.y + 3.4, f.z, 4, 3.6, 2.5); } }
+    if (held()) return;
+    if (P.vw !== innerWidth || P.vh !== innerHeight || !P.el || !P.el.isConnected) readRect(P);
+    if (!P.framed || P.dirty || (!frozen && !reduced)) framePodium(P);
   }
 
   // ------------------------------------------------------------------ results banner
   const BANNERS = ['WINNER!', 'PODIUM FINISH', 'GOOD EFFORT'], PHRASE = ['You won', 'You finished on the podium', 'You finished, good effort'];
-  function placeOf(data) { const h = (data.results || []).find((x) => x.human); return h && !h.estimated && !h.out && !h.dq ? h.place : 0; }
+  function placeOf(data) { const h = (data.results || []).find((x) => x.human); return h && !h.estimated && !h.out && !h.dq && h.eligible !== false ? h.place : 0; }
   function bannerIndex(data) { const p = placeOf(data); return !p || data.mode === 'timetrial' ? -1 : p === 1 ? 0 : p <= 3 ? 1 : 2; }
 
   // ------------------------------------------------------------------ the frame hook
   function tick() {
     if (S.dead) return;
     const now = App.time;
-    const frozen = !!(App.glLost || document.hidden || App.hostHold || App.visualHold || App.paused || App.resumeT > 0 || (App.testPaused && App.clock == null));
+    const frozen = !!(held() || App.visualHold || App.paused || App.resumeT > 0 || (App.testPaused && App.clock == null));
     const dt = frozen ? 0 : Math.min(0.25, Math.max(0, now - S.last)); S.last = now;
     if (!App.reducedMotion) S.clock += dt;
     if (App.world !== S.world) {
@@ -368,8 +377,8 @@
     cl.group.position.copy(cam); if (motionOn()) cl.spin += dt * 0.012; cl.group.rotation.y = cl.spin;
     const C = S.cere && S.cere.race === App.race ? S.cere : null, big = S.pod || (C && C.place <= 3);
     stepCrowd(dt, big ? 70 : C ? 28 : 22, !!big);
-    stepCeremony(dt);
-    stepPodium(dt);
+    stepCeremony(dt, frozen);
+    stepPodium(dt, frozen);
   }
 
   function install() {
@@ -379,9 +388,9 @@
       try { tick(); } catch (e) { S.dead = true; console.warn('finale off: ' + e.message); }
       return orig(t);
     };
-    const sc = App.screens, show = sc.show.bind(sc);
+    const sc = App.screens, show = sc.show.bind(sc), hide = sc.hide.bind(sc);
     sc.show = function (name, data) {
-      if (name !== 'results') endPodium();
+      if (name !== 'results') endCeremony(true);
       const ix = name === 'results' ? bannerIndex(data || {}) : -1;
       if (name === 'results') sc.app.banner = ix >= 0 ? BANNERS[ix] : null;
       const out = show(name, data);
@@ -392,17 +401,23 @@
       }
       return out;
     };
+    sc.hide = function () {
+      if (sc.cur === 'results' || S.pod || S.cere) endCeremony(true);
+      return hide();
+    };
   }
 
   G.TR_FINALE = {
     endPodium,
+    endCeremony,
+    refitPodium,
     state() {
       return {
         dead: S.dead, emitters: S.emit.map((e) => e.kind), live: S.plume ? S.plume.live : 0, steamOn: !!(S.plume && S.plume.pts.visible),
         cloudsOn: !!S.clouds, cloudSpin: S.clouds ? S.clouds.spin : 0, birdsOn: !!(S.birds && S.birds.mesh.visible),
         crowd: S.crowd ? { n: S.crowd.n, up: S.crowd.up } : null,
         ceremony: S.cere ? { t: S.cere.t, place: S.cere.place, beads: S.cere.beads } : null,
-        podium: S.pod ? { places: S.pod.places, teams: S.pod.views.map((v) => v.team), t: S.pod.t } : null,
+        podium: S.pod ? { places: S.pod.places, teams: S.pod.views.map((v) => v.team), t: S.pod.t, rectReads: S.pod.reads } : null,
       };
     },
     banners: BANNERS,

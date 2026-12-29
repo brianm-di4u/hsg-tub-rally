@@ -35,7 +35,7 @@ import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud, fmtTime, threatText, pauseSnapshot } from './ui/hud.js';
 import { Screens, armSpec } from './ui/screens.js';
 import { availableTeam, loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
-import { initAudio, setAudio, wakeAudio, sfx, sfxPan, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
+import { initAudio, setAudio, wakeAudio, sfx, sfxPan, stopCeremonyAudio, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
 import { factAt, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
 import { installHooks } from './hooks.js';
@@ -516,6 +516,7 @@ function climbTier(tier) {
 
 export async function startRace(opts = {}, tx) {
   tx ||= beg();
+  stopCeremonyAudio(); window.TR_FINALE?.endCeremony?.(true);
   const A = App, o = { track: 'bathhouse-row', team: availableTeam(A.save, A.save.lastTeam), classId: lastClass(), laps: 3, seed: (Math.random() * 1e9) | 0, mode: 'quick', ...opts };
   if (A.debugAction || tx.localOnly || A.held || (o.daily && A.dateOverride)) o.localOnly = true;
   if (window.__TEST__ && opts.seed == null) o.seed = 7;
@@ -535,7 +536,6 @@ export async function startRace(opts = {}, tx) {
     throw e;
   }
   end(tx); clrErr(); disarmAll(); tx.commit?.(o); A.raceOpts = o; A.pendingFocus = null; A.scores?.clear(); setPreview(null);
-  if (window.TR_FINALE?.endPodium) window.TR_FINALE.endPodium();
   // C4-03: a race that held its frame rate with room to spare lets this scene be built one tier higher
   const up = A.governor.climb((A.save.settings.quality || 'auto') === 'auto');
   if (up) climbTier(up);
@@ -625,18 +625,19 @@ function poseOf(k) { return { x: k.x, y: k.y, z: k.z, yaw: k.yaw }; }
 function setScene(name) { App.scene = name; document.body.dataset.scene = name; }
 
 function gotoTitle() {
-  cancelTx(); clrErr(); disarmAll(); resetWrongWay(); dropDrive();
+  cancelTx(); clrErr(); disarmAll(); resetWrongWay(); dropDrive(); stopCeremonyAudio();
   App.navStack = [];
   App.pendingFocus = null;
   App.scores?.clear();
   if (App.backGuard) App.backGuard.disarm();
-  if (window.TR_FINALE?.endPodium) window.TR_FINALE.endPodium();
+  window.TR_FINALE?.endCeremony?.(true);
   clearKarts();
   clearGhosts();
   if (App.fx) App.fx.clearRace();
   App.frameEvents.length = 0;
   App.rec = null;
   App.race = null;
+  App.newRecord = false; App.trialResult = null; App.dailyResult = null; App.skipped = false;
   App.paused = false; App.resumeT = 0; setMuffle(false);
   setScene('title');
   setMirror(false);
@@ -712,6 +713,7 @@ export function setHostHold(on, invoker) {
     A.last = 0; A.acc = 0; A.lastDraw = -1;
     dropAll();
     setAudioHold('host', false);
+    window.TR_FINALE?.refitPodium?.();
     const el = A.hostFocus; A.hostFocus = null;
     if (el && el.isConnected && typeof el.focus === 'function') {
       if (!A.glLost && !document.hidden) foc(el);
@@ -1497,15 +1499,16 @@ function settleRace(r) {
       A.trialResult = trial ? { ...trial, ghost: undefined, medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, times: medalTimes(trial.track), parLap: parOf(trial.track).lap } : null;
       A.dailyResult = daily ? { ...daily, local: model.daily[daily.date], streak: saved.streak, streakBest: !!saved.streakBest, first: !!saved.dailyFirst, better: !!saved.dailyBest } : null;
     };
-    // Score, medal and ghost become observable at the same boundary.
+    // Score, medal and ghost become observable at the same boundary, and the settled panel opens immediately beside any ceremony.
     A.settling = queueSave(intent, () => {
       const saved = persistSave(intent);
       if (A.race !== r) return;
       describe(saved, A.save);
       if (A.trialResult?.medalNew) sfx('cheer');
       if (intent.leg) recordGp(intent.leg);
-      if (r.mode === 'row') { setTimeout(() => { if (A.race === r) onHeatDone(r); }, window.__TEST__ ? 0 : 1200); return; }
-      setTimeout(() => { if (A.race !== r) return; show('results', { results: r.results, laps: r.laps, trackName: A.track.name, classId: r.classId, gp: r.mode === 'gp', newRecord: A.newRecord, mode: r.mode, trial: A.trialResult, daily: A.dailyResult, fact: nextFact(), custom: custom && !A.raceOpts.daily && r.mode === 'quick' }); if (A.newRecord || A.trialResult?.medalNew) sfx('record'); }, window.__TEST__ ? 0 : A.skipped ? 300 : 1500);
+      if (r.mode === 'row') { onHeatDone(r); return; }
+      show('results', { results: r.results, laps: r.laps, trackName: A.track.name, classId: r.classId, gp: r.mode === 'gp', newRecord: A.newRecord, mode: r.mode, trial: A.trialResult, daily: A.dailyResult, fact: nextFact(), custom: custom && !A.raceOpts.daily && r.mode === 'quick' });
+      if (A.newRecord || A.trialResult?.medalNew) sfx('record');
     });
   }
 }
