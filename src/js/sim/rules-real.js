@@ -60,8 +60,12 @@ export function makeHeat(track, opts) {
   const C = rowCourse(track);
   const race = makeRace(track, { laps: 1, classId: opts.classId || 'soak', player: opts.human, rivals: opts.teams.filter((t) => t !== opts.human), count: opts.teams.length, seed: opts.seed, mode: 'row', noItems: true, autoplay: opts.autoplay });
   const taskList = opts.tasks && opts.tasks.length ? opts.tasks : pickRowTasks(opts.seed ?? 7);
+  const ex = !!(opts.exhibition || opts.stops === false);
+  // the judges' whim: sometimes one team gets a brief head start in a semifinal (rule 18; never in Finals or Badge)
+  const isFinal = !ex && (opts.round ? opts.round === 'final' : /\bfinal\b/i.test(opts.label || ''));
   race.row = {
     s0: C.s0, s1: C.s1, len: C.len, stopsOn: opts.stops !== false, label: opts.label || 'Heat',
+    final: isFinal, exhibition: ex,
     stops: (opts.stops === false ? [] : C.stops).map((s, i) => ({ s, task: taskList[i % taskList.length], len: 12 })),
     dq: {}, done: {},
   };
@@ -74,10 +78,8 @@ export function makeHeat(track, opts) {
     k.lap = 1; k.rowDist = -2; k.rowPrev = k.s; k.rowStarted = false;
     k.stopDone = {}; k.tasksWon = 0; k.task = null; k.prevInput = null; k.fumbleWhy = '';
   });
-  // the judges' whim: sometimes one team gets a brief head start in a semifinal (rule 18; never in Finals or Badge)
-  const isFinal = opts.round === 'final' || /\bfinal\b/i.test(opts.label || '');
   const r = race.rng.race;
-  if (opts.stops !== false && !opts.exhibition && !isFinal && r.chance(0.35)) {
+  if (!ex && !isFinal && r.chance(0.35)) {
     const lucky = race.karts[r.int(race.karts.length)];
     lucky.whim = true;
   }

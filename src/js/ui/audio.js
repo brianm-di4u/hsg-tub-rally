@@ -9,7 +9,10 @@ import { HOT_T } from '../sim/kart.js';
 import { makeAudioKit } from './audiokit.js';
 import { SCORES, SCENES } from './scores.js';
 
+const M = Math, { max: mx, min: mn, abs, sqrt, hypot, round: rndN, random: rnd } = M;
 let ctx = null, rev = null, comp = null, master = null, sfxBus = null, ambBus = null, musicLP = null, noiseBuf = null, kit = null;
+const ct = () => ctx.currentTime, gn = (c = ctx) => c.createGain(), bf = (c = ctx) => c.createBiquadFilter(), bs = (c = ctx) => c.createBufferSource();
+const sv = (p, v, t) => p.setValueAtTime(v, t), er = (p, v, t) => p.exponentialRampToValueAtTime(v, t), st = (p, v, t, tc) => p.setTargetAtTime(v, t, tc);
 // bus levels (the mix the game ships; audioRender measures them at SHIP_VOL, the default volume setting)
 const SHIP_VOL = 0.6;
 // Each line keeps the pre-wave value beside it (wave 2, S5-01): edit one line to reverse a step.
@@ -30,7 +33,7 @@ const REVERB_WET = 0.7;
 const CLIP_FROM = 0.75, CLIP_TOP = 0.94;
 const SOFT_CLIP = (() => {
   const n = 4097, curve = new Float32Array(n), span = CLIP_TOP - CLIP_FROM;
-  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1, v = Math.abs(x); curve[i] = Math.sign(x) * (v <= CLIP_FROM ? v : CLIP_FROM + span * Math.tanh((v - CLIP_FROM) / span)); }
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1, v = abs(x); curve[i] = M.sign(x) * (v <= CLIP_FROM ? v : CLIP_FROM + span * M.tanh((v - CLIP_FROM) / span)); }
   return curve;
 })();
 // music dips this much under the big cues
@@ -40,13 +43,12 @@ const CUE_TRIM = { quack: 3.48, splash: 13.2, steam: 7.8, snap: 4.727, whistle: 
 const DUCKS = { boost: 1, hit: 1, finish: 1.9, trophy: 1.9, record: 1 };
 // the crowd roars on a lap, the last lap and the finish
 const SWELLS = { lap: 0.5, finalLap: 0.8, finish: 1 };
-const state = { cues: [], cueN: 0, ducks: 0, cereStops: 0, on: true, music: true, ambience: true, vol: 0.6, musicVol: 1, started: false, theme: null, scene: null, intensity: 0, muffle: false, hidden: false, glLost: false, hostHold: false, swell: 0, swells: 0, crowd: 0, wind: 0 };
-const CERE_CUES = new Set(['finish', 'record', 'trophy', 'unlock', 'cheer']);
-const cereNodes = new Set();
+const state = { cues: [], cueN: 0, ducks: 0, cereStops: 0, on: true, music: true, ambience: true, vol: 0.6, musicVol: 1, started: false, theme: null, scene: null, intensity: 0, phase: 'idle', res: null, muffle: false, hidden: false, glLost: false, hostHold: false, swell: 0, swells: 0, crowd: 0, wind: 0 };
+const S = state, CERE_CUES = new Set(['finish', 'record', 'trophy', 'unlock', 'cheer']), cereNodes = new Set();
 let cereRec = false, offline = false;
 
-// was 22000: a gentle low-pass keeps the tune under the cues
-const OPEN_HZ = 5200;
+// was 22000: a gentle low-pass keeps the tune under the cues; grid stays >= 2400 Hz (CD-WF4-06)
+const OPEN_HZ = 5200, GRID_HZ = 2800, lpHz = () => (S.phase === 'grid' ? GRID_HZ : OPEN_HZ);
 // seconds to crossfade between pieces and between places
 const FADE_MUSIC = 1.6, FADE_AMB = 2.5;
 
@@ -60,17 +62,17 @@ function makeBuses(c, vol) {
   // leaves everything under CLIP_FROM alone and bends what is above it over smoothly, so nothing passes CLIP_TOP.
   b.clip = c.createWaveShaper(); b.clip.curve = SOFT_CLIP; b.clip.oversample = '4x';
   b.comp.connect(b.clip); b.clip.connect(c.destination);
-  b.master = c.createGain(); b.master.gain.value = vol * MASTER_K; b.master.connect(b.comp);
-  b.sfx = c.createGain(); b.sfx.gain.value = SFX_BUS; b.sfx.connect(b.master);
-  b.lp = c.createBiquadFilter(); b.lp.type = 'lowpass'; b.lp.frequency.value = OPEN_HZ; b.lp.connect(b.master);
+  b.master = gn(c); b.master.gain.value = vol * MASTER_K; b.master.connect(b.comp);
+  b.sfx = gn(c); b.sfx.gain.value = SFX_BUS; b.sfx.connect(b.master);
+  b.lp = bf(c); b.lp.type = 'lowpass'; b.lp.frequency.value = OPEN_HZ; b.lp.connect(b.master);
   // the kit's music goes into b.lp, its ambience here
-  b.amb = c.createGain(); b.amb.gain.value = 1; b.amb.connect(b.master);
+  b.amb = gn(c); b.amb.gain.value = 1; b.amb.connect(b.master);
   // a short room for splashes, cheers and whistles: 0.4 s of decaying noise, sent to the sfx bus at a low level
-  b.rev = c.createConvolver(); b.rev.buffer = c.createBuffer(2, Math.floor(c.sampleRate * 0.4), c.sampleRate);
-  for (let ch = 0; ch < 2; ch++) { const d = b.rev.buffer.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2.5; }
-  const wet = c.createGain(); wet.gain.value = REVERB_WET; b.rev.connect(wet); wet.connect(b.sfx);
+  b.rev = c.createConvolver(); b.rev.buffer = c.createBuffer(2, M.floor(c.sampleRate * 0.4), c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = b.rev.buffer.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] = (rnd() * 2 - 1) * (1 - i / d.length) ** 2.5; }
+  const wet = gn(c); wet.gain.value = REVERB_WET; b.rev.connect(wet); wet.connect(b.sfx);
   b.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
-  const d = b.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const d = b.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1;
   return b;
 }
 function bindBuses(b) { rev = b.rev; comp = b.comp; master = b.master; sfxBus = b.sfx; musicLP = b.lp; ambBus = b.amb; noiseBuf = b.noise; }
@@ -84,7 +86,7 @@ function withContext(c, vol, fn) {
   try { return fn(); } finally { offline = false; ({ rivalVoices, slide, rumble, tub, ctx, rev, comp, master, sfxBus, ambBus, musicLP, noiseBuf } = saved); }
 }
 
-const extHeld = () => !!(state.hidden || (typeof document !== 'undefined' && document.hidden) || state.glLost || state.hostHold);
+const extHeld = () => !!(S.hidden || (typeof document !== 'undefined' && document.hidden) || S.glLost || S.hostHold);
 
 function silenceContinuous() {
   footPhase = null;
@@ -93,15 +95,15 @@ function silenceContinuous() {
   tubInfo.air = false; tubInfo.boost = 0; tubInfo.slosh = 0;
   rivalInfo.voices = [];
   if (!ctx) return;
-  const t = ctx.currentTime, z = g => g.gain.setTargetAtTime(0, t, 0.02);
+  const t = ct(), z = g => st(g.gain, 0, t, 0.02);
   if (rumble) z(rumble.g);
   if (slide) z(slide.g);
   if (tub) { z(tub.boost.g); z(tub.slosh.g); }
   if (rivalVoices) for (const v of rivalVoices) { v.id = -1; z(v.amp); z(v.lg); v.g = 0; v.p = 0; }
 }
 
-export function initAudio(settings) {
-  state.on = settings.sound !== false; state.music = settings.music !== false; state.ambience = settings.ambience !== false; state.vol = settings.volume ?? 0.6; state.musicVol = settings.musicVol ?? 1;
+export function initAudio(o) {
+  S.on = o.sound !== false; S.music = o.music !== false; S.ambience = o.ambience !== false; S.vol = o.volume ?? 0.6; S.musicVol = o.musicVol ?? 1;
   // Safari has asked for the unlock inside touchend or click; either may be the first gesture it accepts.
   for (const e of ['keydown', 'pointerdown', 'touchend', 'click']) window.addEventListener(e, wakeAudio);
 }
@@ -110,7 +112,7 @@ export function initAudio(settings) {
 // is one too (S5-29), so a player who never touches the keyboard or the screen still hears the game.
 export function wakeAudio() {
   if (extHeld()) return;
-  if (!state.started) unlock();
+  if (!S.started) unlock();
   // iPad Safari can suspend an existing context while backgrounded. Resume it
   // inside the next user gesture instead of leaving a started game silent.
   if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
@@ -121,22 +123,23 @@ function unlock() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     // one attempt only: a failed build must not leave every later gesture making another context
-    state.started = true;
+    S.started = true;
     ctx = new AC();
-    bindBuses(makeBuses(ctx, state.vol));
-    master.gain.value = state.on ? state.vol * MASTER_K : 0;
-    kit = newKit(ctx, { music: state.music ? MUSIC_BUS * state.musicVol : 0, ambience: state.ambience ? AMBIENCE_BUS : 0 });
-    kit.music.intensity(state.intensity);
+    bindBuses(makeBuses(ctx, S.vol));
+    musicLP.frequency.value = lpHz();
+    master.gain.value = S.on ? S.vol * MASTER_K : 0;
+    kit = newKit(ctx, { music: S.music ? MUSIC_BUS * S.musicVol : 0, ambience: S.ambience ? AMBIENCE_BUS : 0 });
+    kit.music.intensity(S.intensity);
     // a silent one-frame buffer on the gesture finishes the iOS unlock
-    const silent = ctx.createBufferSource(); silent.buffer = ctx.createBuffer(1, 1, 22050); silent.connect(ctx.destination); silent.start(0);
-    if (state.theme) kit.music.play(SCORES[state.theme] || null, { fade: FADE_MUSIC });
-    if (state.scene) kit.amb.play(SCENES[state.scene] || null, { fade: FADE_AMB });
+    const silent = bs(); silent.buffer = ctx.createBuffer(1, 1, 22050); silent.connect(ctx.destination); silent.start(0);
+    if (S.theme) kit.music.play(SCORES[S.theme] || null, { fade: FADE_MUSIC });
+    if (S.scene) kit.amb.play(SCENES[S.scene] || null, { fade: FADE_AMB });
     applyHold(true);
   } catch (e) { if (kit) kit.stop(); kit = null; if (ctx) ctx.close().catch(() => {}); ctx = null; }
 }
 
 // Music and ambience each have their own switch; the Sound switch (the master) silences everything.
-function applyLevels() { if (!kit) return; kit.music.level(state.music ? MUSIC_BUS * state.musicVol : 0); kit.amb.level(state.ambience ? AMBIENCE_BUS : 0); }
+function applyLevels() { if (!kit) return; kit.music.level(S.music ? MUSIC_BUS * S.musicVol : 0); kit.amb.level(S.ambience ? AMBIENCE_BUS : 0); }
 function syncCtx() {
   if (!ctx) return;
   if (extHeld()) { if (ctx.state === 'running') ctx.suspend().catch(() => {}); }
@@ -145,51 +148,52 @@ function syncCtx() {
 // Under Pause/resume hold, host dialog, graphics loss, or while hidden: stop scheduler timer and hold both buses.
 function applyHold(imm) {
   if (!kit) return;
-  if (extHeld() || state.muffle) { kit.stop(); kit.hold(imm ? 0 : 0.08); }
-  else { kit.release(); if (state.started) kit.start(); }
+  if (extHeld() || S.muffle) { kit.stop(); kit.hold(imm ? 0 : 0.08); }
+  else { kit.release(); if (S.started) kit.start(); }
 }
-export function setAudio(settings) {
-  state.on = settings.sound !== false; state.music = settings.music !== false; state.ambience = settings.ambience !== false; state.vol = settings.volume ?? state.vol; state.musicVol = settings.musicVol ?? state.musicVol;
+export function setAudio(o) {
+  S.on = o.sound !== false; S.music = o.music !== false; S.ambience = o.ambience !== false; S.vol = o.volume ?? S.vol; S.musicVol = o.musicVol ?? S.musicVol;
   if (!ctx) return;
-  master.gain.setTargetAtTime(state.on ? state.vol * MASTER_K : 0, ctx.currentTime, 0.05);
+  st(master.gain, S.on ? S.vol * MASTER_K : 0, ct(), 0.05);
   applyLevels();
 }
 export function setMuffle(on) {
   const b = !!on;
-  if (state.muffle === b) return;
-  state.muffle = b;
+  if (S.muffle === b) return;
+  S.muffle = b;
   if (b) silenceContinuous();
   applyHold();
 }
 export function setAudioHold(kind, on) {
   const k = kind === 'gl' ? 'glLost' : kind === 'host' ? 'hostHold' : '', b = !!on;
-  if (!k || state[k] === b) return;
-  state[k] = b;
+  if (!k || S[k] === b) return;
+  S[k] = b;
   if (b) silenceContinuous();
   applyHold(); syncCtx();
 }
 // Page hidden: stop the clock so the rumble drone and the music scheduler do not run on in the background.
-export function suspendAudio() { state.hidden = true; silenceContinuous(); applyHold(); syncCtx(); }
+export function suspendAudio() { S.hidden = true; silenceContinuous(); applyHold(); syncCtx(); }
 export function resumeAudio() {
   if (typeof document !== 'undefined' && document.hidden) return;
-  state.hidden = false; applyHold(); syncCtx();
+  S.hidden = false; applyHold(); syncCtx();
 }
 export function stopCeremonyAudio() {
   const n = cereNodes.size;
   if (!n) return 0;
-  const now = ctx ? ctx.currentTime : 0;
+  const now = ctx ? ct() : 0;
   for (const e of cereNodes) {
-    try { e.g.gain.cancelScheduledValues(now); e.g.gain.setValueAtTime(1e-4, now); e.src.stop(now); e.src.disconnect(); e.g.disconnect(); } catch {}
+    try { e.g.gain.cancelScheduledValues(now); sv(e.g.gain, 1e-4, now); e.src.stop(now); e.src.disconnect(); e.g.disconnect(); } catch {}
   }
-  cereNodes.clear(); state.cereStops++;
+  cereNodes.clear(); S.cereStops++;
   return n;
 }
 export function audioState() {
+  const s = state;
   let cereLive = 0;
-  if (ctx) { const t = ctx.currentTime; for (const e of cereNodes) if (e.end > t) cereLive++; }
-  return { started: state.started, on: state.on, music: state.music, musicVol: state.musicVol, ambience: state.ambience, muffled: state.muffle, hidden: state.hidden, glLost: state.glLost, hostHold: state.hostHold, schedulerRunning: !!(kit && kit.running()), theme: state.theme, scene: state.scene, intensity: state.intensity, ctx: ctx ? ctx.state : 'none', ducks: state.ducks, cereLive, cereStops: state.cereStops, rivals: { ...rivalInfo, voices: rivalInfo.voices.slice() }, slide: { ...slideInfo }, tub: { ...tubInfo }, cues: state.cues.slice(), cueN: state.cueN,
-    amb: { crowd: +state.crowd.toFixed(3), wind: +state.wind.toFixed(3), swells: state.swells }, kit: kit ? { ...kit.levels(), info: kit.music.info() } : null,
-    mix: ctx ? { master: +master.gain.value.toFixed(3), sfx: sfxBus.gain.value, musicLP: Math.round(musicLP.frequency.value), limiter: { threshold: comp.threshold.value, ratio: comp.ratio.value } } : null };
+  if (ctx) { const t = ct(); for (const e of cereNodes) if (e.end > t) cereLive++; }
+  return { started: s.started, on: s.on, music: s.music, musicVol: s.musicVol, ambience: s.ambience, muffled: s.muffle, hidden: s.hidden, glLost: s.glLost, hostHold: s.hostHold, schedulerRunning: !!(kit && kit.running()), theme: s.theme, scene: s.scene, intensity: s.intensity, phase: s.phase, resolution: s.res, ctx: ctx ? ctx.state : 'none', ducks: s.ducks, cereLive, cereStops: s.cereStops, rivals: { ...rivalInfo, voices: rivalInfo.voices.slice() }, slide: { ...slideInfo }, tub: { ...tubInfo }, cues: s.cues.slice(), cueN: s.cueN,
+    amb: { crowd: +s.crowd.toFixed(3), wind: +s.wind.toFixed(3), swells: s.swells }, kit: kit ? { ...kit.levels(), info: kit.music.info() } : null,
+    mix: ctx ? { master: +master.gain.value.toFixed(3), sfx: sfxBus.gain.value, musicLP: rndN(musicLP.frequency.value), limiter: { threshold: comp.threshold.value, ratio: comp.ratio.value } } : null };
 }
 
 // trim of the cue being played (set by playCue)
@@ -200,34 +204,34 @@ let cueAt = 0;
 let cuePan = 0;
 // every play of a cue differs: pitch within +/-20 cents, level down to -2 dB, a new noise offset
 const CENTS = 20, SPREAD_DB = 2;
-const jitterF = () => 2 ** (((Math.random() * 2 - 1) * CENTS) / 1200), jitterG = () => 10 ** ((-Math.random() * SPREAD_DB) / 20);
-const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const jitterF = () => 2 ** (((rnd() * 2 - 1) * CENTS) / 1200), jitterG = () => 10 ** ((-rnd() * SPREAD_DB) / 20);
+const clamp01 = (x) => mx(0, mn(1, x));
 const trackCere = (src, g, end) => { if (cereRec) { const e = { src, g, end }; cereNodes.add(e); src.onended = () => cereNodes.delete(e); } };
 // Where a cue's gain node goes: its bus, through a panner when the cue has a position, plus an optional reverb send.
 function route(g, bus, cue, send) {
   let out = bus;
-  if (cue && cuePan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-0.7, Math.min(0.7, cuePan)); p.connect(bus); out = p; }
+  if (cue && cuePan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = mx(-0.7, mn(0.7, cuePan)); p.connect(bus); out = p; }
   g.connect(out);
-  if (cue && send && rev) { const s = ctx.createGain(); s.gain.value = send; g.connect(s); s.connect(rev); }
+  if (cue && send && rev) { const s = gn(); s.gain.value = send; g.connect(s); s.connect(rev); }
 }
 // det: cents; adds two more oscillators at +/-det. formants: [Hz, Hz], two parallel band-passes (a voice). rev: reverb send.
 function tone(freq, dur, { type = 'square', vol = 0.2, at = 0, slide = 0, attack = 0.005, bus = sfxBus, filter = 0, det = 0, rev: send = 0, formants = null } = {}) {
   if (!ctx) return;
   const cue = bus === sfxBus;
   if (cue) { vol *= cueG * jitterG(); freq *= jitterF(); at += cueAt; }
-  const t = ctx.currentTime + at, g = ctx.createGain(), n = det ? 3 : 1;
+  const t = ct() + at, g = gn(), n = det ? 3 : 1;
   // a gain node starts at 1: until its first event the source may be heard for a sample (a click)
   g.gain.value = 0.0001;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol / Math.sqrt(n)), t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  sv(g.gain, 0.0001, t); er(g.gain, mx(0.0002, vol / sqrt(n)), t + attack); er(g.gain, 0.0001, t + dur);
   let sink = g;
   if (formants) {
-    sink = ctx.createGain();
-    for (const f of formants) { const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 3; sink.connect(b); b.connect(g); }
-  } else if (filter) { sink = ctx.createBiquadFilter(); sink.type = 'lowpass'; sink.frequency.value = filter; sink.connect(g); }
+    sink = gn();
+    for (const f of formants) { const b = bf(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 3; sink.connect(b); b.connect(g); }
+  } else if (filter) { sink = bf(); sink.type = 'lowpass'; sink.frequency.value = filter; sink.connect(g); }
   for (let i = 0; i < n; i++) {
     const o = ctx.createOscillator();
-    o.type = type; o.frequency.setValueAtTime(freq, t); if (det) o.detune.value = [0, -det, det][i];
-    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
+    o.type = type; sv(o.frequency, freq, t); if (det) o.detune.value = [0, -det, det][i];
+    if (slide) er(o.frequency, mx(30, freq * slide), t + dur);
     o.connect(sink); o.start(t); o.stop(t + dur + 0.02); trackCere(o, g, t + dur + 0.02);
   }
   route(g, bus, cue, send);
@@ -236,15 +240,15 @@ function noise(dur, { vol = 0.2, at = 0, type = 'bandpass', freq = 1200, q = 1, 
   if (!ctx) return;
   const cue = bus === sfxBus;
   if (cue) { vol *= cueG * jitterG(); at += cueAt; }
-  const t = ctx.currentTime + at, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  const t = ct() + at, s = bs(), f = bf(), g = gn();
   // see tone()
   g.gain.value = 0.0001;
   s.buffer = noiseBuf; s.loop = true;
-  f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
-  if (sweep) f.frequency.exponentialRampToValueAtTime(Math.max(40, freq * sweep), t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  f.type = type; sv(f.frequency, freq, t); f.Q.value = q;
+  if (sweep) er(f.frequency, mx(40, freq * sweep), t + dur);
+  sv(g.gain, 0.0001, t); er(g.gain, vol, t + 0.01); er(g.gain, 0.0001, t + dur);
   s.connect(f); f.connect(g); route(g, bus, cue, send);
-  s.start(t, Math.random()); s.stop(t + dur + 0.02); trackCere(s, g, t + dur + 0.02);
+  s.start(t, rnd()); s.stop(t + dur + 0.02); trackCere(s, g, t + dur + 0.02);
 }
 
 // Cues are layers: a transient (noise or a short click), a body (detuned tones) and, where it suits, a low thump
@@ -353,19 +357,19 @@ function playCue(name, pos, ...a) {
   try { SFX[name](...a); } finally { cereRec = prev; cueG = 1; cuePan = 0; }
 }
 // cueN counts every cue ever played; cues keeps only the last 24, so a test counts events by cueN
-function logCue(name, pos, a) { state.cueN++; state.cues.push(name + (a.length && a[0] !== undefined ? ':' + a.map(String).join(',') : '') + (pos ? '@' + pos.pan.toFixed(2) + '*' + pos.gain.toFixed(2) : '')); if (state.cues.length > 24) state.cues.shift(); }
+function logCue(name, pos, a) { S.cueN++; S.cues.push(name + (a.length && a[0] !== undefined ? ':' + a.map(String).join(',') : '') + (pos ? '@' + pos.pan.toFixed(2) + '*' + pos.gain.toFixed(2) : '')); if (S.cues.length > 24) S.cues.shift(); }
 // A cue placed on one side (pan -0.7 to 0.7) without the distance a rival's cue has: the warning knows where the threat is.
 export function sfxPan(name, pan, ...a) {
-  if (!ctx || !state.on || extHeld() || !SFX[name]) return;
-  const pos = { pan: Math.max(-MAX_PAN, Math.min(MAX_PAN, pan || 0)), gain: 1 };
+  if (!ctx || !S.on || extHeld() || !SFX[name]) return;
+  const pos = { pan: mx(-MAX_PAN, mn(MAX_PAN, pan || 0)), gain: 1 };
   playCue(name, pos, ...a); logCue(name, pos, a);
 }
 // Dip the music under a big cue: DUCK_DB for about DUCK_MS, then back to its own level.
 function duckMusic() { if (kit) kit.music.duck(DUCK_DB, DUCK_MS); }
 export function sfx(name, ...a) {
-  if (!ctx || !state.on || extHeld() || !SFX[name]) return;
+  if (!ctx || !S.on || extHeld() || !SFX[name]) return;
   playCue(name, null, ...a); logCue(name, null, a);
-  if (DUCKS[name] && state.music) { duckMusic(); state.ducks++; }
+  if (DUCKS[name] && S.music) { duckMusic(); S.ducks++; }
   if (SWELLS[name]) crowdSwell(SWELLS[name]);
 }
 
@@ -380,17 +384,17 @@ const SLIDE_HZ = 260, SLIDE_OCT = 1.75;
 const slideInfo = { on: false, charge: 0, hz: 0 };
 function slideUpdate(k, active, when, record) {
   if (!slide) {
-    const o = ctx.createOscillator(), og = ctx.createGain(), n = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain(), g = ctx.createGain();
+    const o = ctx.createOscillator(), og = gn(), n = bs(), nf = bf(), ng = gn(), g = gn();
     o.type = 'triangle'; o.frequency.value = SLIDE_HZ; og.gain.value = 0.5;
     n.buffer = noiseBuf; n.loop = true; nf.type = 'bandpass'; nf.Q.value = 1.2; nf.frequency.value = 900; ng.gain.value = 0.5; g.gain.value = 0;
     o.connect(og); og.connect(g); n.connect(nf); nf.connect(ng); ng.connect(g); g.connect(sfxBus); o.start(); n.start();
     slide = { o, nf, g };
   }
-  const on = !!(active && k && k.drift && k.state === 'run' && !k.air && Math.abs(k.vf) > 5);
+  const on = !!(active && k && k.drift && k.state === 'run' && !k.air && abs(k.vf) > 5);
   const c = on ? clamp01(k.charge / HOT_T) : 0, hz = SLIDE_HZ * 2 ** (SLIDE_OCT * c);
-  slide.g.gain.setTargetAtTime(on ? SLIDE_LEVEL : 0, when, 0.05);
-  if (on) { slide.o.frequency.setTargetAtTime(hz, when, 0.04); slide.nf.frequency.setTargetAtTime(900 + 2200 * c, when, 0.06); }
-  if (record) { slideInfo.on = on; slideInfo.charge = +c.toFixed(3); slideInfo.hz = Math.round(on ? hz : 0); }
+  st(slide.g.gain, on ? SLIDE_LEVEL : 0, when, 0.05);
+  if (on) { st(slide.o.frequency, hz, when, 0.04); st(slide.nf.frequency, 900 + 2200 * c, when, 0.06); }
+  if (record) { slideInfo.on = on; slideInfo.charge = +c.toFixed(3); slideInfo.hz = rndN(on ? hz : 0); }
 }
 // S5-18: two more continuous voices, so the tub is heard doing what it does: a whoosh while a boost lasts (it dies away over the
 // last BOOST_TAIL seconds) and the water, a low wash that follows how full the tub is and how hard it is slopping. In the air
@@ -399,15 +403,15 @@ const BOOST_LEVEL = 0.1, SLOSH_LEVEL = 0.15, BOOST_TAIL = 0.4;
 const tubInfo = { air: false, boost: 0, slosh: 0 };
 function tubUpdate(k, active, when, record) {
   if (!tub) {
-    const mk = (type, freq, q) => { const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); n.buffer = noiseBuf; n.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; n.connect(f); f.connect(g); g.connect(sfxBus); n.start(0, Math.random()); return { f, g }; };
+    const mk = (type, freq, q) => { const n = bs(), f = bf(), g = gn(); n.buffer = noiseBuf; n.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; n.connect(f); f.connect(g); g.connect(sfxBus); n.start(0, rnd()); return { f, g }; };
     tub = { boost: mk('bandpass', 700, 0.8), slosh: mk('lowpass', 300, 0.7) };
   }
-  const run = !!(active && k && k.state !== 'judge'), v = run ? Math.abs(k.vf) : 0, air = !!(run && k.air);
-  const boost = run ? clamp01(Math.max(k.boostT || 0, k.hoseT || 0) / BOOST_TAIL) : 0;
+  const run = !!(active && k && k.state !== 'judge'), v = run ? abs(k.vf) : 0, air = !!(run && k.air);
+  const boost = run ? clamp01(mx(k.boostT || 0, k.hoseT || 0) / BOOST_TAIL) : 0;
   const fill = run && k.water ? clamp01(k.water.gal / (k.water.cap || 1)) : 0;
   const slosh = run && !air ? fill * clamp01(0.2 + 1.5 * (k.water.spillFx || 0)) * clamp01(v / 6) : 0;
-  tub.boost.g.gain.setTargetAtTime(BOOST_LEVEL * boost, when, 0.06); tub.boost.f.frequency.setTargetAtTime(600 + 45 * v, when, 0.1);
-  tub.slosh.g.gain.setTargetAtTime(SLOSH_LEVEL * slosh, when, 0.12); tub.slosh.f.frequency.setTargetAtTime(220 + 140 * fill + 300 * (run ? k.water.spillFx || 0 : 0), when, 0.15);
+  st(tub.boost.g.gain, BOOST_LEVEL * boost, when, 0.06); st(tub.boost.f.frequency, 600 + 45 * v, when, 0.1);
+  st(tub.slosh.g.gain, SLOSH_LEVEL * slosh, when, 0.12); st(tub.slosh.f.frequency, 220 + 140 * fill + 300 * (run ? k.water.spillFx || 0 : 0), when, 0.15);
   if (record) { tubInfo.air = air; tubInfo.boost = +boost.toFixed(3); tubInfo.slosh = +slosh.toFixed(3); }
   return air;
 }
@@ -418,41 +422,41 @@ const AMB_TOP = 20;
 // the crowd: standing level, speed share, last-lap lift, seconds a swell takes to die away
 const CROWD_BASE = 0.2, CROWD_SPEED = 0.5, CROWD_FINAL = 0.2, SWELL_S = 3;
 const WIND_BASE = 0.15;
-export function crowdSwell(x) { state.swell = Math.max(state.swell, x); state.swells++; }
+export function crowdSwell(x) { S.swell = mx(S.swell, x); S.swells++; }
 function ambUpdate(k, dt, active) {
   if (!kit) return;
-  const v = active && k ? clamp01(Math.abs(k.vf) / AMB_TOP) : 0;
-  state.swell = Math.max(0, state.swell - dt / SWELL_S);
-  const crowd = clamp01(CROWD_BASE * (active ? 1 : 0.5) + CROWD_SPEED * v + 0.4 * state.swell + (state.intensity > 0.5 ? CROWD_FINAL : 0));
+  const v = active && k ? clamp01(abs(k.vf) / AMB_TOP) : 0;
+  S.swell = mx(0, S.swell - dt / SWELL_S);
+  const crowd = clamp01(CROWD_BASE * (active ? 1 : 0.5) + CROWD_SPEED * v + 0.4 * S.swell + (S.intensity > 0.5 ? CROWD_FINAL : 0));
   const wind = clamp01(WIND_BASE + (1 - WIND_BASE) * v);
-  if (Math.abs(crowd - state.crowd) > 0.02) { state.crowd = crowd; kit.amb.set('crowd', crowd, 0.4); }
-  if (Math.abs(wind - state.wind) > 0.02) { state.wind = wind; kit.amb.set('wind', wind, 0.6); }
+  if (abs(crowd - S.crowd) > 0.02) { S.crowd = crowd; kit.amb.set('crowd', crowd, 0.4); }
+  if (abs(wind - S.wind) > 0.02) { S.wind = wind; kit.amb.set('wind', wind, 0.6); }
 }
 export function playScene(name) {
-  if (state.scene === name) return;
-  state.scene = name;
+  if (S.scene === name) return;
+  S.scene = name;
   if (kit) kit.amb.play(SCENES[name] || null, { fade: FADE_AMB });
 }
 export function tubLoop(k, dt, active) {
-  if (!ctx || !state.on || extHeld()) return;
+  if (!ctx || !S.on || extHeld()) return;
   ambUpdate(k, dt, active);
   if (!rumble) {
-    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    const s = bs(), f = bf(), g = gn();
     s.buffer = noiseBuf; s.loop = true; f.type = 'lowpass'; f.frequency.value = 220; g.gain.value = 0;
     s.connect(f); f.connect(g); g.connect(sfxBus); s.start();
     rumble = { s, f, g };
   }
-  const v = active && k ? Math.abs(k.vf) : 0;
-  const air = tubUpdate(k, active, ctx.currentTime, true);
-  rumble.g.gain.setTargetAtTime(air ? 0 : Math.min(0.12, v * 0.006), ctx.currentTime, air ? 0.03 : 0.08);
-  rumble.f.frequency.setTargetAtTime(160 + v * 18, ctx.currentTime, 0.1);
-  slideUpdate(k, active, ctx.currentTime, true);
+  const v = active && k ? abs(k.vf) : 0, t = ct();
+  const air = tubUpdate(k, active, t, true);
+  st(rumble.g.gain, air ? 0 : mn(0.12, v * 0.006), t, air ? 0.03 : 0.08);
+  st(rumble.f.frequency, 160 + v * 18, t, 0.1);
+  slideUpdate(k, active, t, true);
   // The lead attendant lands at each zero of sin(2 * runPhase), even during a slow recovery.
   if (!active || !k || (v < 0.8 && k.state !== 'circle') || k.state === 'judge' || air) { footPhase = null; return; }
-  const phase = Math.floor(k.runPhase * 2 / Math.PI);
-  if (footPhase != null && phase > footPhase) noise(0.035, { vol: 0.05, freq: 500 + Math.random() * 300, q: 1.5 });
+  const phase = M.floor(k.runPhase * 2 / M.PI);
+  if (footPhase != null && phase > footPhase) noise(0.035, { vol: 0.05, freq: 500 + rnd() * 300, q: 1.5 });
   footPhase = phase;
-  if (k.water.spillFx > 0.25 && Math.random() < 0.06) sfx('splash');
+  if (k.water.spillFx > 0.25 && rnd() < 0.06) sfx('splash');
 }
 
 // ---- rivals: the seven other tubs are heard where they are ----
@@ -466,22 +470,22 @@ const RIVAL_LEVEL = 0.16;
 // a rival's cue at 0 m, against the same cue for the player
 const RIVAL_CUE_GAIN = 0.8;
 const MAX_PAN = 0.7;
-const falloff = (dist, range) => Math.pow(clamp01(1 - dist / range), 1.5);
+const falloff = (dist, range) => clamp01(1 - dist / range) ** 1.5;
 let rivalVoices = null, listener = { rx: 1, rz: 0 };
 const rivalInfo = { voices: [], passes: 0 }, lastRel = new Map(), lastPass = new Map();
 export const USE_CUE = { duck: 'quack', towel: 'snap', blaster: 'splash', hose: 'splash', jet: 'steam', jet3: 'steam', bubble: 'pickup' };
 const RIVAL_CUE = { wall: 'bump', bump: 'bump', fumble: 'hit', pickup: 'pickup', boost: 'boost', fall: 'splash' };
 // where the camera's right-hand side points on the ground, set every frame
-export function setListener(rx, rz) { const n = Math.hypot(rx, rz) || 1; listener = { rx: rx / n, rz: rz / n }; }
+export function setListener(rx, rz) { const n = hypot(rx, rz) || 1; listener = { rx: rx / n, rz: rz / n }; }
 function spatial(me, k, range) {
-  const dx = k.x - me.x, dz = k.z - me.z, dist = Math.hypot(dx, dz);
-  return { dx, dz, dist, pan: dist < 0.01 ? 0 : Math.max(-MAX_PAN, Math.min(MAX_PAN, MAX_PAN * ((dx * listener.rx + dz * listener.rz) / dist))), gain: falloff(dist, range) };
+  const dx = k.x - me.x, dz = k.z - me.z, dist = hypot(dx, dz);
+  return { dx, dz, dist, pan: dist < 0.01 ? 0 : mx(-MAX_PAN, mn(MAX_PAN, MAX_PAN * ((dx * listener.rx + dz * listener.rz) / dist))), gain: falloff(dist, range) };
 }
 function makeRivalVoices() {
   return Array.from({ length: RIVAL_VOICES }, () => {
-    const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), amp = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain(), pan = ctx.createStereoPanner();
+    const n = bs(), f = bf(), amp = gn(), lfo = ctx.createOscillator(), lg = gn(), pan = ctx.createStereoPanner();
     n.buffer = noiseBuf; n.loop = true; f.type = 'lowpass'; f.frequency.value = 520; f.Q.value = 0.9; amp.gain.value = 0; lfo.frequency.value = 4; lg.gain.value = 0;
-    n.connect(f); f.connect(amp); lfo.connect(lg); lg.connect(amp.gain); amp.connect(pan); pan.connect(sfxBus); n.start(0, Math.random()); lfo.start();
+    n.connect(f); f.connect(amp); lfo.connect(lg); lg.connect(amp.gain); amp.connect(pan); pan.connect(sfxBus); n.start(0, rnd()); lfo.start();
     return { id: -1, amp, lfo, lg, pan, hz: 0 };
   });
 }
@@ -490,28 +494,28 @@ function rivalUpdate(list, when, record) {
   if (!rivalVoices) rivalVoices = makeRivalVoices();
   const take = list.slice(0, RIVAL_VOICES), free = rivalVoices.filter((v) => !take.some((r) => r.id === v.id));
   for (const v of rivalVoices) if (!take.some((r) => r.id === v.id)) v.id = -1;
-  for (const r of take) { let v = rivalVoices.find((x) => x.id === r.id); if (!v) { v = free.shift(); v.id = r.id; v.pan.pan.setValueAtTime(r.pan, when); } r.v = v; }
+  for (const r of take) { let v = rivalVoices.find((x) => x.id === r.id); if (!v) { v = free.shift(); v.id = r.id; sv(v.pan.pan, r.pan, when); } r.v = v; }
   for (const v of rivalVoices) {
     const r = take.find((x) => x.v === v), g = r ? RIVAL_LEVEL * falloff(r.dist, RIVAL_RANGE) * clamp01(r.speed / 16) : 0;
-    v.amp.gain.setTargetAtTime(g, when, 0.08); v.lg.gain.setTargetAtTime(g * 0.8, when, 0.08);
-    if (r) { v.lfo.frequency.setTargetAtTime(2.5 + r.speed * 0.28, when, 0.15); v.pan.pan.setTargetAtTime(r.pan, when, 0.08); }
+    st(v.amp.gain, g, when, 0.08); st(v.lg.gain, g * 0.8, when, 0.08);
+    if (r) { st(v.lfo.frequency, 2.5 + r.speed * 0.28, when, 0.15); st(v.pan.pan, r.pan, when, 0.08); }
     v.g = g; v.p = r ? r.pan : 0;
   }
   if (record) rivalInfo.voices = rivalVoices.filter((v) => v.id >= 0).map((v) => ({ id: v.id, pan: +v.p.toFixed(3), gain: +v.g.toFixed(4) }));
 }
 // every frame of a race: rivals = all karts; `me` is the player's tub, or null when nothing should be heard
 export function rivalLoop(me, karts, active, dt) {
-  if (!ctx || !state.on || extHeld() || (!rivalVoices && !(active && me))) return;
+  if (!ctx || !S.on || extHeld() || (!rivalVoices && !(active && me))) return;
   const list = [];
   if (active && me) {
-    const fx = Math.sin(me.yaw), fz = Math.cos(me.yaw);
+    const fx = M.sin(me.yaw), fz = M.cos(me.yaw);
     for (const k of karts) {
       if (k === me) continue;
       const sp = spatial(me, k, RIVAL_RANGE), rel = sp.dx * fx + sp.dz * fz, prev = lastRel.get(k.id);
       lastRel.set(k.id, rel);
-      if (sp.dist < RIVAL_RANGE) list.push({ id: k.id, dist: sp.dist, pan: sp.pan, speed: Math.abs(k.vf) });
+      if (sp.dist < RIVAL_RANGE) list.push({ id: k.id, dist: sp.dist, pan: sp.pan, speed: abs(k.vf) });
       // passing: it crossed the player's side-line within 4 m, fast enough to be a pass and not a wobble
-      if (prev !== undefined && sp.dist < 4 && Math.sign(prev) !== Math.sign(rel) && Math.abs(rel - prev) / Math.max(dt, 1e-3) >= 1.5 && (rivalPassT - (lastPass.get(k.id) ?? -9)) > 1.2) {
+      if (prev !== undefined && sp.dist < 4 && M.sign(prev) !== M.sign(rel) && abs(rel - prev) / mx(dt, 1e-3) >= 1.5 && (rivalPassT - (lastPass.get(k.id) ?? -9)) > 1.2) {
         lastPass.set(k.id, rivalPassT); rivalInfo.passes++;
         // 1: it overtook the player; 0.7: the player overtook it
         const pos = { pan: sp.pan, gain: prev < rel ? 1 : 0.7 };
@@ -523,19 +527,19 @@ export function rivalLoop(me, karts, active, dt) {
   }
   else lastRel.clear();
   if (active && dt > 0) rivalPassT += dt;
-  rivalUpdate(list, ctx.currentTime, true);
+  rivalUpdate(list, ct(), true);
 }
 let rivalPassT = 0;
 // a rival's sim event: heard if it is close enough, from its side, never twice for the same bump
 export function rivalEvent(me, k, e, time) {
-  if (!ctx || !state.on || extHeld()) return;
+  if (!ctx || !S.on || extHeld()) return;
   const name = e.type === 'use' ? USE_CUE[e.item] : RIVAL_CUE[e.type];
   if (!name || (e.type === 'wall' && !(e.v > 4))) return;
   const sp = spatial(me, k, EVENT_RANGE), near = { pickup: 14, boost: 22 }[e.type] ?? EVENT_RANGE;
   if (sp.gain < 0.05 || sp.dist > near) return;
   // the player's own bump already sounds; both karts of a pair report it
   if (e.type === 'bump') {
-    if (sp.dist < 3 || (lastRivalBump && time - lastRivalBump.t < 0.15 && Math.hypot(k.x - lastRivalBump.x, k.z - lastRivalBump.z) < 4)) return;
+    if (sp.dist < 3 || (lastRivalBump && time - lastRivalBump.t < 0.15 && hypot(k.x - lastRivalBump.x, k.z - lastRivalBump.z) < 4)) return;
     lastRivalBump = { t: time, x: k.x, z: k.z };
   }
   const a = e.type === 'wall' || e.type === 'bump' ? [e.v] : e.type === 'boost' ? [e.kind] : [];
@@ -546,14 +550,43 @@ let lastRivalBump = null;
 
 // ---- music: scores in scores.js, played by the kit ----
 export function playTheme(name, force = false) {
-  if (state.theme === name && !force) return;
-  state.theme = name;
-  if (kit) kit.music.play(SCORES[name] || null, { fade: FADE_MUSIC });
+  if (S.theme === name && !force) return;
+  S.theme = name;
+  if (kit) kit.music.play(SCORES[name] || null, { fade: FADE_MUSIC, force });
 }
-// 0 to 1: the last lap runs the tune 8% faster, lifts the lead an octave where the score allows it and adds its second percussion line.
-export function setIntensity(x) { state.intensity = clamp01(x); if (kit) kit.music.intensity(state.intensity); }
+// 0 to 1: the last lap, Row Final, or late Water Fight runs the tune 8% faster, lifts the lead an octave where the score allows it and adds its second percussion line.
+export function setIntensity(x) { S.intensity = clamp01(x); if (kit) kit.music.intensity(S.intensity); }
+export function setMusicPhase(p, imm) {
+  if (S.phase === p && !imm) return;
+  S.phase = p;
+  if (!musicLP || !ctx) return;
+  const t = ct(), hz = lpHz(), f = musicLP.frequency;
+  f.cancelScheduledValues(t);
+  if (imm) sv(f, hz, t);
+  else { sv(f, f.value, t); f.linearRampToValueAtTime(hz, t + 0.08); }
+}
+export function setResolution(k) { S.res = k || null; }
+export const BATTLE_LEFT = 2, BATTLE_SECS_LATE = 30;
+export const startIntensity = (r) => (r?.row?.final ? 1 : 0);
+export function arenaPressure(r, me) {
+  if (!r?.battle || r.phase !== 'race' || !me || me.out) return false;
+  let n = 0;
+  for (const k of r.karts) if (!k.out) n++;
+  return n <= BATTLE_LEFT || (r.battle.secs - r.time) <= BATTLE_SECS_LATE + 1e-6;
+}
+export function raceOutcome(r, me, cross) {
+  const h = r.results?.find((x) => x.human), fin = (kind, arg) => ({ kind, cue: 'finish', arg }), dq = (kind) => ({ kind, cue: 'whistle' });
+  if (r.battle) return h?.out || me?.out ? { kind: 'out', cue: null } : h?.place === 1 && h.eligible ? fin('win', 1) : fin('finish', 4);
+  if (r.row) {
+    if (h) return h.dq || !h.eligible ? dq('dq') : h.place === 1 ? fin('win', 1) : fin('finish', 4);
+    return r.row.dq[me.id] ? dq('dq') : !r.finishOrder.some((id) => id !== me.id && !r.row.dq[id]) ? fin('win', 1) : fin('finish', 4);
+  }
+  if (!cross && (h?.estimated || !h?.eligible)) return dq('timeout');
+  const p = cross ? (r.finishOrder.indexOf(me.id) + 1 || me.place) : (h?.place || me?.place || 4);
+  return fin(p === 1 ? 'win' : p <= 3 ? 'podium' : 'finish', p);
+}
 export const musicNames = () => Object.keys(SCORES);
-export function stopTheme() { state.theme = null; if (kit) kit.music.stop(); }
+export function stopTheme() { S.theme = null; if (kit) kit.music.stop(); }
 
 // ---- test hooks: render a piece or a cue by itself, faster than real time, and measure it ----
 // Never touches the live context or the settings: it builds the same bus tree on an OfflineAudioContext.
@@ -561,21 +594,22 @@ export function stopTheme() { state.theme = null; if (kit) kit.music.stop(); }
 // level over mid level. balance: -1 all left to +1 all right. secs: RMS of each second. wav: base64 16-bit WAV when asked. (After hsg audio kit.)
 async function measureAudio(build, seconds, o = {}) {
   const rate = o.rate || 22050, OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  const oc = new OC(2, Math.ceil(rate * seconds), rate), made = build(oc, oc.destination);
+  const oc = new OC(2, M.ceil(rate * seconds), rate), made = build(oc, oc.destination);
   const buf = await oc.startRendering(), L = buf.getChannelData(0), R = buf.getChannelData(1), n = L.length;
   let peak = 0, peakAt = 0, eL = 0, eR = 0, mid = 0, side = 0, run = 0, longest = 0; const secs = [];
   for (let s = 0; s * rate < n; s++) {
-    const end = Math.min(n, (s + 1) * rate); let e = 0;
-    for (let i = s * rate; i < end; i++) { const a = (L[i] + R[i]) / 2, d = (L[i] - R[i]) / 2, p = Math.max(Math.abs(L[i]), Math.abs(R[i])); if (p > peak) { peak = p; peakAt = i; } e += a * a; side += d * d; eL += L[i] * L[i]; eR += R[i] * R[i]; }
-    mid += e; const r = Math.sqrt(e / (end - s * rate)); secs.push(+r.toFixed(5));
-    if (r < 0.001) { run++; longest = Math.max(longest, run); } else run = 0;
+    const end = mn(n, (s + 1) * rate); let e = 0;
+    for (let i = s * rate; i < end; i++) { const a = (L[i] + R[i]) / 2, d = (L[i] - R[i]) / 2, p = mx(abs(L[i]), abs(R[i])); if (p > peak) { peak = p; peakAt = i; } e += a * a; side += d * d; eL += L[i] * L[i]; eR += R[i] * R[i]; }
+    mid += e; const r = sqrt(e / (end - s * rate)); secs.push(+r.toFixed(5));
+    if (r < 0.001) { run++; longest = mx(longest, run); } else run = 0;
   }
-  const rms = Math.sqrt(mid / n), db = (x) => +(20 * Math.log10(Math.max(x, 1e-9))).toFixed(1);
-  const res = { seconds, peakAt: +(peakAt / rate).toFixed(3), peak: +peak.toFixed(4), rms: +rms.toFixed(4), peakDb: db(peak), rmsDb: db(rms), longestSilence: longest, stereo: +(Math.sqrt(side / n) / (rms || 1)).toFixed(3), balance: +((Math.sqrt(eR) - Math.sqrt(eL)) / (Math.sqrt(eL) + Math.sqrt(eR) || 1)).toFixed(3), secs, built: typeof made === 'function' ? made() : made };
+  const rms = sqrt(mid / n), db = (x) => +(20 * M.log10(mx(x, 1e-9))).toFixed(1), sR = sqrt(eR), sL = sqrt(eL);
+  const res = { seconds, peakAt: +(peakAt / rate).toFixed(3), peak: +peak.toFixed(4), rms: +rms.toFixed(4), peakDb: db(peak), rmsDb: db(rms), longestSilence: longest, stereo: +(sqrt(side / n) / (rms || 1)).toFixed(3), balance: +((sR - sL) / (sL + sR || 1)).toFixed(3), secs, built: typeof made === 'function' ? made() : made };
   if (o.wav) {
     const bytes = new Uint8Array(44 + n * 4), v = new DataView(bytes.buffer), str = (at, t) => { for (let i = 0; i < t.length; i++) bytes[at + i] = t.charCodeAt(i); };
-    str(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 4, true);
-    for (let i = 0; i < n; i++) { v.setInt16(44 + i * 4, Math.max(-1, Math.min(1, L[i])) * 32767, true); v.setInt16(46 + i * 4, Math.max(-1, Math.min(1, R[i])) * 32767, true); }
+    const u32 = (k, x) => v.setUint32(k, x, true), u16 = (k, x) => v.setUint16(k, x, true), cl = (x) => mx(-1, mn(1, x)) * 32767;
+    str(0, 'RIFF'); u32(4, 36 + n * 4); str(8, 'WAVEfmt '); u32(16, 16); u16(20, 1); u16(22, 2); u32(24, rate); u32(28, rate * 4); u16(32, 4); u16(34, 16); str(36, 'data'); u32(40, n * 4);
+    for (let i = 0; i < n; i++) { v.setInt16(44 + i * 4, cl(L[i]), true); v.setInt16(46 + i * 4, cl(R[i]), true); }
     let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); res.wav = btoa(bin);
   }
   return res;
@@ -592,7 +626,7 @@ export function audioRender(name, seconds = 10, wantWav = false, args = [], vol 
     // a slide held for the whole render: the charge climbs from 0 to just past Hot
     if (name === 'loop:slide') {
       const track = [];
-      for (let t = 0; t < seconds; t += 0.05) { const k = { drift: 1, state: 'run', air: false, vf: 15, charge: (t / seconds) * HOT_T * 1.05 }; slideUpdate(k, true, t, false); track.push([+t.toFixed(2), +(k.charge / HOT_T).toFixed(3), Math.round(SLIDE_HZ * 2 ** (SLIDE_OCT * clamp01(k.charge / HOT_T)))]); }
+      for (let t = 0; t < seconds; t += 0.05) { const k = { drift: 1, state: 'run', air: false, vf: 15, charge: (t / seconds) * HOT_T * 1.05 }; slideUpdate(k, true, t, false); track.push([+t.toFixed(2), +(k.charge / HOT_T).toFixed(3), rndN(SLIDE_HZ * 2 ** (SLIDE_OCT * clamp01(k.charge / HOT_T)))]); }
       return { track };
     }
     // the boost and water voices held for the whole render; args[0] is the kart's state: { vf, boostT, air, gal, cap, spillFx }

@@ -35,7 +35,7 @@ import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud, fmtTime, threatText, pauseSnapshot } from './ui/hud.js';
 import { Screens, armSpec } from './ui/screens.js';
 import { availableTeam, loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
-import { initAudio, setAudio, wakeAudio, sfx, sfxPan, stopCeremonyAudio, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
+import { initAudio, setAudio, wakeAudio, sfx, sfxPan, stopCeremonyAudio, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, setMusicPhase, setResolution, startIntensity, arenaPressure, raceOutcome, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
 import { factAt, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
 import { installHooks } from './hooks.js';
@@ -589,8 +589,8 @@ export async function startRace(opts = {}, tx) {
   }
   A.cam.snap(); A.acc = 0; clrBuf(); releaseTouch();
   A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused; A.navStack = [];
-  setScene('race'); A.screens.hide(); setMuffle(false); setIntensity(0); playScene(sceneFor(o));
-  playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'));
+  setScene('race'); A.screens.hide(); setMuffle(false); setResolution(null); setIntensity(startIntensity(A.race)); setMusicPhase('grid', true); playScene(sceneFor(o));
+  playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'), true);
   document.body.classList.add('racing'); A.hud.root.classList.add('on'); A.hud.clearCall(); resetWrongWay(); $('#touch').style.display = '';
   A.hud.last = {}; A.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
   A.hud.lmT = 0; A.hud.el.lm.classList.remove('show'); A.lmSeen = new Set(); A.lmS = null;
@@ -647,7 +647,7 @@ function gotoTitle() {
   App.titleTeam = null; titleTub();
   refreshCup();
   show('title'); showSaveStatus();
-  setIntensity(0);
+  setResolution(null); setIntensity(0); setMusicPhase('idle', true);
   playScene('town');
   playTheme('title');
 }
@@ -1451,12 +1451,35 @@ function stepOnce() {
     // the step the race begins on only (it was two steps, so the cue played twice a frame apart)
     if (r.phase === 'race' && r.time < DT * 0.5) sfx('go');
   }
+  if (r.phase === 'race' && !r._liveAudio) {
+    r._liveAudio = true;
+    if (r.row?.final) { r._pressure = true; setMusicPhase('pressure'); }
+    else setMusicPhase('live');
+  }
   if (me) playerFeedback(me);
   if (me && !me.out && !me.finished && !App.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
   if (me && !me.finished && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: App.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty, wrongWay: !!App.hud.wrongWay, warn: !!App.hud.lastWarnId, daily: !!App.raceOpts?.daily }); }
   for (const e of r.events) {
-    if (me && e.kart === me.id && e.type === 'lap') { if (e.lap === r.laps) setIntensity(1); if (e.lap > r.laps) sfx('finish', r.finishOrder.indexOf(me.id) + 1 || me.place); else sfx(e.lap === r.laps ? 'finalLap' : 'lap'); }
-    if (me && e.kart === me.id && e.type === 'lap') fl(e.lap === r.laps ? 'FINAL LAP!' : e.lap > r.laps ? 'FINISH!' : `LAP ${e.lap}`, 'lap', 1.4);
+    if (me && e.kart === me.id && e.type === 'lap') {
+      if (e.lap === r.laps) {
+        if (!r._pressure) { r._pressure = true; setIntensity(1); setMusicPhase('pressure'); }
+        sfx('finalLap'); fl('FINAL LAP!', 'lap', 1.4);
+      } else if (e.lap > r.laps) {
+        applyOutcome(r, me, true); fl('FINISH!', 'lap', 1.4);
+      } else {
+        sfx('lap'); fl(`LAP ${e.lap}`, 'lap', 1.4);
+      }
+    } else if (r.row && me && e.kart === me.id && e.type === 'finish') {
+      const out = applyOutcome(r, me, true);
+      if (out) fl(out.kind === 'dq' ? 'DISQUALIFIED!' : 'FINISH!', out.kind === 'dq' ? 'bad' : 'lap', out.kind === 'dq' ? 1.8 : 1.4);
+    }
+  }
+  if (r.phase === 'race') {
+    if (!r._pressure && ((!r.row && !r.battle && r.laps === 1 && me && !me.finished && me.lapMax >= 1) || arenaPressure(r, me))) {
+      r._pressure = true; setIntensity(1); setMusicPhase('pressure');
+    } else if (r.battle && me?.out && r._pressure && !r._outCalm) {
+      r._outCalm = true; setIntensity(0); setMusicPhase('live');
+    }
   }
   if (me && !me.out && me.water.gal <= 0.01 && !App._dryShown) { fl('BONE DRY!', 'bad', 1.4); sfx('dry'); App._dryShown = true; }
   if (me && me.water.gal > 1) App._dryShown = false;
@@ -1466,15 +1489,25 @@ function stepOnce() {
   if (r.phase === 'done') settleRace(r);
 }
 
+function applyOutcome(r, me, crossing) {
+  if (r._resolved) return null;
+  r._resolved = true;
+  const out = raceOutcome(r, me, crossing);
+  setResolution(out.kind);
+  if (out.cue) sfx(out.cue, out.arg);
+  return out;
+}
+
 function settleRace(r) {
   const A = App;
   if (!A._resultsShown) {
     A._resultsShown = true;
-    resetWrongWay(); dropAll(); stopHaptics(); A.held = null; A.frameEvents.length = 0; $('#touch').style.display = 'none'; setIntensity(0);
+    const me = r.player >= 0 ? r.karts[r.player] : null;
+    if (me) applyOutcome(r, me, false);
+    resetWrongWay(); dropAll(); stopHaptics(); A.held = null; A.frameEvents.length = 0; $('#touch').style.display = 'none'; setIntensity(0); setMusicPhase('results');
     for (const o of r.karts) { o._sprayHit = o._sprayed = o._hoseHit = o._hosed = false; o._hoseSide = 0; }
     if (tch()) tch().tipFinish();
     playTheme('results');
-    const me = r.player >= 0 ? r.karts[r.player] : null;
     let record = null;
     // a race with a custom setup (laps, items or field size changed) is a different race: its time is not a course best
     const custom = r.mode !== 'timetrial' && (r.laps !== 3 || !!r.noItems || r.karts.length !== 8);
