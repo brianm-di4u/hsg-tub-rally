@@ -16,6 +16,7 @@ import { crewReady, buildCrewGeo, crewAtlas, crewPivots, crewShoulder, PUSH_HAND
 import { OWNERS, tagOwner, disposeOnce, disposeTree } from './dispose.js';
 import { TEAM_BY_ID, TEAMS, DIVISIONS } from '../data/teams.js';
 
+const { sin, cos, abs, min, max, hypot, atan2, sign, sqrt, floor, acos, PI } = Math;
 // part indices
 const PLAYER_GOLD = '#FFC92E';
 const BODY = 0, WHEEL = [1, 2, 3, 4], FLAG = 5, DUCK = 6, CAP_T = 7, CAP_H = 8, CAP_LA = 9, CAP_RA = 10, WATER = 23;
@@ -65,20 +66,20 @@ export function solveWaterPose(bowl, w, sl, arena, out, ripple = 0) {
   const raw = w?.gal ?? 0, cap = w?.cap || 0;
   const live = !out && raw > 0.01 && !(arena && raw <= 0.2);
   if (!live) return { live: false, y: bowl.floor, rx: 0, rz: 0, sx: 0.0001, sz: 0.0001, maxY: bowl.floor, minY: bowl.floor };
-  const fill = cap ? Math.max(0, Math.min(1, raw / cap)) : 0;
+  const fill = cap ? max(0, min(1, raw / cap)) : 0;
   const wy = bowl.minY + (bowl.fullY - bowl.minY) * fill;
-  const hi = Math.max(0, bowl.rim - wy), lo = Math.max(0, wy - bowl.floor);
-  const y = wy + Math.max(-lo * 0.25, Math.min(hi * 0.25, ripple));
-  const avail = Math.max(0, Math.min(bowl.rim - y, y - bowl.floor) - 0.004);
+  const hi = max(0, bowl.rim - wy), lo = max(0, wy - bowl.floor);
+  const y = wy + max(-lo * 0.25, min(hi * 0.25, ripple));
+  const avail = max(0, min(bowl.rim - y, y - bowl.floor) - 0.004);
   const wallT = (h) => {
-    const t = Math.max(0, Math.min(1, (h - bowl.floor) / Math.max(0.01, bowl.rim - bowl.floor)));
+    const t = max(0, min(1, (h - bowl.floor) / max(0.01, bowl.rim - bowl.floor)));
     return bowl.linear ? t : 1 - (1 - t) * (1 - t);
   };
   let taper = wallT(y);
   let rx = bowl.rx0 + (bowl.rx1 - bowl.rx0) * taper, rz = bowl.rz0 + (bowl.rz1 - bowl.rz0) * taper;
-  let wx = Math.max(-0.34, Math.min(0.34, -(w?.tf || 0) * 1.8 + (sl?.[0] || 0)));
-  let wz = Math.max(-0.34, Math.min(0.34, (w?.tr || 0) * 1.8 + (sl?.[2] || 0)));
-  const peak = (a, b, rX, rZ) => Math.abs(rZ * Math.sin(a)) + Math.abs(rX * Math.cos(a) * Math.sin(b));
+  let wx = max(-0.34, min(0.34, -(w?.tf || 0) * 1.8 + (sl?.[0] || 0)));
+  let wz = max(-0.34, min(0.34, (w?.tr || 0) * 1.8 + (sl?.[2] || 0)));
+  const peak = (a, b, rX, rZ) => abs(rZ * sin(a)) + abs(rX * cos(a) * sin(b));
   let exc = peak(wx, wz, rx, rz);
   if (exc > avail && exc > 1e-6) {
     const s = avail / exc;
@@ -100,28 +101,28 @@ const CELL = 64, ATLAS = 512;
 let atlasTex = null;
 const cellUV = (cx, cy, inset = 3) => [(cx * CELL + inset) / ATLAS, 1 - (cy * CELL + CELL - inset) / ATLAS, (cx * CELL + CELL - inset) / ATLAS, 1 - (cy * CELL + inset) / ATLAS];
 const FACE_CELL = { smile: [1, 0], grit: [2, 0], shout: [3, 0], grin: [4, 0] };
-const teamCell = (teamId) => { const i = Math.max(0, TEAMS.findIndex((t) => t.id === teamId)); return [i % 8, 1 + Math.floor(i / 8)]; };
+const teamCell = (teamId) => { const i = max(0, TEAMS.findIndex((t) => t.id === teamId)); return [i % 8, 1 + floor(i / 8)]; };
 const backCell = (teamId) => { const [cx, cy] = teamCell(teamId); return [cx, cy + 2]; };
 
 function drawFace(x, kind) {
   const ink = '#1E1B18';
   x.fillStyle = ink;
   // eyes: tall ovals with a white glint
-  for (const ex of [22, 42]) { x.beginPath(); x.ellipse(ex, 27, 4.2, 6, 0, 0, Math.PI * 2); x.fill(); }
+  for (const ex of [22, 42]) { x.beginPath(); x.ellipse(ex, 27, 4.2, 6, 0, 0, PI * 2); x.fill(); }
   x.fillStyle = '#FFFFFF';
-  for (const ex of [23.5, 43.5]) { x.beginPath(); x.arc(ex, 24.5, 1.6, 0, Math.PI * 2); x.fill(); }
+  for (const ex of [23.5, 43.5]) { x.beginPath(); x.arc(ex, 24.5, 1.6, 0, PI * 2); x.fill(); }
   // brows
   x.strokeStyle = ink; x.lineWidth = 2.6; x.lineCap = 'round';
   const brow = (x0, y0, x1, y1) => { x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); };
   if (kind === 'grit') { brow(16, 15, 27, 19); brow(48, 15, 37, 19); } else if (kind === 'shout') { brow(16, 14, 27, 13); brow(48, 14, 37, 13); } else { brow(17, 16, 27, 15); brow(47, 16, 37, 15); }
   // cheeks
   x.fillStyle = 'rgba(228,110,110,0.35)';
-  for (const cx of [14, 50]) { x.beginPath(); x.arc(cx, 38, 4.5, 0, Math.PI * 2); x.fill(); }
+  for (const cx of [14, 50]) { x.beginPath(); x.arc(cx, 38, 4.5, 0, PI * 2); x.fill(); }
   // mouth
   x.fillStyle = ink; x.strokeStyle = ink; x.lineWidth = 3;
-  if (kind === 'smile') { x.beginPath(); x.arc(32, 36, 10, 0.2 * Math.PI, 0.8 * Math.PI); x.stroke(); }
+  if (kind === 'smile') { x.beginPath(); x.arc(32, 36, 10, 0.2 * PI, 0.8 * PI); x.stroke(); }
   else if (kind === 'grit') { x.beginPath(); x.moveTo(23, 45); x.quadraticCurveTo(32, 42, 41, 45); x.stroke(); }
-  else if (kind === 'shout') { x.beginPath(); x.ellipse(32, 46, 7, 6, 0, 0, Math.PI * 2); x.fill(); x.fillStyle = '#C64B4B'; x.beginPath(); x.ellipse(32, 49, 4, 2.5, 0, 0, Math.PI * 2); x.fill(); }
+  else if (kind === 'shout') { x.beginPath(); x.ellipse(32, 46, 7, 6, 0, 0, PI * 2); x.fill(); x.fillStyle = '#C64B4B'; x.beginPath(); x.ellipse(32, 49, 4, 2.5, 0, 0, PI * 2); x.fill(); }
   else { x.beginPath(); x.moveTo(20, 41); x.quadraticCurveTo(32, 54, 44, 41); x.closePath(); x.fill(); x.fillStyle = '#FFFFFF'; x.fillRect(23, 41, 18, 3.5); }
 }
 // a team uniform front: collar, suspenders (rule 10), belt and a badge in the team's flag colour
@@ -134,13 +135,13 @@ function drawUniform(x, team) {
   x.fillStyle = '#2B2E33'; x.fillRect(0, 54, 64, 10); x.fillStyle = C.trim; x.fillRect(28, 54, 8, 10);
   // badge with a simple emblem shape per team (no lettering)
   x.fillStyle = C.flag; x.strokeStyle = '#1E1B18'; x.lineWidth = 1.5;
-  x.beginPath(); x.arc(38, 26, 7, 0, Math.PI * 2); x.fill(); x.stroke();
+  x.beginPath(); x.arc(38, 26, 7, 0, PI * 2); x.fill(); x.stroke();
   x.fillStyle = '#FFFFFF';
   const e = team.emblem || '';
   x.beginPath();
-  if (/star|badge/.test(e)) { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 2 : 4.6; x.lineTo(38 + Math.cos(a) * r, 26 + Math.sin(a) * r); } }
+  if (/star|badge/.test(e)) { for (let i = 0; i < 10; i++) { const a = -PI / 2 + (i * PI) / 5, r = i % 2 ? 2 : 4.6; x.lineTo(38 + cos(a) * r, 26 + sin(a) * r); } }
   else if (/card|horseshoe|moon/.test(e)) { x.moveTo(38, 21); x.lineTo(42, 26); x.lineTo(38, 31); x.lineTo(34, 26); }
-  else x.arc(38, 26, 3, 0, Math.PI * 2);
+  else x.arc(38, 26, 3, 0, PI * 2);
   x.fill();
 }
 // the uniform's back: crossed suspenders and a team-colour yoke, what the chase camera sees most
@@ -170,12 +171,12 @@ export function printAtlas(THREE) {
 // ---------- geometry ----------
 // smooth lofted bowl: rings of [rx, rz, y], normals from finite differences
 function loft(g, rings, seg, col, outward = true) {
-  const P = (r, i) => { const a = (i / seg) * Math.PI * 2, R = rings[r]; return [Math.sin(a) * R[0], R[2], Math.cos(a) * R[1]]; };
+  const P = (r, i) => { const a = (i / seg) * PI * 2, R = rings[r]; return [sin(a) * R[0], R[2], cos(a) * R[1]]; };
   const N = (r, i) => {
-    const a = P(r, (i + 1) % seg), b = P(r, (i - 1 + seg) % seg), c = P(Math.min(rings.length - 1, r + 1), i), d = P(Math.max(0, r - 1), i);
+    const a = P(r, (i + 1) % seg), b = P(r, (i - 1 + seg) % seg), c = P(min(rings.length - 1, r + 1), i), d = P(max(0, r - 1), i);
     const u = [a[0] - b[0], a[1] - b[1], a[2] - b[2]], v = [c[0] - d[0], c[1] - d[1], c[2] - d[2]];
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const l = Math.hypot(...n) || 1; n = n.map((q) => q / l);
+    const l = hypot(...n) || 1; n = n.map((q) => q / l);
     return outward ? n : n.map((q) => -q);
   };
   for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < seg; i++) {
@@ -208,20 +209,20 @@ function hatGeo(g, style, col, trim, y, D) {
     case 'snout':
       g.rbox([-0.17, y - 0.03, -0.16], [0.17, y + 0.12, 0.16], C, 0.07, s1);
       g.rbox([-0.09, y - 0.06, 0.1], [0.09, y + 0.03, 0.44], C, 0.035, s);
-      for (const x of [-0.07, 0.07]) g.rbox([x - 0.02, y - 0.09, 0.3], [x + 0.02, y - 0.05, 0.4], white, 0.01, Math.min(1, s));
-      for (const x of [-0.05, 0.05]) g.rbox([x - 0.025, y + 0.1, 0.06], [x + 0.025, y + 0.15, 0.11], black, 0.02, Math.min(1, s)); break;
+      for (const x of [-0.07, 0.07]) g.rbox([x - 0.02, y - 0.09, 0.3], [x + 0.02, y - 0.05, 0.4], white, 0.01, min(1, s));
+      for (const x of [-0.05, 0.05]) g.rbox([x - 0.025, y + 0.1, 0.06], [x + 0.025, y + 0.15, 0.11], black, 0.02, min(1, s)); break;
     // police cap: crown, black visor, badge
     case 'peaked':
       g.scyl([0, y - 0.02, 0], 0.17, 0.13, cy, C, { r1: 0.19 });
       g.rbox([-0.15, y - 0.01, 0.08], [0.15, y + 0.02, 0.28], black, 0.015, s);
-      g.rbox([-0.03, y + 0.04, 0.17], [0.03, y + 0.09, 0.2], hex(PAL.yellow), 0.01, Math.min(1, s));
+      g.rbox([-0.03, y + 0.04, 0.17], [0.03, y + 0.09, 0.2], hex(PAL.yellow), 0.01, min(1, s));
       stud(y + 0.11); break;
     case 'bike-helmet':
       g.rbox([-0.19, y - 0.02, -0.22], [0.19, y + 0.15, 0.2], C, 0.09, s1);
       g.rbox([-0.03, y + 0.12, -0.2], [0.03, y + 0.19, 0.18], Tm, 0.02, s); break;
     case 'antenna':
       g.scyl([0, y - 0.03, 0], 0.17, 0.07, cy, C);
-      for (const sx of [-1, 1]) { g.scyl([0.08 * sx, y + 0.04, 0], 0.015, 0.3, Math.max(6, cy >> 1), C); g.rbox([0.08 * sx - 0.06, y + 0.32, -0.06], [0.08 * sx + 0.06, y + 0.44, 0.06], Tm, 0.05, s); } break;
+      for (const sx of [-1, 1]) { g.scyl([0.08 * sx, y + 0.04, 0], 0.015, 0.3, max(6, cy >> 1), C); g.rbox([0.08 * sx - 0.06, y + 0.32, -0.06], [0.08 * sx + 0.06, y + 0.44, 0.06], Tm, 0.05, s); } break;
     case 'jockey':
       g.rbox([-0.17, y - 0.03, -0.16], [0.17, y + 0.13, 0.16], C, 0.08, s1);
       g.rbox([-0.14, y - 0.01, 0.1], [0.14, y + 0.02, 0.28], C, 0.015, s);
@@ -236,12 +237,12 @@ function hatGeo(g, style, col, trim, y, D) {
       g.scyl([0, y - 0.01, 0], 0.32, 0.03, cy, C);
       for (const sx of [-1, 1]) g.rbox([0.24 * sx - 0.07, y + 0.01, -0.12], [0.24 * sx + 0.07, y + 0.08, 0.12], C, 0.03, s);
       g.rbox([-0.14, y + 0.01, -0.13], [0.14, y + 0.21, 0.13], C, 0.06, s);
-      g.rbox([-0.03, y + 0.17, -0.13], [0.03, y + 0.22, 0.13], mul(C, 0.8), 0.02, Math.min(1, s)); break;
+      g.rbox([-0.03, y + 0.17, -0.13], [0.03, y + 0.22, 0.13], mul(C, 0.8), 0.02, min(1, s)); break;
     // flamingo: cap with a dark hooked beak
     case 'beak':
       g.rbox([-0.17, y - 0.03, -0.16], [0.17, y + 0.13, 0.16], C, 0.08, s1);
       g.rbox([-0.05, y - 0.04, 0.12], [0.05, y + 0.04, 0.34], hex(PAL.black), 0.025, s);
-      g.rbox([-0.04, y - 0.1, 0.28], [0.04, y - 0.02, 0.36], hex(PAL.black), 0.02, Math.min(1, s)); break;
+      g.rbox([-0.04, y - 0.1, 0.28], [0.04, y - 0.02, 0.36], hex(PAL.black), 0.02, min(1, s)); break;
     // ninja: band round the head, knot tails behind
     case 'headband':
       g.scyl([0, y - 0.1, 0], 0.168, 0.07, cy, C, { noTop: true });
@@ -264,7 +265,7 @@ function figureGeo(g, D, team, parts, item, face, cargo, attIdx) {
   g.rbox([-0.19, -0.04, -0.11], [0.19, 0.07, 0.11], pants, 0.02, l);
   g.setGloss(0.26);
   g.rbox([-0.2, 0.07, -0.12], [0.2, 0.55, 0.12], shirt, 0.03, s, { print: uni, printBack: cellUV(...backCell(team.id)) });
-  g.scyl([0, 0.55, 0], 0.07, 0.06, Math.max(6, D.cyl >> 1), skin);
+  g.scyl([0, 0.55, 0], 0.07, 0.06, max(6, D.cyl >> 1), skin);
   g.rbox([-0.155, 0.6, -0.14], [0.155, 0.9, 0.14], skin, 0.07, D.head, { print: fc });
   g.setGloss(0.62);
   hatGeo(g, team.hat, C.hat, C.trim, 0.9, D);
@@ -302,12 +303,12 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   const team = TEAM_BY_ID[teamId];
   const C = team.colors, div = DIVISIONS[team.div];
   const g = new Geo(), wg = new Geo();
-  const tub = hex(C.tub), trim = hex(C.trim), inner = mix(hex(C.tub), [1, 1, 1], 0.7), iron = hex(PAL.darkGrey), seg = Math.max(12, D.cyl);
+  const tub = hex(C.tub), trim = hex(C.trim), inner = mix(hex(C.tub), [1, 1, 1], 0.7), iron = hex(PAL.darkGrey), seg = max(12, D.cyl);
   // --- body: a studded chassis plate, the tub bowl (one moulded part), its rim and feet
   g.setPart(BODY);
   g.setGloss(0.62);
   g.rbox([-0.5, 0.26, -0.8], [0.5, 0.38, 0.8], iron, 0.02, D.limb);
-  if (D.stud) for (const z of [-0.7, 0.7]) for (const x of [-0.4, -0.2, 0, 0.2, 0.4]) g.stud([x, 0.38, z], 0.05, 0.03, Math.max(6, D.stud >> 1), iron);
+  if (D.stud) for (const z of [-0.7, 0.7]) for (const x of [-0.4, -0.2, 0, 0.2, 0.4]) g.stud([x, 0.38, z], 0.05, 0.03, max(6, D.stud >> 1), iron);
   g.setGloss(0.78);
   for (const z of [-0.6, 0.6]) g.rbox([-0.6, 0.27, z - 0.045], [0.6, 0.33, z + 0.045], hex(PAL.lightGrey), 0.02, D.limb);
   const L = 0.86, W = 0.42, y0 = 0.42, y1 = 1.0;
@@ -318,23 +319,23 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   // solid enamel floor cap (+Y CCW winding) so empty fallback tubs close cleanly instead of exposing the chassis beneath
   const UP = [0, 1, 0], qd = (a, b, c, d, N) => { g.triN(a, b, c, N, N, N, trim); g.triN(a, c, d, N, N, N, trim); };
   for (let i = 0; i < seg; i++) {
-    const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2, fy = y0 + 0.14;
-    g.triN([0, fy, 0], [Math.sin(a0) * W * 0.66, fy, Math.cos(a0) * L * 0.74], [Math.sin(a1) * W * 0.66, fy, Math.cos(a1) * L * 0.74], UP, UP, UP, inner);
+    const a0 = (i / seg) * PI * 2, a1 = ((i + 1) / seg) * PI * 2, fy = y0 + 0.14;
+    g.triN([0, fy, 0], [sin(a0) * W * 0.66, fy, cos(a0) * L * 0.74], [sin(a1) * W * 0.66, fy, cos(a1) * L * 0.74], UP, UP, UP, inner);
   }
   // rim: a flat glazed ring with studs on top
-  const ring = (rx, rz) => Array.from({ length: seg }, (_, i) => { const a = (i / seg) * Math.PI * 2; return [Math.sin(a) * rx, Math.cos(a) * rz]; });
+  const ring = (rx, rz) => Array.from({ length: seg }, (_, i) => { const a = (i / seg) * PI * 2; return [sin(a) * rx, cos(a) * rz]; });
   const o = ring(W * 1.07, L * 1.05), n = ring(W * 0.84, L * 0.88), yr = y1 + 0.05;
   for (let i = 0; i < seg; i++) {
     const j = (i + 1) % seg, oi = o[i], oj = o[j], ni = n[i], nj = n[j];
     qd([oi[0], yr, oi[1]], [oj[0], yr, oj[1]], [nj[0], yr, nj[1]], [ni[0], yr, ni[1]], UP);
-    const mx = ni[0] + nj[0], mz = ni[1] + nj[1], ml = Math.hypot(mx, mz) || 1, IN = [-mx / ml, 0, -mz / ml];
+    const mx = ni[0] + nj[0], mz = ni[1] + nj[1], ml = hypot(mx, mz) || 1, IN = [-mx / ml, 0, -mz / ml];
     qd([ni[0], y1 - 0.03, ni[1]], [ni[0], yr, ni[1]], [nj[0], yr, nj[1]], [nj[0], y1 - 0.03, nj[1]], IN);
-    const nx = oi[0] + oj[0], nz = oi[1] + oj[1], nl = Math.hypot(nx, nz) || 1, N = [nx / nl, 0, nz / nl];
+    const nx = oi[0] + oj[0], nz = oi[1] + oj[1], nl = hypot(nx, nz) || 1, N = [nx / nl, 0, nz / nl];
     qd([oi[0], y1 - 0.02, oi[1]], [oj[0], y1 - 0.02, oj[1]], [oj[0], yr, oj[1]], [oi[0], yr, oi[1]], N);
   }
   if (D.stud) for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + 0.11;
-    g.stud([Math.sin(a) * W * 0.955, yr, Math.cos(a) * L * 0.965], 0.045, 0.03, Math.max(6, D.stud >> 1), trim);
+    const a = (i / 14) * PI * 2 + 0.11;
+    g.stud([sin(a) * W * 0.955, yr, cos(a) * L * 0.965], 0.045, 0.03, max(6, D.stud >> 1), trim);
   }
   // claw feet (Traditional) or a moulded skirt
   g.setGloss(div.id === 'traditional' ? 0.78 : 0.62);
@@ -359,16 +360,16 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   // --- flag on a pole (pivot at the pole base on the rim)
   g.setPart(FLAG);
   g.setGloss(0.78);
-  g.scyl([0, 0, 0], 0.025, 1.25, Math.max(6, D.cyl >> 1), hex(PAL.lightGrey));
+  g.scyl([0, 0, 0], 0.025, 1.25, max(6, D.cyl >> 1), hex(PAL.lightGrey));
   g.setGloss(0.62);
-  g.rbox([-0.012, 0.85, -0.56], [0.012, 1.2, 0], hex(C.flag), 0.008, Math.min(1, D.limb));
+  g.rbox([-0.012, 0.85, -0.56], [0.012, 1.2, 0], hex(C.flag), 0.008, min(1, D.limb));
   // --- rubber duck on the rim
   g.setPart(DUCK);
   g.setGloss(0.62);
   const yel = hex(PAL.yellow);
   g.rbox([-0.08, 0, -0.1], [0.08, 0.13, 0.09], yel, 0.06, D.hand);
   g.rbox([-0.055, 0.12, -0.01], [0.055, 0.23, 0.1], yel, 0.05, D.hand);
-  g.rbox([-0.03, 0.16, 0.09], [0.03, 0.19, 0.15], hex(PAL.orange), 0.012, Math.min(1, D.limb));
+  g.rbox([-0.03, 0.16, 0.09], [0.03, 0.19, 0.15], hex(PAL.orange), 0.012, min(1, D.limb));
   // --- captain (sits in the tub; torso pivot at the seat)
   g.setPart(CAP_T);
   g.setGloss(0.26);
@@ -390,8 +391,8 @@ export function buildKartGeo(THREE, teamId, D = DETAIL) {
   wg.setPart(WATER);
   const wcol = hex(PAL.transLightBlue);
   for (let i = 0; i < seg; i++) {
-    const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
-    wg.triN([Math.sin(a0) * W * 0.84, 0, Math.cos(a0) * L * 0.88], [Math.sin(a1) * W * 0.84, 0, Math.cos(a1) * L * 0.88], [0, 0, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], wcol);
+    const a0 = (i / seg) * PI * 2, a1 = ((i + 1) / seg) * PI * 2;
+    wg.triN([sin(a0) * W * 0.84, 0, cos(a0) * L * 0.88], [sin(a1) * W * 0.84, 0, cos(a1) * L * 0.88], [0, 0, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], wcol);
   }
   const geo = g.build(THREE, { parts: true, gloss: true, arms: true });
   geo.userData.cargo = cargo;
@@ -422,9 +423,9 @@ function syncCargo(geo, items) {
 
 // soft contact shadows under each pusher's supporting foot, for all tubs in one instanced draw
 export class FootBlobs {
-  constructor(THREE, max = 64) {
-    const g = tagOwner(new THREE.PlaneGeometry(0.66, 0.66), OWNERS.SESSION); g.rotateX(-Math.PI / 2);
-    this.alphaArr = new Float32Array(max);
+  constructor(THREE, cap = 64) {
+    const g = tagOwner(new THREE.PlaneGeometry(0.66, 0.66), OWNERS.SESSION); g.rotateX(-PI / 2);
+    this.alphaArr = new Float32Array(cap);
     this.alphaAttr = new THREE.InstancedBufferAttribute(this.alphaArr, 1);
     g.setAttribute('aAlpha', this.alphaAttr);
     const mat = tagOwner(new THREE.ShaderMaterial({
@@ -433,11 +434,11 @@ export class FootBlobs {
       fragmentShader: 'uniform float uBaseA;varying vec2 vP;varying float vA;void main(){float r=length(vP);if(r>1.0)discard;float t=clamp((r-0.0625)/0.9375,0.0,1.0);float a=(t<0.55?mix(1.0,0.75,t/0.55):mix(0.75,0.0,(t-0.55)/0.45))*vA*uBaseA;if(a<0.004)discard;gl_FragColor=vec4(0.0,0.0,0.0,a);}',
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
     }), OWNERS.SESSION);
-    this.mesh = new THREE.InstancedMesh(g, mat, max);
+    this.mesh = new THREE.InstancedMesh(g, mat, cap);
     this.mesh.renderOrder = 1; this.mesh.frustumCulled = false; this.mesh.count = 0;
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.p = new THREE.Vector3();
     this.s = new THREE.Vector3(); this.nv = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
-    this.prev = new Float64Array(max * 8); this.max = max;
+    this.prev = new Float64Array(cap * 8); this.max = cap;
   }
   dispose() {
     disposeOnce(this.mesh?.geometry, [OWNERS.SESSION]);
@@ -452,7 +453,7 @@ export class FootBlobs {
       if (!v || !v.mesh?.visible || !v.shadow?.visible) continue;
       const fd = v.mat?.uniforms?.uFade?.value ?? 0;
       if (fd >= 0.5) continue;
-      const vf = Math.max(0, 1 - fd * 2), f = v.feet, fm = v.footMeta;
+      const vf = max(0, 1 - fd * 2), f = v.feet, fm = v.footMeta;
       for (let i = 0; i < 4 && n < this.max; i++) {
         const mo = i * 4, st = fm ? fm[mo + 3] : 1, a = st * vf;
         if (a <= 0.02) continue;
@@ -479,7 +480,7 @@ const SL = { minY: 0, cx: 0, cz: 0, lowX: 0, lowZ: 0 }, SR = { minY: 0, cx: 0, c
 const ORX = 1.45, ORZ = 1.65, STC = 0.30, s01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 function sampleSole(e, hx, hy, hz, rx, ry, rz, b, s, o) {
-  const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+  const cx = cos(rx), sx = sin(rx), cy = cos(ry), sy = sin(ry), cz = cos(rz), sz = sin(rz);
   const r00 = cy * cz + sy * sx * sz, r01 = -cy * sz + sy * sx * cz, r02 = sy * cx, r10 = cx * sz, r11 = cx * cz, r12 = -sx;
   const r20 = -sy * cz + cy * sx * sz, r21 = sy * sz + cy * sx * cz, r22 = cy * cx;
   const ly = b.soleY, x0 = s * b.footIn, x1 = s * b.footOut, z0 = b.heelZ, z1 = b.toeZ;
@@ -498,13 +499,13 @@ function sampleFootGround(tr, c, p, k, wx, wz) {
   const gn = p.gn, ny = gn ? (gn[1] || 1) : 1, hp = gn ? p.groundY - (gn[0] * (wx - p.x) + gn[2] * (wz - p.z)) / ny : p.groundY;
   if (!tr) { c.h = hp; c.nx = gn ? gn[0] : 0; c.ny = ny; c.nz = gn ? gn[2] : 0; return c; }
   const ks = k.s ?? 0;
-  if (c.tr === tr && Math.abs(c.x - wx) < 0.005 && Math.abs(c.z - wz) < 0.005 && Math.abs(c.s - ks) < 0.05) return c;
+  if (c.tr === tr && abs(c.x - wx) < 0.005 && abs(c.z - wz) < 0.005 && abs(c.s - ks) < 0.05) return c;
   const h = tr.heightOnly(wx, wz, ks, 8), hs = tr._sd[0];
   c.tr = tr; c.x = wx; c.z = wz; c.s = ks; c.h = h;
-  if (Math.abs(h - hp) > 0.025) {
+  if (abs(h - hp) > 0.025) {
     const hx = tr.heightOnly(wx + 0.35, wz, hs, 6) - tr.heightOnly(wx - 0.35, wz, hs, 6);
     const hz = tr.heightOnly(wx, wz + 0.35, hs, 6) - tr.heightOnly(wx, wz - 0.35, hs, 6);
-    const gl = Math.hypot(hx, 0.7, hz) || 1;
+    const gl = hypot(hx, 0.7, hz) || 1;
     c.nx = -hx / gl; c.ny = 0.7 / gl; c.nz = -hz / gl;
   } else { c.nx = gn ? gn[0] : 0; c.ny = ny; c.nz = gn ? gn[2] : 0; }
   return c;
@@ -515,18 +516,18 @@ function solveGripSeg(sx, sy, sz, L, A, B, pref, o) {
   const dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2];
   const fx = A[0] - sx, fy = A[1] - sy, fz = A[2] - sz;
   const a = dx * dx + dy * dy + dz * dz, b = 2 * (fx * dx + fy * dy + fz * dz), c = fx * fx + fy * fy + fz * fz - L * L;
-  if (a < 1e-8) { o.x = A[0]; o.y = A[1]; o.z = A[2]; o.dist = Math.hypot(fx, fy, fz); o.exact = false; return; }
+  if (a < 1e-8) { o.x = A[0]; o.y = A[1]; o.z = A[2]; o.dist = hypot(fx, fy, fz); o.exact = false; return; }
   const disc = b * b - 4 * a * c;
   if (disc >= 0) {
-    const sq = Math.sqrt(disc), t1 = (-b - sq) / (2 * a), t2 = (-b + sq) / (2 * a);
+    const sq = sqrt(disc), t1 = (-b - sq) / (2 * a), t2 = (-b + sq) / (2 * a);
     let t = -1;
     if (pref > 0) { if (t2 >= 0 && t2 <= 1) t = t2; else if (t1 >= 0 && t1 <= 1) t = t1; }
     else { if (t1 >= 0 && t1 <= 1) t = t1; else if (t2 >= 0 && t2 <= 1) t = t2; }
     if (t >= 0) { o.x = A[0] + t * dx; o.y = A[1] + t * dy; o.z = A[2] + t * dz; o.dist = L; o.exact = true; return; }
   }
-  const t = Math.max(0, Math.min(1, -b / (2 * a)));
+  const t = max(0, min(1, -b / (2 * a)));
   o.x = A[0] + t * dx; o.y = A[1] + t * dy; o.z = A[2] + t * dz;
-  o.dist = Math.hypot(o.x - sx, o.y - sy, o.z - sz); o.exact = false;
+  o.dist = hypot(o.x - sx, o.y - sy, o.z - sz); o.exact = false;
 }
 function solveGripRail(sx, sy, sz, L, segs) {
   let bx = 0, by = 0, bz = 0, bd = Infinity;
@@ -534,7 +535,7 @@ function solveGripRail(sx, sy, sz, L, segs) {
     const [A, B, pref] = segs[j];
     solveGripSeg(sx, sy, sz, L, A, B, pref, GP);
     if (GP.exact) return GP;
-    const err = Math.abs(GP.dist - L);
+    const err = abs(GP.dist - L);
     if (err < bd) { bd = err; bx = GP.x; by = GP.y; bz = GP.z; }
   }
   GP.x = bx; GP.y = by; GP.z = bz; GP.exact = false;
@@ -543,7 +544,7 @@ function solveGripRail(sx, sy, sz, L, segs) {
 // Exact CPU mirror of brickmat.js/shadows.js armVsBody ZYX rigid shoulder rotation (used by geometry checks).
 export function evalArmVertex(lx, ly, lz, shX, shY, shZ, rx, ry, rz) {
   let qx = lx - shX, qy = ly - shY, qz = lz - shZ;
-  const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+  const cx = cos(rx), sx = sin(rx), cy = cos(ry), sy = sin(ry), cz = cos(rz), sz = sin(rz);
   let t = qy * cx - qz * sx; qz = qy * sx + qz * cx; qy = t;
   t = qx * cy + qz * sy; qz = -qx * sy + qz * cy; qx = t;
   t = qx * cz - qy * sz; qy = qx * sz + qy * cz; qx = t;
@@ -607,7 +608,7 @@ export class KartView {
     this.tmp = { m: new THREE.Matrix4(), inv: new THREE.Matrix4(), q: new THREE.Quaternion(), qa: new THREE.Quaternion(), e: new THREE.Euler(), ea: new THREE.Euler(), v: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3(), s: new THREE.Vector3(1, 1, 1), body: new THREE.Quaternion(), spin: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) };
     // soft contact shadow + team/player ground ring (and player outline) combined in one anti-aliased quad draw
     const sg = tagOwner(new THREE.PlaneGeometry(2, 2), OWNERS.VIEW);
-    sg.rotateX(-Math.PI / 2);
+    sg.rotateX(-PI / 2);
     const sm = tagOwner(new THREE.ShaderMaterial({
       uniforms: {
         uBlobA: { value: 0.4 },
@@ -652,10 +653,10 @@ gl_FragColor=vec4(col,a);
   showMarker(teamId) {
     if (this.marker) { this.showRing(teamId); return; }
     const THREE = this.THREE;
-    const g = tagOwner(new THREE.ConeGeometry(0.17, 0.28, 4), OWNERS.VIEW); g.rotateX(Math.PI); g.rotateY(Math.PI / 4);
+    const g = tagOwner(new THREE.ConeGeometry(0.17, 0.28, 4), OWNERS.VIEW); g.rotateX(PI); g.rotateY(PI / 4);
     // the player's arrow and ring are one fixed gold whatever the team, so no rival's ring can outshine them
     this.marker = new THREE.Mesh(g, tagOwner(new THREE.MeshBasicMaterial({ color: new THREE.Color(PLAYER_GOLD), fog: false }), OWNERS.VIEW));
-    const eg = tagOwner(new THREE.ConeGeometry(0.22, 0.36, 4).rotateX(Math.PI).rotateY(Math.PI / 4), OWNERS.VIEW);
+    const eg = tagOwner(new THREE.ConeGeometry(0.22, 0.36, 4).rotateX(PI).rotateY(PI / 4), OWNERS.VIEW);
     const edge = new THREE.Mesh(eg, tagOwner(new THREE.MeshBasicMaterial({ color: 0x1e1b18, side: THREE.BackSide, fog: false }), OWNERS.VIEW));
     this.marker.add(edge);
     this.marker.position.set(0, 2.2, 0);
@@ -697,14 +698,14 @@ gl_FragColor=vec4(col,uA);
 }`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
     }), OWNERS.VIEW);
-    this.charge = new THREE.Mesh(tagOwner(new THREE.RingGeometry(1.0, 1.18, 48).rotateX(-Math.PI / 2), OWNERS.VIEW), cm);
+    this.charge = new THREE.Mesh(tagOwner(new THREE.RingGeometry(1.0, 1.18, 48).rotateX(-PI / 2), OWNERS.VIEW), cm);
     this.charge.position.y = 0.012; this.charge.renderOrder = 3; this.charge.visible = false;
     this.shadow.add(this.charge);
   }
   setPart(i, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
     const t = this.tmp;
     // Fail open if a new pose exceeds the envelope (including a small rounding margin).
-    if (x * x + y * y + z * z > 2.5 * 2.5 || Math.max(Math.abs(sx), Math.abs(sy), Math.abs(sz)) > 1.2) {
+    if (x * x + y * y + z * z > 2.5 * 2.5 || max(abs(sx), abs(sy), abs(sz)) > 1.2) {
       this.mesh.frustumCulled = this.water.frustumCulled = false;
     }
     t.e.set(rx, ry, rz, 'YXZ');
@@ -720,25 +721,25 @@ gl_FragColor=vec4(col,uA);
     const { x, y, z, yaw } = pose;
     const v = k.vf;
     // acceleration from the change in speed, smoothed (the sim steps at its own rate, so frame to frame it jumps)
-    if (dt > 0) { const a = this.vPrev === null ? 0 : (v - this.vPrev) / dt; this.vPrev = v; this.acc += (Math.max(-40, Math.min(40, a)) - this.acc) * Math.min(1, dt * 5); }
+    if (dt > 0) { const a = this.vPrev === null ? 0 : (v - this.vPrev) / dt; this.vPrev = v; this.acc += (max(-40, min(40, a)) - this.acc) * min(1, dt * 5); }
     // near or far geometry by distance to the camera
-    if (lodCam) { const d = Math.hypot(lodCam.position.x - x, lodCam.position.z - z); const gg = d > FAR_AT ? this.farGeo : this.near; if (this.mesh.geometry !== gg) this.mesh.geometry = gg; }
+    if (lodCam) { const d = hypot(lodCam.position.x - x, lodCam.position.z - z); const gg = d > FAR_AT ? this.farGeo : this.near; if (this.mesh.geometry !== gg) this.mesh.geometry = gg; }
     if (this.mesh.geometry !== this.near && this.mesh.geometry !== this.farGeo) this.mesh.frustumCulled = false;
     // body attitude: lean out in turns/slides, pitch with acceleration, bounce with speed
-    const rollT = Math.max(-0.22, Math.min(0.22, -k.yawRate * Math.abs(v) * 0.012 + (k.drift ? k.drift * 0.12 : 0)));
-    this.roll += (rollT - this.roll) * Math.min(1, dt * 8);
+    const rollT = max(-0.22, min(0.22, -k.yawRate * abs(v) * 0.012 + (k.drift ? k.drift * 0.12 : 0)));
+    this.roll += (rollT - this.roll) * min(1, dt * 8);
     const pitchT = k.boostT > 0 ? -0.06 : 0;
-    this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 6);
+    this.pitch += (pitchT - this.pitch) * min(1, dt * 6);
     const driftT = k.drift ? k.drift * -0.192 : 0;
     if (dt > 0) {
-      this.driftVis += (driftT - this.driftVis) * Math.min(1, dt * 18);
+      this.driftVis += (driftT - this.driftVis) * min(1, dt * 18);
       if (this.wasAir && !k.air) this.landT = 0.085;
-      else if (this.landT > 0) this.landT = Math.max(0, this.landT - dt);
+      else if (this.landT > 0) this.landT = max(0, this.landT - dt);
       this.wasAir = !!k.air;
     } else if (this.vPrev === null) {
       this.driftVis = driftT;
     }
-    const bounce = !reduced && Math.abs(v) > 1 ? Math.sin(time * 18 + k.id) * 0.012 * Math.min(1, Math.abs(v) / 10) : 0;
+    const bounce = !reduced && abs(v) > 1 ? sin(time * 18 + k.id) * 0.012 * min(1, abs(v) / 10) : 0;
     const M = this.mesh.matrix;
     this.tmp.e.set(this.pitch, yaw + this.driftVis, this.roll, 'YXZ');
     this.tmp.q.setFromEuler(this.tmp.e);
@@ -752,8 +753,8 @@ gl_FragColor=vec4(col,uA);
     if (pose.gn) { this.tmp.q.setFromUnitVectors(this.tmp.up, this.tmp.v.set(pose.gn[0], pose.gn[1], pose.gn[2])); this.tmp.spin.setFromAxisAngle(this.tmp.up, yaw); this.shadow.quaternion.multiplyQuaternions(this.tmp.q, this.tmp.spin); }
     else this.shadow.rotation.y = yaw;
     // with sun shadows on, the blob is only a soft contact shadow under the tub; weaken smoothly with lift
-    const tubLift = Math.max(0, y - pose.groundY);
-    const tubBlob = Math.max(0.14, 0.42 - tubLift * 0.32) * (k.air ? 0.65 : 1);
+    const tubLift = max(0, y - pose.groundY);
+    const tubBlob = max(0.14, 0.42 - tubLift * 0.32) * (k.air ? 0.65 : 1);
     this.shadow.material.uniforms.uBlobA.value = tubBlob * (shadowsOn() ? 0.6 : 1);
     // parts
     const P = this.pv;
@@ -762,37 +763,40 @@ gl_FragColor=vec4(col,uA);
     const steerA = -k.steer * 0.35;
     for (let i = 0; i < WHEEL.length; i++) { const w = P.wheels[i]; this.setPart(WHEEL[i], w[0], w[1], w[2], this.wheelA, i < 2 ? steerA : 0, 0); }
     const mt = reduced ? 0 : time;
-    const sway = (reduced ? 0 : Math.sin(mt * 6 + k.id) * 0.15) + Math.min(0.5, Math.abs(v) * 0.02);
+    const sway = (reduced ? 0 : sin(mt * 6 + k.id) * 0.15) + min(0.5, abs(v) * 0.02);
     this.setPart(FLAG, P.flag[0], P.flag[1], P.flag[2], 0, sway * 0.6, 0);
-    const duckBob = reduced ? 0 : Math.abs(Math.sin(mt * 5 + k.id)) * 0.04;
-    const duckRock = reduced ? 0 : Math.sin(mt * 3) * 0.1;
+    const duckBob = reduced ? 0 : abs(sin(mt * 5 + k.id)) * 0.04;
+    const duckRock = reduced ? 0 : sin(mt * 3) * 0.1;
     this.setPart(DUCK, P.duck[0], P.duck[1] + duckBob, P.duck[2], 0, 0.4, duckRock);
     // judge stops (Rules of the Row): driven by accepted progress, never idle elapsed time
     const task = k.state === 'judge' && k.task ? k.task : null, tt = task ? task.t : 0;
     const beat = !task && k.state === 'run' && !k.air && !k.drift && k.taskBeat?.t > 0 ? k.taskBeat : null;
+    const bP = beat ? beat.t / 0.24 : 0;
     const toss = task?.id === 'toss', tA = toss ? (task.marker - 0.5) * 2 : 0;
-    const tT = toss ? Math.max(0, 1 - (task.actT ?? 1) / 0.24) : 0, tM = toss && task.missFx > 0 ? Math.min(1, task.missFx / 0.45) : 0, bP = beat ? beat.t / 0.24 : 0;
-    const yodeling = !!(task && task.id === 'yodel' && task.hold > 0);
-    const fl = k.state === 'circle' || k.state === 'rescue' || yodeling;
+    const tM = toss && task.missFx > 0 ? min(1, task.missFx / 0.45) : 0;
+    const tT = toss && !tM ? max(0, 1 - (task.actT ?? 1) / 0.24) : 0;
+    const yodel = task?.id === 'yodel', yBeat = beat?.id === 'yodel';
+    const yP = yodel ? min(1, (task.hold || 0) / TASKS.yodel.secs) : yBeat ? bP : 0;
+    const fl = k.state === 'circle' || k.state === 'rescue';
     // captain: steering arms and a lean
     const lean = -k.steer * 0.2;
     const ct = P.capT, ch = P.capH, cs = P.capS, hs = P.headS;
     this.setPart(CAP_T, ct[0], ct[1], ct[2], P.capRx, 0, lean, cs, cs, cs);
-    this.setPart(CAP_H, ch[0] + Math.sin(lean) * -(ch[1] - ct[1]), ch[1], ch[2], 0, -k.steer * 0.3 - tA * 0.35, lean * 0.5, hs, hs, hs);
+    this.setPart(CAP_H, ch[0] + sin(lean) * -(ch[1] - ct[1]), ch[1], ch[2], -yP * 0.34, -k.steer * 0.3 - tA * 0.35, lean * 0.5, hs, hs, hs);
     // arm swing relative to the rest pose (the code-built arms rest at -0.15 rad, the Blender arms reach forward)
-    const armPhase = yodeling ? task.hold * 14 : mt * 14;
-    const armWave = reduced ? 0 : Math.sin(armPhase) * (yodeling ? 0.5 : 0.6);
-    const cL = bP * (reduced ? 0.3 : 0.55) + (tT > 0 && !tM ? tT * 0.42 : 0) - tM * 0.24;
-    const armUp = fl ? -1.05 + armWave : -cL, armDn = fl ? -1.05 - armWave : -cL, [al, ar] = P.arms;
+    const armWave = reduced ? 0 : sin((yodel ? task.hold : mt) * 14) * (yodel ? 0.35 * yP : 0.6);
+    const cL = bP * (reduced ? 0.3 : 0.55) + tT * 0.42 - tM * 0.24, yA = yP > 0 ? 0.80 + yP * 0.85 : 0;
+    const armUp = fl ? -1.05 + armWave : yA ? -yA + (yodel ? armWave : 0) : -cL;
+    const armDn = fl ? -1.05 - armWave : yA ? -yA - (yodel ? armWave : 0) : -cL, [al, ar] = P.arms;
     this.setPart(CAP_LA, al[0], al[1], al[2], P.armRx + armUp - k.steer * 0.25, 0, 0);
     this.setPart(CAP_RA, ar[0], ar[1], ar[2], P.armRx + armDn + k.steer * 0.25, 0, 0);
     // attendants: push-run behind the tub, or circle it after a fumble (real rule 7)
-    const ph = reduced && Math.abs(v) <= 0.5 ? 0 : k.runPhase;
+    const ph = reduced && abs(v) <= 0.5 ? 0 : k.runPhase;
     const ring = task && task.id === 'ring';
     const circling = k.state === 'circle' || ring;
     const fraction = ring ? tt / (task.duration || TASKS.ring.secs) : circling ? 1 - k.stateT / CIRCLE_T : 0;
-    const orbitU = Math.min(1, Math.max(0, fraction));
-    this.circleA = orbitU * 2 * Math.PI;
+    const orbitU = min(1, max(0, fraction));
+    this.circleA = orbitU * 2 * PI;
     const it = k.items;
     const cmask = (it?.towel === false ? 1 : 0) | (it?.mat === false ? 2 : 0) | (it?.soap === false ? 4 : 0) | (it?.loofah === false ? 8 : 0);
     if (cmask !== this.cargoMask) {
@@ -800,18 +804,21 @@ gl_FragColor=vec4(col,uA);
       syncCargo(this.near, it);
       syncCargo(this.farGeo, it);
     }
-    const jacks = task && task.id === 'jacks', pushups = task && task.id === 'pushups';
-    const actPulse = task && task.n > 0 ? Math.max(0, 1 - (task.actT ?? 1) / 0.26) : 0;
+    const actPulse = task && task.n > 0 ? max(0, 1 - (task.actT ?? 1) / 0.26) : 0;
+    const jOn = task?.id === 'jacks' || beat?.id === 'jacks', jP = task?.id === 'jacks' ? actPulse : beat?.id === 'jacks' ? bP : 0;
+    const pOn = task?.id === 'pushups' || beat?.id === 'pushups', pP = task?.id === 'pushups' ? actPulse : beat?.id === 'pushups' ? bP : 0;
+    const pLast = task?.id === 'pushups' ? (task.last || 0) : beat?.id === 'pushups' ? (beat.last || 0) : 0;
+    const yOn = yodel || yBeat;
     const e = M.elements;
-    const w = k.water, fill = w.cap ? Math.max(0, Math.min(1, w.gal / w.cap)) : 0;
+    const w = k.water, fill = w.cap ? max(0, min(1, w.gal / w.cap)) : 0;
     const dp = this.divPose, boot = P.boot, palm = P.palm;
-    const landDip = this.landT > 0 ? Math.sin((this.landT / 0.085) * Math.PI) * 0.045 * (0.6 + 0.4 * fill) : 0;
+    const landDip = this.landT > 0 ? sin((this.landT / 0.085) * PI) * 0.045 * (0.6 + 0.4 * fill) : 0;
     let nearRail = false;
     if (track) {
       if (k.d == null) nearRail = true;
       else {
-        const i0 = track.wrap(Math.floor(track.wrapS(k.s) / track.step));
-        nearRail = Math.abs(k.d) + (circling ? 2.5 : 2.1) > Math.min(track.a.limL[i0], track.a.limR[i0]) - 0.35;
+        const i0 = track.wrap(floor(track.wrapS(k.s) / track.step));
+        nearRail = abs(k.d) + (circling ? 2.5 : 2.1) > min(track.a.limL[i0], track.a.limR[i0]) - 0.35;
       }
     }
     const oEnv = circling ? s01(orbitU / 0.14) * s01((1 - orbitU) / 0.14) : 0;
@@ -819,19 +826,19 @@ gl_FragColor=vec4(col,uA);
       const parts = ATT[i], [ax0, hip0, az0, face0] = P.att[i];
       let ax = ax0, az = az0, face = face0;
       if (circling) {
-        const a0 = Math.atan2(ax0 / ORX, az0 / ORZ), r0 = Math.hypot(ax0 / ORX, az0 / ORZ), rad = r0 + (1 - r0) * oEnv, a = a0 + this.circleA;
-        ax = Math.sin(a) * ORX * rad; az = Math.cos(a) * ORZ * rad;
-        const ty = Math.atan2(ORX * Math.cos(a), -ORZ * Math.sin(a));
-        face = face0 + Math.atan2(Math.sin(ty - face0), Math.cos(ty - face0)) * oEnv;
+        const a0 = atan2(ax0 / ORX, az0 / ORZ), r0 = hypot(ax0 / ORX, az0 / ORZ), rad = r0 + (1 - r0) * oEnv, a = a0 + this.circleA;
+        ax = sin(a) * ORX * rad; az = cos(a) * ORZ * rad;
+        const ty = atan2(ORX * cos(a), -ORZ * sin(a));
+        face = face0 + atan2(sin(ty - face0), cos(ty - face0)) * oEnv;
       }
       if (nearRail) {
         const wx = e[0] * ax + e[8] * az + e[12], wz = e[2] * ax + e[10] * az + e[14], sf = track.surface(wx, wz, k.s);
         if (sf.limType !== 2 && sf.ad > sf.lim - 0.35) {
-          const q = track.point(sf.s, (Math.sign(sf.d) || 1) * (sf.lim - 0.35)), dx = q.x - e[12], dz = q.z - e[14];
+          const q = track.point(sf.s, (sign(sf.d) || 1) * (sf.lim - 0.35)), dx = q.x - e[12], dz = q.z - e[14];
           ax = e[0] * dx + e[2] * dz; az = e[8] * dx + e[10] * dz;
         }
       }
-      const cF = Math.cos(face), sF = Math.sin(face), legRz = -this.roll * cF * 0.85, legRxC = -this.pitch * cF + this.roll * sF * 0.45, fc = this.footCache[i];
+      const cF = cos(face), sF = sin(face), legRz = -this.roll * cF * 0.85, legRxC = -this.pitch * cF + this.roll * sF * 0.45, fc = this.footCache[i];
       let hx = ax, hy = hip0, hz = az, hxL = ax, hyL = hip0, hzL = az, hxR = ax, hyR = hip0, hzR = az;
       let leanF = 0, torsoRy = face, torsoRz = legRz * 0.55, rxL = 0, rxR = 0, rzL = legRz, rzR = legRz;
       let fwx = e[0] * ax + e[8] * az + e[12], fwz = e[2] * ax + e[10] * az + e[14], fwy = pose.groundY, st = 1;
@@ -839,65 +846,67 @@ gl_FragColor=vec4(col,uA);
       const plantBoth = (bY, lf, mOnly = false) => {
         sampleSole(e, ax, bY, az, rxL, face, rzL, boot, 1, SL);
         sampleSole(e, ax, bY, az, rxR, face, rzR, boot, -1, SR);
-        const cx = (SL.cx + SR.cx) * 0.5, cz = (SL.cz + SR.cz) * 0.5, fg = sampleFootGround(track, fc, pose, k, cx, cz), mn = Math.min(SL.minY, SR.minY);
+        const cx = (SL.cx + SR.cx) * 0.5, cz = (SL.cz + SR.cz) * 0.5, fg = sampleFootGround(track, fc, pose, k, cx, cz), mn = min(SL.minY, SR.minY);
         const dh = mOnly ? (mn < fg.h + lf ? fg.h + lf - mn : 0) : fg.h + lf - mn;
         hx = hxL = hxR = ax + e[1] * dh; hy = hyL = hyR = bY + e[5] * dh; hz = hzL = hzR = az + e[9] * dh;
         fwx = cx; fwz = cz; fwy = fg.h; fnx = fg.nx; fny = fg.ny; fnz = fg.nz;
-        return { fg, gap: Math.max(0, mn + dh - fg.h) };
+        return { fg, gap: max(0, mn + dh - fg.h) };
       };
       for (let pass = 0; pass < 2; pass++) {
         hx = hxL = hxR = ax; hy = hyL = hyR = hip0; hz = hzL = hzR = az;
         leanF = 0; torsoRy = face; torsoRz = legRz * 0.55; rxL = 0; rxR = 0; rzL = legRz; rzR = legRz;
         fwx = e[0] * ax + e[8] * az + e[12]; fwz = e[2] * ax + e[10] * az + e[14]; fwy = pose.groundY; st = 1;
         fnx = pose.gn ? pose.gn[0] : 0; fny = pose.gn ? pose.gn[1] : 1; fnz = pose.gn ? pose.gn[2] : 0;
-        if (pushups) {
-          rxL = rxR = 1.32 - actPulse * 0.27;
+        if (pOn) {
+          rxL = rxR = 1.32 - pP * 0.27;
           const { fg } = plantBoth(hip0, 0), hWY = e[1] * hx + e[5] * hy + e[9] * hz + e[13];
           const pwx = e[0] * (hx + sF * 0.5) + e[4] * hy + e[8] * (hz + cF * 0.5) + e[12], pwz = e[2] * (hx + sF * 0.5) + e[6] * hy + e[10] * (hz + cF * 0.5) + e[14];
           const pR = fg.ny ? fg.h - (fg.nx * (pwx - fwx) + fg.nz * (pwz - fwz)) / fg.ny : fg.h;
-          const pLean = Math.max(1.05, Math.min(1.65, Math.acos(Math.max(-0.96, Math.min(0.96, (pR + 0.008 - hWY) / Math.hypot(palm.y, palm.z)))) - Math.atan2(palm.z, palm.y)));
+          const pLean = max(1.05, min(1.65, acos(max(-0.96, min(0.96, (pR + 0.008 - hWY) / hypot(palm.y, palm.z)))) - atan2(palm.z, palm.y)));
           const t = this.tmp;
           t.q.setFromEuler(t.e.set(-this.pitch, 0, -this.roll, 'ZXY'));
-          t.qa.setFromEuler(t.e.set(pLean, face, (task.last || 0) * 0.025 * actPulse, 'YXZ'));
+          t.qa.setFromEuler(t.e.set(pLean, face, pLast * 0.025 * pP, 'YXZ'));
           t.ea.setFromQuaternion(t.q.multiply(t.qa), 'YXZ');
           leanF = t.ea.x; torsoRy = t.ea.y; torsoRz = t.ea.z;
           fwx = (fwx + pwx) * 0.5; fwz = (fwz + pwz) * 0.5; fwy = (fg.h + pR) * 0.5; st = 0.95;
-        } else if (jacks) {
-          const lf = actPulse * 0.30, sp = actPulse * 0.32;
-          rzL = legRz + sp; rzR = legRz - sp; plantBoth(hip0, lf); st = Math.max(0.15, 1 - lf * 2.4);
+        } else if (jOn) {
+          const lf = jP * 0.30, sp = jP * 0.32;
+          rzL = legRz + sp; rzR = legRz - sp; plantBoth(hip0, lf); st = max(0.15, 1 - lf * 2.4);
+        } else if (yOn) {
+          plantBoth(hip0, 0); leanF = -yP * 0.16;
         } else if (toss) {
           plantBoth(hip0, 0);
-          if (i === 2) { torsoRy = face + tA * (reduced ? 0.14 : 0.24) * (1 - tM); leanF = tT * 0.16 - tM * 0.14; torsoRz += tM * (reduced ? 0.16 : Math.sin(tM * 18) * 0.2); }
+          if (i === 2) { torsoRy = face + tA * (reduced ? 0.14 : 0.24) * (1 - tM); leanF = tT * 0.16 - tM * 0.14; torsoRz += tM * (reduced ? 0.16 : sin(tM * 18) * 0.2); }
           else if (tM) leanF = -0.1 * tM;
         } else if (task && !ring) {
           plantBoth(hip0, 0);
         } else if (k.air) {
-          const ap = Math.max(0, 1 - Math.abs(k.vy || 0) / 3.4);
-          leanF = Math.min(0.45, 0.12 + dp.leanBias * 0.6 + ap * 0.14);
+          const ap = max(0, 1 - abs(k.vy || 0) / 3.4);
+          leanF = min(0.45, 0.12 + dp.leanBias * 0.6 + ap * 0.14);
           rxL = -0.25 - 0.26 * ap + legRxC; rxR = 0.22 + 0.22 * ap + legRxC;
-          st = Math.max(0.08, 1 - plantBoth(hip0 + 0.04 * ap, tubLift > 0.02 ? 0.04 : 0, true).gap * 1.4);
+          st = max(0.08, 1 - plantBoth(hip0 + 0.04 * ap, tubLift > 0.02 ? 0.04 : 0, true).gap * 1.4);
         } else {
-          leanF = circling ? 0.22 : Math.min(0.58, 0.12 + dp.leanBias + fill * 0.11 + Math.abs(v) * 0.018 + Math.max(-0.12, Math.min(0.24, this.acc * 0.03)) + (k.boostT > 0 ? 0.11 : 0) + landDip * 2.2);
-          const rp = ring ? tt * 9 : ph, runA = circling ? 1 : Math.max(0, Math.min(1, (Math.abs(v) - 0.5) / 2.5));
+          leanF = circling ? 0.22 : min(0.58, 0.12 + dp.leanBias + fill * 0.11 + abs(v) * 0.018 + max(-0.12, min(0.24, this.acc * 0.03)) + (k.boostT > 0 ? 0.11 : 0) + landDip * 2.2);
+          const rp = ring ? tt * 9 : ph, runA = circling ? 1 : max(0, min(1, (abs(v) - 0.5) / 2.5));
           if (runA <= 0.01) { rxL = rxR = legRxC; plantBoth(hip0, 0); }
           else {
-            const sp = rp * 2 + i * 1.7, cP = Math.cos(sp), sP = Math.sin(sp), amp = (0.55 + (k.boostT > 0 ? 0.14 : 0)) * runA;
+            const sp = rp * 2 + i * 1.7, cP = cos(sp), sP = sin(sp), amp = (0.55 + (k.boostT > 0 ? 0.14 : 0)) * runA;
             rxL = amp * sP + legRxC; rxR = -amp * sP + legRxC;
-            if (Math.abs(cP) > STC) {
+            if (abs(cP) > STC) {
               sampleSole(e, ax, hip0, az, rxL, face, rzL, boot, 1, SL); sampleSole(e, ax, hip0, az, rxR, face, rzR, boot, -1, SR);
               const lf = cP > 0, sa = lf ? SL : SR, sw = lf ? SR : SL;
               const fg = sampleFootGround(track, fc, pose, k, sa.lowX, sa.lowZ), dh = fg.h - sa.minY;
               hx = ax + e[1] * dh; hy = hip0 + e[5] * dh; hz = az + e[9] * dh;
               const swG = fg.ny ? fg.h - (fg.nx * (sw.lowX - sa.lowX) + fg.nz * (sw.lowZ - sa.lowZ)) / fg.ny : fg.h;
-              const wC = 0.045 * runA * Math.min(1, (Math.abs(cP) - STC) / 0.35 + 0.35);
-              const dS = sw.minY + dh < swG + wC ? Math.min(0.08, swG + wC - sw.minY - dh) : 0;
+              const wC = 0.045 * runA * min(1, (abs(cP) - STC) / 0.35 + 0.35);
+              const dS = sw.minY + dh < swG + wC ? min(0.08, swG + wC - sw.minY - dh) : 0;
               hxL = hx + (lf ? 0 : e[1] * dS); hyL = hy + (lf ? 0 : e[5] * dS); hzL = hz + (lf ? 0 : e[9] * dS);
               hxR = hx + (lf ? e[1] * dS : 0); hyR = hy + (lf ? e[5] * dS : 0); hzR = hz + (lf ? e[9] * dS : 0);
               fwx = sa.cx; fwz = sa.cz; fwy = fg.ny ? fg.h - (fg.nx * (sa.cx - sa.lowX) + fg.nz * (sa.cz - sa.lowZ)) / fg.ny : fg.h;
               fnx = fg.nx; fny = fg.ny; fnz = fg.nz;
             } else {
-              const lf = (0.055 + (k.boostT > 0 ? 0.025 : 0)) * dp.flightMul * runA * Math.sin((1 - Math.abs(cP) / STC) * Math.PI * 0.5);
-              plantBoth(hip0, lf); st = Math.max(0.25, 1 - lf * 7.5);
+              const lf = (0.055 + (k.boostT > 0 ? 0.025 : 0)) * dp.flightMul * runA * sin((1 - abs(cP) / STC) * PI * 0.5);
+              plantBoth(hip0, lf); st = max(0.25, 1 - lf * 7.5);
             }
           }
         }
@@ -908,12 +917,12 @@ gl_FragColor=vec4(col,uA);
           const sf = track.surface(px, pz, k.s);
           if (sf.limType === 2) return;
           const ov = sf.ad - (sf.lim - 0.35);
-          if (ov > maxOver) { maxOver = ov; const sgn = Math.sign(sf.d) || 1; inX = sgn * sf.c.tz; inZ = -sgn * sf.c.tx; }
+          if (ov > maxOver) { maxOver = ov; const sgn = sign(sf.d) || 1; inX = sgn * sf.c.tz; inZ = -sgn * sf.c.tx; }
         };
         limCheck(fwx, fwz); limCheck(SL.cx, SL.cz); limCheck(SR.cx, SR.cz);
         if (maxOver <= 0.002) break;
         const sx = inX * maxOver, sz = inZ * maxOver, det = e[0] * e[10] - e[8] * e[2];
-        if (Math.abs(det) > 1e-4) { ax += (e[10] * sx - e[8] * sz) / det; az += (-e[2] * sx + e[0] * sz) / det; }
+        if (abs(det) > 1e-4) { ax += (e[10] * sx - e[8] * sz) / det; az += (-e[2] * sx + e[0] * sz) / det; }
         else { ax += e[0] * sx + e[2] * sz; az += e[8] * sx + e[10] * sz; }
       }
       this.setPart(parts[0], hx, hy, hz, leanF, torsoRy, torsoRz);
@@ -923,19 +932,22 @@ gl_FragColor=vec4(col,uA);
       const slotL = i * 2, slotR = slotL + 1;
       const carrySlot = sideSign > 0 ? slotL : slotR;
       const freeSlot = sideSign > 0 ? slotR : slotL;
-      if (jacks) {
-        this.setArm(carrySlot, 0.72 - actPulse * 2.15, actPulse * sideSign * 0.16, -actPulse * sideSign * 0.48);
-        this.setArm(freeSlot, 0.72 - actPulse * 2.28, actPulse * sideSign * 0.18, -actPulse * sideSign * 0.36);
+      if (jOn) {
+        this.setArm(carrySlot, 0.72 - jP * 2.15, jP * sideSign * 0.16, -jP * sideSign * 0.48);
+        this.setArm(freeSlot, 0.72 - jP * 2.28, jP * sideSign * 0.18, -jP * sideSign * 0.36);
+      } else if (yOn) {
+        const yr = 0.35 - yP * 1.55, yy = yP * sideSign * 0.14, yz = -yP * sideSign * 0.38;
+        this.setArm(carrySlot, yr, yy, yz); this.setArm(freeSlot, yr, yy, yz);
       } else if (toss) {
         const r = tM ? 0.22 * tM : -0.12 * tT;
         if (i === 2) {
-          this.setArm(carrySlot, tM ? 0.35 * tM : tT ? -1.6 * tT : -0.55 - Math.abs(tA) * 0.22, tM ? 0 : tT ? -0.3 * tT : tA * 0.42, tM ? 0.32 * tM : tT ? 0.26 * tT : -0.18 * tA);
+          this.setArm(carrySlot, tM ? 0.35 * tM : tT ? -1.6 * tT : -0.55 - abs(tA) * 0.22, tM ? 0 : tT ? -0.3 * tT : tA * 0.42, tM ? 0.32 * tM : tT ? 0.26 * tT : -0.18 * tA);
           this.setArm(freeSlot, tM ? 0.2 * tM : -0.15 * tT, 0, 0);
         } else { this.setArm(carrySlot, r, 0, 0); this.setArm(freeSlot, r, 0, 0); }
-      } else if (pushups || (task && !ring)) {
+      } else if (pOn || (task && !ring)) {
         this.setArm(slotL, 0, 0, 0); this.setArm(slotR, 0, 0, 0);
       } else {
-        const gripW = circling ? Math.max(0, 1 - oEnv * 2.5) : 1, tb = i === 2 && beat?.id === 'toss' ? bP : 0;
+        const gripW = circling ? max(0, 1 - oEnv * 2.5) : 1, tb = i === 2 && beat?.id === 'toss' ? bP : 0;
         this.setArm(carrySlot, tb ? -1.35 * tb : 0, 0, tb ? 0.22 * tb : 0);
         if (gripW <= 0.001) {
           this.setArm(freeSlot, 0, 0, 0);
@@ -944,7 +956,7 @@ gl_FragColor=vec4(col,uA);
           const mT = this.mat.uniforms.uParts.value[parts[0]];
           t.v.set(fs * ar.shX, ar.shY, ar.shZ).applyMatrix4(mT);
           const rdx = fs * (ar.hx - ar.shX), rdy = ar.hy - ar.shY, rdz = ar.hz - ar.shZ;
-          const armL = Math.hypot(rdx, rdy, rdz);
+          const armL = hypot(rdx, rdy, rdz);
           const gp = solveGripRail(t.v.x, t.v.y, t.v.z, armL, GRIP_RAILS[i]);
           t.inv.copy(mT).invert();
           t.v2.set(gp.x, gp.y, gp.z).applyMatrix4(t.inv).sub(t.v.set(fs * ar.shX, ar.shY, ar.shZ)).normalize();
@@ -960,28 +972,28 @@ gl_FragColor=vec4(col,uA);
     }
     // water surface: fit height, tapered footprint and two-axis slosh strictly inside the tub bowl
     // and keep moving after a push, a stop or a turn: a damped spring driven by the tub's acceleration and turn
-    const sl = this.slosh, tX = Math.max(-0.3, Math.min(0.3, this.acc * 0.03)), tZ = Math.max(-0.3, Math.min(0.3, -k.yawRate * Math.abs(v) * 0.03));
+    const sl = this.slosh, tX = max(-0.3, min(0.3, this.acc * 0.03)), tZ = max(-0.3, min(0.3, -k.yawRate * abs(v) * 0.03));
     if (dt > 0) {
       if (k.state === 'circle' && this.prevState !== 'circle') { sl[1] += 4.5; sl[3] -= 3.5; }
       this.prevState = k.state;
-      const h = Math.min(dt, 1 / 30);
+      const h = min(dt, 1 / 30);
       sl[1] += ((tX - sl[0]) * 70 - sl[1] * 4.5) * h; sl[0] += sl[1] * h;
       sl[3] += ((tZ - sl[2]) * 70 - sl[3] * 4.5) * h; sl[2] += sl[3] * h;
     }
-    const ripple = reduced ? 0 : Math.sin(mt * 9 + k.id) * Math.min(0.03, (Math.abs(sl[1]) + Math.abs(sl[3])) * 0.02);
+    const ripple = reduced ? 0 : sin(mt * 9 + k.id) * min(0.03, (abs(sl[1]) + abs(sl[3])) * 0.02);
     const wp = solveWaterPose(P.bowl, w, sl, !!k.arena, !!k.out, ripple);
     this.water.visible = wp.live;
     this.setPart(WATER, 0, wp.y, 0, wp.rx, 0, wp.rz, wp.sx, 1, wp.sz);
     if (this.charge) {
       const dr = !!(k.drift && k.state === 'run' && !k.finished);
-      const ch = dr ? k.charge || 0 : 0, w = Math.min(1, ch / WARM_T), h = Math.max(0, Math.min(1, (ch - WARM_T) / (HOT_T - WARM_T))), u = this.charge.material.uniforms;
-      u.uFill.value = Math.min(1, ch / HOT_T);
+      const ch = dr ? k.charge || 0 : 0, w = min(1, ch / WARM_T), h = max(0, min(1, (ch - WARM_T) / (HOT_T - WARM_T))), u = this.charge.material.uniforms;
+      u.uFill.value = min(1, ch / HOT_T);
       u.uStage.value = dr ? (k.stage || (ch >= HOT_T ? 2 : ch >= WARM_T ? 1 : 0)) : 0;
       u.uCol.value.setRGB(0.3 + 0.67 * w + 0.03 * h, 0.7 + 0.28 * w - 0.43 * h, 1 - 0.58 * h);
       u.uA.value = dr ? 0.94 : 0;
       this.charge.visible = u.uA.value > 0.01 && u.uFill.value > 0.01;
     }
     // the marker stays upright whatever the tub's lean and drift: undo the body rotation, then spin about the vertical
-    if (this.marker) { this.marker.position.y = 2.2 + (reduced ? 0 : Math.sin(mt * 3) * 0.08); this.marker.quaternion.copy(this.tmp.body).invert().multiply(this.tmp.spin.setFromAxisAngle(this.tmp.up, reduced ? 0 : mt * 1.5)); }
+    if (this.marker) { this.marker.position.y = 2.2 + (reduced ? 0 : sin(mt * 3) * 0.08); this.marker.quaternion.copy(this.tmp.body).invert().multiply(this.tmp.spin.setFromAxisAngle(this.tmp.up, reduced ? 0 : mt * 1.5)); }
   }
 }

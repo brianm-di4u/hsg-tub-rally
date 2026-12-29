@@ -160,7 +160,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
   }
   if (k.taskBeat) {
     k.taskBeat.t -= dt;
-    if (k.taskBeat.t <= 0 || k.state !== 'run' || k.air || k.drift || k.task || k.finished) k.taskBeat = null;
+    if (k.taskBeat.t <= 0 || k.state !== 'run' || k.air || k.drift || k.task || k.finished || (k.taskBeat.id !== 'toss' && (Math.abs(k.vf) > 0.3 || Math.abs(wt) > 0.25))) k.taskBeat = null;
   }
   k.yawRate += (yt - k.yawRate) * Math.min(1, dt * (g ? 9 : 2.5));
   if (k.state === 'circle') k.yawRate *= 0.5;
