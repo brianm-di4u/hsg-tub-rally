@@ -9,7 +9,7 @@ import { BADGE_TEAMS, TASKS } from '../sim/rules-real.js';
 import { TEAM_BY_ID, TEAMS, DIVISIONS, CLASSES, teamCardBars } from '../data/teams.js';
 import { CUPS, CUP_BY_ID, TROPHY } from '../data/cups.js';
 import { factFor } from '../data/facts.js';
-import { MEDAL_NAMES, medalTimes } from '../sim/medals.js';
+import { MEDAL_NAMES, medalTargets, parOf } from '../sim/medals.js';
 import { addDays } from '../daily.js';
 import { availableTeam, bestFor, bestEntries } from '../save.js';
 import { TRACK_BY_ID } from '../data/tracks.js';
@@ -305,24 +305,20 @@ export class Screens {
     const applyScroll = (sc) => {
       if (!sc) return;
       if (sc.root != null) this.root.scrollTop = sc.root;
-      const sh = this.root.querySelector('.sheet'); if (sh && sc.sheet != null) sh.scrollTop = sc.sheet;
-      const gr = this.root.querySelector('.team-grid'); if (gr && sc.grid != null) gr.scrollTop = sc.grid;
-      const inf = this.root.querySelector('.team-info'); if (inf && sc.info != null) inf.scrollTop = sc.info;
+      for (const [sel, k] of [['.sheet', 'sheet'], ['.team-grid', 'grid'], ['.team-info', 'info']]) {
+        const el = q(this.root, sel); if (el && sc[k] != null) el.scrollTop = sc[k];
+      }
     };
     if (p && this.cur === name && ['settings','teams','cups','courses','controls','help'].includes(name)) {
       if (this.entrance) { this.entrance.cancel(); this.entrance = null; }
-      const savedScroll = {
-        root: this.root.scrollTop,
-        sheet: p.querySelector('.sheet')?.scrollTop ?? 0,
-        grid: p.querySelector('.team-grid')?.scrollTop ?? 0,
-        info: p.querySelector('.team-info')?.scrollTop ?? 0,
-      };
+      const savedScroll = { root: this.root.scrollTop, sheet: q(p, '.sheet')?.scrollTop ?? 0, grid: q(p, '.team-grid')?.scrollTop ?? 0, info: q(p, '.team-info')?.scrollTop ?? 0 };
       const draft = document.createElement('template');
       draft.innerHTML = TEMPLATES[name](this.app, data);
+      const dc = draft.content;
       if (name === 'controls') {
-        p.querySelector('.sub').textContent = draft.content.querySelector('.sub').textContent;
-        for (const key of draft.content.querySelectorAll('[data-a]')) {
-          const live = p.querySelector('[data-a="' + key.dataset.a + '"]');
+        q(p, '.sub').textContent = q(dc, '.sub').textContent;
+        for (const key of qa(dc, '[data-a]')) {
+          const live = q(p, '[data-a="' + key.dataset.a + '"]');
           if (!live) continue;
           live.className = key.className; live.textContent = key.textContent;
           live.dataset.capturing = key.dataset.capturing || '0';
@@ -330,69 +326,61 @@ export class Screens {
         }
         applyScroll(savedScroll);
         const who = data.capture || data.focus;
-        const target = who ? p.querySelector('[data-a="' + who + '"]') : (p.contains(document.activeElement) ? document.activeElement : null);
-        if (target && typeof target.focus === 'function') {
-          target.focus({ preventScroll: true });
-          target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        }
+        foc(who ? q(p, '[data-a="' + who + '"]') : (p.contains(document.activeElement) ? document.activeElement : null));
         return;
       }
       if (name === 'help') {
-        const curCols = p.querySelector('.help-cols'), nextCols = draft.content.querySelector('.help-cols');
+        const curCols = q(p, '.help-cols'), nextCols = q(dc, '.help-cols');
         if (curCols && nextCols) { curCols.replaceWith(nextCols); this.bindActs(nextCols); }
         applyScroll(savedScroll);
-        const target = (data.focus && p.querySelector(data.focus)) || p.querySelector('[data-act="helpAll"]');
-        if (target) { target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+        foc((data.focus && q(p, data.focus)) || q(p, '[data-act="helpAll"]'));
         return;
       }
-      const om = p.querySelector('.mirror-row'), nm = draft.content.querySelector('.mirror-row');
-      if (om && nm && !!om.querySelector('[data-act="mirror"]') !== !!nm.querySelector('[data-act="mirror"]')) { om.replaceWith(nm); this.bindActs(nm); }
-      const buttons = draft.content.querySelectorAll('[aria-pressed]');
-      p.querySelectorAll('[aria-pressed]').forEach((b, i) => {
+      const om = q(p, '.mirror-row'), nm = q(dc, '.mirror-row');
+      if (om && nm && !!q(om, '[data-act="mirror"]') !== !!q(nm, '[data-act="mirror"]')) { om.replaceWith(nm); this.bindActs(nm); }
+      const buttons = qa(dc, '[aria-pressed]');
+      qa(p, '[aria-pressed]').forEach((b, i) => {
         if (!buttons[i]) return;
         b.className = buttons[i].className;
         b.setAttribute('aria-pressed', buttons[i].getAttribute('aria-pressed'));
       });
       if (!data.keepNotes) {
-        p.querySelector('[data-menu-note]')?.remove();
-        p.querySelector('[data-load-error]')?.remove();
+        q(p, '[data-menu-note]')?.remove();
+        q(p, '[data-load-error]')?.remove();
         this.clearRefuse();
       }
       if (name === 'settings') {
         this.setMotion(this.app.reducedMotion);
-        p.querySelectorAll('.set-note').forEach(n => n.remove());
-        draft.content.querySelectorAll('.set-note').forEach(n => {
-          const k = n.previousElementSibling.querySelector('button').dataset.k;
-          p.querySelector('[data-k="' + k + '"]').parentNode.after(n);
-        });
+        qa(p, '.set-note').forEach(n => n.remove());
+        qa(dc, '.set-note').forEach(n => q(p, '[data-k="' + q(n.previousElementSibling, 'button').dataset.k + '"]').parentNode.after(n));
       }
       if (name === 'teams') {
-        p.querySelector('.team-info').replaceWith(draft.content.querySelector('.team-info'));
-        p.querySelector('[data-act=teamOk]').textContent = draft.content.querySelector('[data-act=teamOk]').textContent;
+        q(p, '.team-info').replaceWith(q(dc, '.team-info'));
+        q(p, '[data-act=teamOk]').textContent = q(dc, '[data-act=teamOk]').textContent;
       }
       if (name === 'courses' || name === 'cups') {
-        if (name === 'cups') { const os = p.querySelector('.sub'), ns = draft.content.querySelector('.sub'); if (os && ns) os.textContent = ns.textContent; }
-        for (const nc of draft.content.querySelectorAll('.ccard[data-id]')) {
-          const oc = p.querySelector(`.ccard[data-id="${nc.dataset.id}"]`);
+        if (name === 'cups') { const os = q(p, '.sub'), ns = q(dc, '.sub'); if (os && ns) os.textContent = ns.textContent; }
+        for (const nc of qa(dc, '.ccard[data-id]')) {
+          const oc = q(p, `.ccard[data-id="${nc.dataset.id}"]`);
           if (!oc) continue;
           if (oc.dataset.act !== nc.dataset.act) { oc.replaceWith(nc); nc.addEventListener('click', () => this.clickAct(nc)); continue; }
           const oe = oc.querySelector('em'), ne = nc.querySelector('em');
           if (oe && ne && oe.textContent !== ne.textContent) oe.textContent = ne.textContent;
-          const ot = oc.querySelector('.tt'), nt = nc.querySelector('.tt');
+          const ot = q(oc, '.tt'), nt = q(nc, '.tt');
           if (ot && nt && ot.innerHTML !== nt.innerHTML) ot.innerHTML = nt.innerHTML;
         }
       }
-      if (p.querySelector('.setup-toggle')) {
-        const old = p.querySelector('.setup-toggle'), next = draft.content.querySelector('.setup-toggle');
+      if (q(p, '.setup-toggle')) {
+        const old = q(p, '.setup-toggle'), next = q(dc, '.setup-toggle');
         old.textContent = next.textContent;
         old.setAttribute('aria-expanded', next.getAttribute('aria-expanded'));
-        p.querySelector('.race-opts').hidden = draft.content.querySelector('.race-opts').hidden;
+        q(p, '.race-opts').hidden = q(dc, '.race-opts').hidden;
       }
-      const oldNote = p.querySelector('.mode-note'), nextNote = draft.content.querySelector('.mode-note');
+      const oldNote = q(p, '.mode-note'), nextNote = q(dc, '.mode-note');
       if (oldNote && nextNote) oldNote.textContent = nextNote.textContent;
       applyScroll(savedScroll);
-      const focusTarget = (data.focus && p.querySelector(data.focus)) || (p.contains(document.activeElement) ? document.activeElement : null);
-      if (focusTarget && typeof focusTarget.focus === 'function') {
+      const focusTarget = (data.focus && q(p, data.focus)) || (p.contains(document.activeElement) ? document.activeElement : null);
+      if (focusTarget?.focus) {
         if (focusTarget !== document.activeElement) focusTarget.focus({ preventScroll: true });
         if (!data.keepNotes && focusTarget.matches('button')) focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
@@ -413,13 +401,13 @@ export class Screens {
     setBgInert(!!html);
     if (name === 'settings') this.setMotion(this.app.reducedMotion);
     this.root.scrollTop = 0;
-    this.root.querySelectorAll('[role="dialog"],[role="alertdialog"]').forEach((d) => d.setAttribute('aria-modal', 'true'));
-    const panel = this.root.querySelector('.panel:not(.teams)');
+    qa(this.root, '[role="dialog"],[role="alertdialog"]').forEach((d) => d.setAttribute('aria-modal', 'true'));
+    const panel = q(this.root, '.panel:not(.teams)');
     if (panel) {
       const sheet = document.createElement('div');
       sheet.className = 'sheet';
-      const middle = panel.querySelectorAll(':scope > :not(canvas,.menu.row,.finish)');
-      (panel.querySelector('.finish') || panel.firstElementChild).after(sheet);
+      const middle = qa(panel, ':scope > :not(canvas,.menu.row,.finish)');
+      (q(panel, '.finish') || panel.firstElementChild).after(sheet);
       if (READ_LABELS[name]) {
         sheet.tabIndex = 0;
         sheet.dataset.readRegion = name;
@@ -429,15 +417,14 @@ export class Screens {
       sheet.append(...middle);
     }
     document.body.dataset.screen = name;
-    this.root.querySelectorAll('canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
+    qa(this.root, 'canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
     this.bindActs(this.root);
     this.scores?.show();
     applyScroll(data.scroll);
     // the screen's own choice of first button wins over the first one in the page (S2-13)
-    const first = (data.focus && this.root.querySelector(data.focus)) || this.root.querySelector('[autofocus]') || this.root.querySelector('button');
-    if (!data.scroll) this.root.querySelector('.tcard.sel')?.scrollIntoView({ block: 'nearest' });
-    first?.focus({ preventScroll: true });
-    if (data.focus && first) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const first = (data.focus && q(this.root, data.focus)) || q(this.root, '[autofocus]') || q(this.root, 'button');
+    if (!data.scroll) q(this.root, '.tcard.sel')?.scrollIntoView({ block: 'nearest' });
+    foc(first, !!data.focus);
     // Move only the heading (140 ms, reversed on Back, immediately interruptible). Hit targets and results panel stay fixed.
     if (previous && previous !== name && !this.app.reducedMotion) {
       const heading = this.root.querySelector('.panel > canvas[data-pixel]:first-child, .logo');
@@ -495,6 +482,12 @@ export class Screens {
   }
 }
 
+const q = (p, s) => p?.querySelector(s), qa = (p, s) => p?.querySelectorAll(s) || [];
+const foc = (el, sc = 1) => { if (!el?.focus) return; el.focus({ preventScroll: true }); if (sc) el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); };
+const px = (t, s = 5, f = '') => `<canvas data-pixel="${t}" data-scale="${s}"${f ? ` data-fill="${f}"` : ''}></canvas>`;
+const dlg = (cls, lbl, body, extra = '') => `<div class="panel ${cls}" role="dialog" aria-label="${lbl}"${extra}>${body}</div>`;
+const nav = (b, r = 1) => `<nav class="menu${r ? ' row' : ''}">${b}</nav>`;
+const sw = (id) => `<span class="sw" style="background:${TEAM_BY_ID[id].colors.tub}"></span>`;
 // a medal as a coloured disc with its name, so it reads without colour
 const medalChip = (m) => (m > 0 ? `<b class="medal m${m}">${MEDAL_NAMES[m]}</b>` : '');
 // Active course/cup selection: explicit view data and live flow take precedence over merged saved preferences (W6-P-N01).
@@ -530,13 +523,23 @@ function dailyLines(d) {
         ${d.local ? `<p>Local best by place, then time · ${ord(d.local.place)} in ${fmtTime(d.local.time)}</p>` : ''}</div>`;
 }
 
-// Time Trial results: the medal, the best lap and the staff ghost's time to beat
+// Time Trial results: the medal, reachable target, one-step miss note, lap splits and flying-lap comparison (laps 2–3)
 function trialLines(t) {
-  const m = t.times;
-  const next = t.medal >= 3 ? 'You beat the staff ghost.' : `Next medal: ${MEDAL_NAMES[t.medal + 1]} at ${fmtTime(t.medal === 2 ? m.gold : t.medal === 1 ? m.silver : m.bronze)}.`;
-  return `<div class="trial-lines">
-        <p>${t.medal ? `${medalChip(t.medal)} medal${t.medalNew ? ' <b class="clean">NEW</b>' : ''}` : 'No medal this run.'} ${next}</p>
-        <p>Fastest lap ${fmtTime(t.lap)} (better of laps 2–3)${t.lapBest ? ' <b class="clean">NEW</b>' : ''} · staff ghost ${fmtTime(m.gold)}, best lap ${fmtTime(t.parLap)}</p></div>`;
+  const m = t.times, tg = t.targets || m, staff = t.staffTime ?? m?.gold, nxtName = MEDAL_NAMES[t.medal + 1];
+  const nxtGoal = t.nextTarget ?? (tg ? (t.medal === 2 ? tg.gold : t.medal === 1 ? tg.silver : tg.bronze) : null);
+  let next = 'You beat the staff ghost.';
+  if (t.medal < 3 && nxtGoal != null) {
+    let miss = '';
+    if (t.missSteps === 1) {
+      const sameDisp = t.finishT != null && t.nextLimit != null && (Math.round(t.finishT * 1000) <= Math.round(t.nextLimit * 1000) || fmtTime(t.finishT) === fmtTime(t.nextLimit));
+      miss = sameDisp
+        ? ` (missed by 1 step: over the ${finishTime(t.nextLimit)} cutoff; ${fmtTime(nxtGoal)} is the last ${nxtName} step)`
+        : ` (missed by 1 step, +${(t.overTarget ?? 1 / 60).toFixed(3)} s)`;
+    } else if (t.overTarget > 0) miss = ` (+${t.overTarget.toFixed(2)} s)`;
+    next = `Next medal: ${nxtName} at ${fmtTime(nxtGoal)}${miss}.`;
+  }
+  const splits = Array.isArray(t.laps) && t.laps.length ? `<p>Laps: ${t.laps.map((v, i) => `Lap ${i + 1} ${fmtTime(v)}`).join(' · ')}</p>` : '';
+  return `<div class="trial-lines"><p>${t.medal ? `${medalChip(t.medal)} medal${t.medalNew ? ' <b class="clean">NEW</b>' : ''}` : 'No medal this run.'} ${next}</p>${splits}<p>Fastest lap ${fmtTime(t.lap)} (laps 2 and 3)${t.lapBest ? ' <b class="clean">NEW</b>' : ''} · staff ghost ${fmtTime(staff)}${t.parLap != null ? `, best lap ${fmtTime(t.parLap)} (laps 2 and 3)` : ''}</p></div>`;
 }
 
 // How to Play (S2-11): the controls of the device the player is using come first, the others fold away.
@@ -638,8 +641,10 @@ function resultCard(rows, mode, gp, trial, daily, custom, record) {
     return finishCard(metric, `Daily ${daily.date} · ${bestTxt} (place, then time)${strk}`);
   }
   if (trial) {
-    const m = trial.times;
-    const nxt = trial.medal >= 3 ? 'beat staff ghost' : m ? `${MEDAL_NAMES[trial.medal + 1]} ${fmtTime(trial.medal === 2 ? m.gold : trial.medal === 1 ? m.silver : m.bronze)}` : 'Time Trial';
+    const tg = trial.targets || trial.times, nxtName = MEDAL_NAMES[trial.medal + 1];
+    const nxtGoal = trial.nextTarget ?? (tg ? (trial.medal === 2 ? tg.gold : trial.medal === 1 ? tg.silver : tg.bronze) : null);
+    const nxt = trial.medal >= 3 ? 'beat staff ghost'
+      : nxtGoal != null ? (trial.missSteps === 1 ? `1 step off ${nxtName} (${fmtTime(nxtGoal)})` : `${nxtName} ${fmtTime(nxtGoal)}`) : 'Time Trial';
     return finishCard(metric, `${MEDAL_NAMES[trial.medal] || 'No medal'} · ${nxt}${trial.trialBest ? ' · new best' : ''}`);
   }
   const status = gp ? pts(me.points) + ' this race' : custom ? 'Custom · no local record' : record ? 'New record' : 'Standard race';
@@ -803,295 +808,65 @@ const voice = (rs) => { const w = rs && rs.length > 1 && rs.find((r) => r.place 
 const awardWinner = (id) => { const t = TEAM_BY_ID[id]; return t ? `<span class="aw-win">${t.name}<small>${t.captain} · ${t.archetype} · ${DIVISIONS[t.div].name} division</small></span>` : '–'; };
 
 const TEMPLATES = {
-  title: (app) => `
-    <div class="title-wrap">
-      <div class="logo"><canvas data-pixel="SPA CITY" data-scale="7" data-fill="#E9FBFF,#3FA8C0"></canvas><canvas data-pixel="TUB RALLY" data-scale="11"></canvas>
-        <p class="tagline">Bathtub racing on the streets and mountain roads of Hot Springs, Arkansas</p></div>
-      <nav class="menu" aria-label="Main menu">
-        ${app.cup ? btn('continueCup', 'Continue cup', 'autofocus') : ''}
-        ${btn('gp', 'Grand Prix', app.cup ? '' : 'autofocus')}
-        ${btn('quick', 'Quick Race')}
-        ${btn('timetrial', 'Time Trial')}
-        ${btn('daily', 'Daily Race')}
-        ${btn('row', 'Rules of the Row')}
-        ${btn('battle', 'Water Fight')}
-        ${btn('records', 'Records')}
-        ${btn('help', 'How to Play')}
-        ${btn('settings', 'Settings')}
-        ${btn('credits', 'Credits')}
-      </nav>
-      <p class="title-note">Inspired by the World Championship Running of the Tubs. Not affiliated with the event.</p>
-    </div>`,
-  pause: (app, { fact } = {}) => `
-    <div class="panel pause" role="dialog" aria-label="Paused" aria-describedby="pause-goal${app.pauseSnap ? ' pause-snap' : ''}">
-      <canvas data-pixel="PAUSED" data-scale="6"></canvas>
-      <p class="sub" id="pause-goal">${app.pauseGoal || (app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : `Survive above 0.2 gal · ${app.battleInfo ? `${app.battleInfo.left} left · ${Math.round(app.battleInfo.gal)} gal · ` : ''}Most water at 150 seconds wins.` : 'Goal: finish first, with 10 gallons or more.')}</p>
-      ${app.pauseSnap ? `<p class="pause-snap" id="pause-snap">${app.pauseSnap}</p>` : ''}
-      ${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
-      <nav class="menu">${btn('resume', app.battle?.out ? 'Keep watching' : 'Resume', 'autofocus data-back')}${app.soloTrial ? btn('restart', 'Restart race') : ''}${btn('help', 'How to play')}${btn('settings', 'Settings')}${app.soloTrial ? '' : btn('restart', 'Restart race')}${btn('quit', 'Quit to title')}</nav>
-    </div>`,
-  results: (app, { results, laps, trackName, classId, gp, newRecord, mode, trial, daily, fact, custom }) => `
-    <div class="panel results" role="dialog" aria-label="Race results" aria-describedby="finish-summary">
-      <canvas data-pixel="${app.banner || 'RESULTS'}" data-scale="6"></canvas>
-      ${resultCard(results || [], mode, gp, trial, daily, custom, newRecord)}
-      ${mode === 'battle' ? '' : `<p class="sub">${trackName || ''}${classId && CLASSES[classId] ? ' · ' + CLASSES[classId].name : ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record for the standard race' : ''}</p>`}
-      <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th>${gp ? '<th>Pts</th>' : ''}</tr></thead><tbody>
-      ${(results || []).map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${r.estimated ? '<small>Est.</small>' : ''}${finishTime(r.time)}</td><td>${waterResult(r)}${r.clean ? ' <b class="clean">CLEAN</b>' : ''}</td>${gp ? `<td>${r.points}</td>` : ''}</tr>`).join('')}
-      </tbody></table>
-      ${mode === 'battle' ? '' : cleanLine((results || []).find((r) => r.human), gp)}${mode === 'battle' ? '' : cleanLegend(results, gp)}
-      ${trial ? trialLines(trial) : ''}${daily ? dailyLines(daily) : ''}
-      ${voice(results)}${fact ? `<p class="fact-line">${fact.t}</p>` : ''}
-      <nav class="menu row">${gp ? btn('standingsGo', 'Standings', 'autofocus') : btn('restart', mode === 'timetrial' ? 'Try again' : 'Race again', 'autofocus')}${gp ? btn('quitCup', 'Quit cup') : btn('quit', 'Title', 'data-back')}</nav>
-    </div>`,
-  daily: (app, { plan, done, streak, best, changed }) => `
-    <div class="panel daily" role="dialog" aria-label="Daily race">
-      <canvas data-pixel="DAILY RACE" data-scale="5"></canvas>
-      <p class="sub" role="status">${changed ? 'New day! Check the new race. ' : ''}${dateLabel(plan.date)}</p>
-      <ul class="daily-card">
-        <li><b>Course</b>${TRACK_BY_ID[plan.track].name}</li>
-        <li><b>Tub</b>${TEAM_BY_ID[plan.team].name}</li>
-        <li><b>Class</b>${CLASSES[plan.classId].name} · ${plan.laps} laps</li>
-        <li><b>Rivals</b>the same seven for everyone today</li>
-        <li><b>Local best</b>place first, then time</li>
-        <li><b>Today</b>${done ? `best ${ord(done.place)}, ${fmtTime(done.time)}` : 'not raced yet'}</li>
-        <li><b>Streak</b>${days(streak)}${best > streak ? ` · longest ${days(best)}` : ''}</li>
-      </ul>
-      <nav class="menu row">${btn('dailyGo', done ? 'Race again' : 'Race', 'autofocus')}${btn('back', 'Back', 'data-back')}</nav>
-    </div>`,
+  title: (app) => `<div class="title-wrap"><div class="logo">${px('SPA CITY', 7, '#E9FBFF,#3FA8C0')}${px('TUB RALLY', 11)}<p class="tagline">Bathtub racing on the streets and mountain roads of Hot Springs, Arkansas</p></div><nav class="menu" aria-label="Main menu">${app.cup ? btn('continueCup', 'Continue cup', 'autofocus') : ''}${btn('gp', 'Grand Prix', app.cup ? '' : 'autofocus')}${btn('quick', 'Quick Race')}${btn('timetrial', 'Time Trial')}${btn('daily', 'Daily Race')}${btn('row', 'Rules of the Row')}${btn('battle', 'Water Fight')}${btn('records', 'Records')}${btn('help', 'How to Play')}${btn('settings', 'Settings')}${btn('credits', 'Credits')}</nav><p class="title-note">Inspired by the World Championship Running of the Tubs. Not affiliated with the event.</p></div>`,
+  pause: (app, { fact } = {}) => dlg('pause', 'Paused', `${px('PAUSED', 6)}<p class="sub" id="pause-goal">${app.pauseGoal || (app.battle ? app.battle.out ? 'OUT · Watch to the end for placement points.' : `Survive above 0.2 gal · ${app.battleInfo ? `${app.battleInfo.left} left · ${Math.round(app.battleInfo.gal)} gal · ` : ''}Most water at 150 seconds wins.` : 'Goal: finish first, with 10 gallons or more.')}</p>${app.pauseSnap ? `<p class="pause-snap" id="pause-snap">${app.pauseSnap}</p>` : ''}${fact ? `<p class="fact-line">${fact.t}</p>` : ''}${nav(`${btn('resume', app.battle?.out ? 'Keep watching' : 'Resume', 'autofocus data-back')}${app.soloTrial ? btn('restart', 'Restart race') : ''}${btn('help', 'How to play')}${btn('settings', 'Settings')}${app.soloTrial ? '' : btn('restart', 'Restart race')}${btn('quit', 'Quit to title')}`, 0)}`, ` aria-describedby="pause-goal${app.pauseSnap ? ' pause-snap' : ''}"`),
+  results: (app, { results, laps, trackName, classId, gp, newRecord, mode, trial, daily, fact, custom }) => dlg('results', 'Race results', `${px(app.banner || 'RESULTS', 6)}${resultCard(results || [], mode, gp, trial, daily, custom, newRecord)}${mode === 'battle' ? '' : `<p class="sub">${trackName || ''}${classId && CLASSES[classId] ? ' · ' + CLASSES[classId].name : ''} · ${laps} ${laps === 1 ? 'lap' : 'laps'}${newRecord ? ' · <b class="clean">NEW RECORD</b>' : ''}${custom ? ' · custom setup, not kept as a record for the standard race' : ''}</p>`}<table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th>${gp ? '<th>Pts</th>' : ''}</tr></thead><tbody>${(results || []).map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.place}</td><td>${sw(r.team)}${tname(r.team)}${r.human ? ' (you)' : ''}</td><td>${r.estimated ? '<small>Est.</small>' : ''}${finishTime(r.time)}</td><td>${waterResult(r)}${r.clean ? ' <b class="clean">CLEAN</b>' : ''}</td>${gp ? `<td>${r.points}</td>` : ''}</tr>`).join('')}</tbody></table>${mode === 'battle' ? '' : cleanLine((results || []).find((r) => r.human), gp) + cleanLegend(results, gp)}${trial ? trialLines(trial) : ''}${daily ? dailyLines(daily) : ''}${voice(results)}${fact ? `<p class="fact-line">${fact.t}</p>` : ''}${nav(`${gp ? btn('standingsGo', 'Standings', 'autofocus') : btn('restart', mode === 'timetrial' ? 'Try again' : 'Race again', 'autofocus')}${gp ? btn('quitCup', 'Quit cup') : btn('quit', 'Title', 'data-back')}`)}`, ' aria-describedby="finish-summary"'),
+  daily: (app, { plan, done, streak, best, changed }) => dlg('daily', 'Daily race', `${px('DAILY RACE')}<p class="sub" role="status">${changed ? 'New day! Check the new race. ' : ''}${dateLabel(plan.date)}</p><ul class="daily-card"><li><b>Course</b>${TRACK_BY_ID[plan.track].name}</li><li><b>Tub</b>${tname(plan.team)}</li><li><b>Class</b>${CLASSES[plan.classId].name} · ${plan.laps} laps</li><li><b>Rivals</b>the same seven for everyone today</li><li><b>Local best</b>place first, then time</li><li><b>Today</b>${done ? `best ${ord(done.place)}, ${fmtTime(done.time)}` : 'not raced yet'}</li><li><b>Streak</b>${days(streak)}${best > streak ? ` · longest ${days(best)}` : ''}</li></ul>${nav(btn('dailyGo', done ? 'Race again' : 'Race', 'autofocus') + btn('back', 'Back', 'data-back'))}`),
   records: (app, { courses, today, streak }) => {
     const sv = app.save, st = sv.stats, rate = st.races ? Math.round((st.wins / st.races) * 100) : 0;
     const tile = (label, v) => `<div class="rtile"><b>${v}</b><span>${label}</span></div>`;
     const cupCell = (place) => (place ? (place <= 3 ? `<b class="medal m${4 - place}" title="${TROPHY[place - 1]}">${ord(place)}</b>` : ord(place)) : '–');
     const cal = Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
-    // a race time is a record of its own class (C4-05): one line for each class that has a time, slowest class first
+    const timeCell = (r, fl) => (r ? fmtTime(r.race) + (r.lap ? `<small> ${fl ? 'laps 2–3' : 'lap'} ${fmtTime(r.lap)}</small>` : '') : '–');
     const raceCell = (id) => {
       const order = Object.keys(CLASSES), rank = (cls) => (cls === null ? -1 : order.indexOf(cls));
       const rows = bestEntries(sv, id).filter((e) => e.cls === null || CLASSES[e.cls]).sort((a, b) => rank(a.cls) - rank(b.cls));
       return rows.length ? rows.map((e) => `<span class="bc">${e.cls ? `<small>${CLASSES[e.cls].name}</small> ` : ''}${timeCell(e.rec)}</span>`).join('') : '–';
     };
-    const timeCell = (r) => (r ? fmtTime(r.race) + (r.lap ? `<small> lap ${fmtTime(r.lap)}</small>` : '') : '–');
-    return `
-    <div class="panel records" role="dialog" aria-label="Records">
-      <canvas data-pixel="RECORDS" data-scale="5"></canvas>
-      <div class="rtiles">${tile('races', st.races)}${tile('wins', st.wins)}${tile('win rate', rate + '%')}${tile('gallons spilled', Math.round(st.gallonsSpilled))}${tile('daily streak', days(streak))}${tile('longest streak', days(st.bestStreak))}</div>
-      <h3>Cups</h3>
-      <table class="rtable" aria-label="Best cup finish by class"><thead><tr><th>Cup</th>${Object.values(CLASSES).map((c) => `<th>${c.name}</th>`).join('')}</tr></thead><tbody>
-      ${CUPS.map((cp) => `<tr><td>${cp.name}</td>${Object.values(CLASSES).map((c) => `<td>${sv.unlocked.classes.includes(c.id) || sv.cups[cp.id + ':' + c.id] ? cupCell(sv.cups[cp.id + ':' + c.id]) : '<i class="lk">locked</i>'}</td>`).join('')}</tr>`).join('')}
-      </tbody></table>
-      <h3>Courses</h3>
-      <table class="rtable" aria-label="Best times by course"><thead><tr><th>Course</th><th>Race best</th><th>Time Trial</th><th>Medal</th></tr></thead><tbody>
-      ${courses.map((c) => { const t = (sv.trial || {})[c.id]; return `<tr><td>${c.name}</td><td>${raceCell(c.id)}</td><td>${timeCell(t)}</td><td>${t && t.medal ? medalChip(t.medal) : '–'}</td></tr>`; }).join('')}
-      </tbody></table>
-      <p class="fineprint">Best lap compares flying laps (better of laps 2–3).</p>
-      <h3>Daily Races, last 14 days</h3>
-      <ol class="cal" aria-label="Daily Races played in the last 14 days">${cal.map((k) => { const d = sv.daily[k]; return `<li class="${d ? 'done' : ''} ${k === today ? 'today' : ''}" title="${dateLabel(k)}${d ? ': ' + ord(d.place) : ''}"><b>${+k.slice(8)}</b><i>${d ? ord(d.place) : ''}</i></li>`; }).join('')}</ol>
-      <nav class="menu row">${btn('back', 'Back', 'autofocus data-back')}</nav>
-    </div>`;
+    return dlg('records', 'Records', `${px('RECORDS')}<div class="rtiles">${tile('races', st.races)}${tile('wins', st.wins)}${tile('win rate', rate + '%')}${tile('gallons spilled', Math.round(st.gallonsSpilled))}${tile('daily streak', days(streak))}${tile('longest streak', days(st.bestStreak))}</div><h3>Cups</h3><table class="rtable" aria-label="Best cup finish by class"><thead><tr><th>Cup</th>${Object.values(CLASSES).map((c) => `<th>${c.name}</th>`).join('')}</tr></thead><tbody>${CUPS.map((cp) => `<tr><td>${cp.name}</td>${Object.values(CLASSES).map((c) => `<td>${sv.unlocked.classes.includes(c.id) || sv.cups[cp.id + ':' + c.id] ? cupCell(sv.cups[cp.id + ':' + c.id]) : '<i class="lk">locked</i>'}</td>`).join('')}</tr>`).join('')}</tbody></table><h3>Courses</h3><table class="rtable" aria-label="Best times by course"><thead><tr><th>Course</th><th>Race best</th><th>Time Trial</th><th>Medal</th></tr></thead><tbody>${courses.map((c) => { const t = (sv.trial || {})[c.id]; return `<tr><td>${c.name}</td><td>${raceCell(c.id)}</td><td>${timeCell(t, true)}</td><td>${t && t.medal ? medalChip(t.medal) : '–'}</td></tr>`; }).join('')}</tbody></table><p class="fineprint">Best lap compares flying laps (laps 2 and 3).</p><h3>Daily Races, last 14 days</h3><ol class="cal" aria-label="Daily Races played in the last 14 days">${cal.map((k) => { const d = sv.daily[k]; return `<li class="${d ? 'done' : ''} ${k === today ? 'today' : ''}" title="${dateLabel(k)}${d ? ': ' + ord(d.place) : ''}"><b>${+k.slice(8)}</b><i>${d ? ord(d.place) : ''}</i></li>`; }).join('')}</ol>${nav(btn('back', 'Back', 'autofocus data-back'))}`);
   },
-  help: (app) => `
-<div class="panel help" role="dialog" aria-label="How to play">
-<canvas data-pixel="HOW TO PLAY" data-scale="5"></canvas>
-<p class="sub long">Beat the field, the clock, or the surviving water total. Slide through turns for steam boosts.</p>
-<div class="help-cols">
-${driveHelp(app.helpAll, app.save.settings.lefty)}
-<section><h3>The start</h3><ul>
-<li>Wait through <b>READY</b> and <b>SET</b>, then press and hold <b>Push</b> in the final 0.45 s before <b>SCRUB!</b> for a GREAT START boost.</li>
-<li>Push too early, from <b>READY</b>, and it is a false start: you stumble for 0.7 s. With <b>Auto-push</b> on, wait for <b>SCRUB!</b> — thrust starts automatically on go.</li></ul></section>
-<section><h3>Keep your water</h3><ul>
-<li>Your tub starts full. Hard turns, slides, landings and hits slosh water out. Crowds' water blasters, refill buckets, fountains and creek fords top you up.</li>
-<li>More water is heavier: steadier, but slower to get going.</li>
-<li>Cross the line with <b>10 gallons or more</b> and all four attendant items for a <b>Clean Finish</b> (+1 bonus point in Grand Prix; in Rules of the Row, falling short is a DQ).</li></ul></section>
-<section><h3>Modes</h3><ul>
-<li><b>Grand Prix:</b> four-race cup scored by place points (10–1) plus 1 for Clean. Retained tickets break ties.</li>
-<li><b>Quick Race &amp; Daily:</b> standard 3-lap Quick keeps class bests (custom setups record timed results only). Daily runs a fixed 2-lap Soak race ranked locally by place, then time.</li>
-<li><b>Time Trial:</b> solo Scald, 3 laps, no items. Beat the staff ghost for Gold; best lap compares flying laps (laps 2–3).</li>
-<li><b>Rules of the Row &amp; Badge:</b> straight Central Avenue heats with 3 ordered judge stops (0 stops in Battle of the Badge). Under 10 gallons or missing gear at the line disqualifies.</li></ul></section>
-${itemsHelp()}
-${rivalsHelp()}
-<section><h3>Water Fight</h3><ul>
-<li>Eight tubs circle the plaza fountain. Item hits spill more water here, and 0.2 gallons or less puts you OUT. No circuit tickets, judge lanes, gear pips or 10-gallon Clean Finish apply.</li>
-<li>Drive through a marked wet fountain approach in either direction for a +2.5 gal refill, then leave the zone to rearm. Outer spectators add only a passive 0.08 gal/s trickle.</li>
-<li>Fire Hose adds up to 12 gal (capped at tub capacity), and Water Blaster transfers 35% of the water sprayed from a tub ahead.</li>
-<li>The last tub with water wins, or the fullest after 150 seconds. Ties favor the earlier grid spot. Resolved finishes earn 8 to 1 placement points.</li></ul></section>
-<section><h3>The real rules</h3><ul>
-<li>Inspired by Hot Springs' World Championship Running of the Tubs (since 2006): a captain rides and steers, four bath attendants push, each carrying a towel, bath mat, soap or loofah mitt.</li>
-<li>Get hit and an attendant drops their item: everyone stops and runs once around the tub, just like rule 7.</li></ul></section>
-</div>
-<nav class="menu row">${btn('back', 'Back', 'autofocus data-back')}</nav>
-    </div>`,
+  help: (app) => dlg('help', 'How to play', `${px('HOW TO PLAY')}<p class="sub long">Beat the field, the clock, or the surviving water total. Slide through turns for steam boosts.</p><div class="help-cols">${driveHelp(app.helpAll, app.save.settings.lefty)}<section><h3>The start</h3><ul><li>Wait through <b>READY</b> and <b>SET</b>, then press and hold <b>Push</b> in the final 0.45 s before <b>SCRUB!</b> for a GREAT START boost.</li><li>Push too early, from <b>READY</b>, and it is a false start: you stumble for 0.7 s. With <b>Auto-push</b> on, wait for <b>SCRUB!</b> — thrust starts automatically on go.</li></ul></section><section><h3>Keep your water</h3><ul><li>Your tub starts full. Hard turns, slides, landings and hits slosh water out. Crowds' water blasters, refill buckets, fountains and creek fords top you up.</li><li>More water is heavier: steadier, but slower to get going.</li><li>Cross the line with <b>10 gallons or more</b> and all four attendant items for a <b>Clean Finish</b> (+1 bonus point in Grand Prix; in Rules of the Row, falling short is a DQ).</li></ul></section><section><h3>Modes</h3><ul><li><b>Grand Prix:</b> four-race cup scored by place points (10–1) plus 1 for Clean. Retained tickets break ties.</li><li><b>Quick Race &amp; Daily:</b> standard 3-lap Quick keeps class bests (custom setups record timed results only). Daily runs a fixed 2-lap Soak race ranked locally by place, then time.</li><li><b>Time Trial:</b> solo Scald, 3 laps, no items. Beat the staff ghost for Gold; best lap compares flying laps (laps 2–3).</li><li><b>Rules of the Row &amp; Badge:</b> straight Central Avenue heats with 3 ordered judge stops (0 stops in Battle of the Badge). Under 10 gallons or missing gear at the line disqualifies.</li></ul></section>${itemsHelp()}${rivalsHelp()}<section><h3>Water Fight</h3><ul><li>Eight tubs circle the plaza fountain. Item hits spill more water here, and 0.2 gallons or less puts you OUT. No circuit tickets, judge lanes, gear pips or 10-gallon Clean Finish apply.</li><li>Drive through a marked wet fountain approach in either direction for a +2.5 gal refill, then leave the zone to rearm. Outer spectators add only a passive 0.08 gal/s trickle.</li><li>Fire Hose adds up to 12 gal (capped at tub capacity), and Water Blaster transfers 35% of the water sprayed from a tub ahead.</li><li>The last tub with water wins, or the fullest after 150 seconds. Ties favor the earlier grid spot. Resolved finishes earn 8 to 1 placement points.</li></ul></section><section><h3>The real rules</h3><ul><li>Inspired by Hot Springs' World Championship Running of the Tubs (since 2006): a captain rides and steers, four bath attendants push, each carrying a towel, bath mat, soap or loofah mitt.</li><li>Get hit and an attendant drops their item: everyone stops and runs once around the tub, just like rule 7.</li></ul></section></div>${nav(btn('back', 'Back', 'autofocus data-back'))}`),
   controls: (app, d) => (window.TR_TEACH && window.TR_TEACH.api ? window.TR_TEACH.controlsHtml(app, d || {}) : ''),
   teams: (app, { sel }) => {
     const unlocked = (t) => t.unlocked || app.save.unlocked.teams.includes(t.id);
     const cur = TEAM_BY_ID[availableTeam(app.save, sel)];
-    // C4-12: a cup win opens the first team still locked, in the order of the list (the same one the trophy uses)
     const next = TEAMS.filter((x) => !x.unlocked).find((x) => !app.save.unlocked.teams.includes(x.id));
     const isTrial = app.flow?.mode === 'timetrial';
     const cid = isTrial ? 'scald' : CLASSES[app.flow?.classId] ? app.flow.classId : CLASSES[app.save.lastClass] ? app.save.lastClass : 'soak';
     const bars = teamCardBars(cur.id, cid), d = DIVISIONS[cur.div];
     const basis = isTrial ? 'Full-tub stats · Scald (Time Trial)' : 'Full-tub stats · within speed class';
-    const basisAria = isTrial ? 'Full-tub comparison (Scald, Time Trial): Push and Handling include full water weight.'
-      : 'Full-tub comparison (within speed class): Push and Handling include full water weight.';
-    // S2-14: each bar says its value as text for a screen reader and a hover, and a caption says what a full Water bar means
+    const basisAria = isTrial ? 'Full-tub comparison (Scald, Time Trial): Push and Handling include full water weight.' : 'Full-tub comparison (within speed class): Push and Handling include full water weight.';
     const bar = (label, pct) => `<div class="stat" role="img" aria-label="${label}: ${pct} out of 100" title="${label}: ${pct} out of 100"><span>${label}</span><i><b style="width:${pct}%"></b></i></div>`;
-    return `
-    <div class="panel teams" role="dialog" aria-label="Choose your team">
-      <canvas data-pixel="CHOOSE YOUR TEAM" data-scale="4"></canvas>
-      <div class="team-grid">${TEAMS.map((t) => `<button type="button" class="tcard ${t.id === cur.id ? 'sel' : ''}" data-act="${unlocked(t) ? 'team' : 'locked'}" data-id="${t.id}" ${unlocked(t) ? '' : `data-why="${t.sig ? t.name + ': ' + t.sig + ' ' : ''}Win a Grand Prix cup to unlock ${t === next ? 'this team: it is next' : 'the next team'}." aria-disabled="true"`} aria-pressed="${t.id === cur.id}">
-        <span class="tsw" style="background:${t.colors.tub};border-color:${t.colors.flag}"></span><b>${t.name.replace(/-/g, '‑')}</b><small>${DIVISIONS[t.div].name}${unlocked(t) ? '' : '<i class="lk">locked</i>'}</small></button>`).join('')}</div>
-      <div class="team-info" role="region" aria-label="Selected team details" tabindex="0" data-read-region="teams">
-        <h3>${cur.name}</h3>
-        <p><b>Captain:</b> ${cur.captain} · <b>Inspired by:</b> ${cur.archetype} (fictional team)</p>
-        <p><b>${d.name} division</b>: ${d.tub}. ${d.blurb}</p>
-        ${cur.sig ? `<p class="sig"><b>Signature:</b> ${cur.sig}</p>` : ''}
-        <div class="stat-basis">${basis}</div>
-        <div class="stats" role="group" aria-label="${basisAria}">${bar('Top speed', bars.top)}${bar('Push', bars.push)}${bar('Handling', bars.handling)}${bar('Water', bars.water)}</div>
-        <p class="stat-note">Water: a bigger tub holds more, but is heavier and slower to get going.</p>
-      </div>
-      <nav class="menu row">${btn('teamOk', 'Choose ' + cur.name.replace(/^The /, ''), 'autofocus')}${btn('back', 'Back', 'data-back')}</nav>
-    </div>`;
+    return dlg('teams', 'Choose your team', `${px('CHOOSE YOUR TEAM', 4)}<div class="team-grid">${TEAMS.map((t) => `<button type="button" class="tcard ${t.id === cur.id ? 'sel' : ''}" data-act="${unlocked(t) ? 'team' : 'locked'}" data-id="${t.id}" ${unlocked(t) ? '' : `data-why="${t.sig ? t.name + ': ' + t.sig + ' ' : ''}Win a Grand Prix cup to unlock ${t === next ? 'this team: it is next' : 'the next team'}." aria-disabled="true"`} aria-pressed="${t.id === cur.id}"><span class="tsw" style="background:${t.colors.tub};border-color:${t.colors.flag}"></span><b>${t.name.replace(/-/g, '‑')}</b><small>${DIVISIONS[t.div].name}${unlocked(t) ? '' : '<i class="lk">locked</i>'}</small></button>`).join('')}</div><div class="team-info" role="region" aria-label="Selected team details" tabindex="0" data-read-region="teams"><h3>${cur.name}</h3><p><b>Captain:</b> ${cur.captain} · <b>Inspired by:</b> ${cur.archetype} (fictional team)</p><p><b>${d.name} division</b>: ${d.tub}. ${d.blurb}</p>${cur.sig ? `<p class="sig"><b>Signature:</b> ${cur.sig}</p>` : ''}<div class="stat-basis">${basis}</div><div class="stats" role="group" aria-label="${basisAria}">${bar('Top speed', bars.top)}${bar('Push', bars.push)}${bar('Handling', bars.handling)}${bar('Water', bars.water)}</div><p class="stat-note">Water: a bigger tub holds more, but is heavier and slower to get going.</p></div>${nav(btn('teamOk', 'Choose ' + cur.name.replace(/^The /, ''), 'autofocus') + btn('back', 'Back', 'data-back'))}`);
   },
   classes: (app) => {
     const ok = (id) => app.save.unlocked.classes.includes(id);
-    const modeNames = { gp: 'Grand Prix', quick: 'Quick Race', row: 'Rules of the Row', battle: 'Water Fight' };
-    const mode = app.flow?.mode && modeNames[app.flow.mode];
+    const mode = app.flow?.mode && { gp: 'Grand Prix', quick: 'Quick Race', row: 'Rules of the Row', battle: 'Water Fight' }[app.flow.mode];
     const team = app.flow?.team && TEAM_BY_ID[app.flow.team]?.name;
     const lead = mode && team ? `${mode} · ${team} · Choose Water Temperature (difficulty)` : 'Speed class: game difficulty, named for bath temperatures';
-    return `
-    <div class="panel classes" role="dialog" aria-label="Choose a speed class">
-      <canvas data-pixel="WATER TEMPERATURE" data-scale="4"></canvas>
-      <p class="sub">${lead}</p>
-      <nav class="menu">${Object.values(CLASSES).map((c, i) => `<button type="button" class="mbtn" data-act="${ok(c.id) ? 'cls' : 'locked'}" data-id="${c.id}" ${i === 1 ? 'autofocus' : ''} ${ok(c.id) ? '' : `data-why="${c.unlock || 'Win a cup'} to unlock ${c.name}." aria-disabled="true"`}>${c.name}${ok(c.id) ? '' : ` (${c.unlock || 'Win a cup'})`}<small class="cls-how">${c.how} Rivals at ${Math.round(c.ai * 100)}% pace.</small></button>`).join('')}${btn('back', 'Back', 'data-back')}</nav>
-    </div>`;
+    return dlg('classes', 'Choose a speed class', `${px('WATER TEMPERATURE', 4)}<p class="sub">${lead}</p>${nav(Object.values(CLASSES).map((c, i) => `<button type="button" class="mbtn" data-act="${ok(c.id) ? 'cls' : 'locked'}" data-id="${c.id}" ${i === 1 ? 'autofocus' : ''} ${ok(c.id) ? '' : `data-why="${c.unlock || 'Win a cup'} to unlock ${c.name}." aria-disabled="true"`}>${c.name}${ok(c.id) ? '' : ` (${c.unlock || 'Win a cup'})`}<small class="cls-how">${c.how} Rivals at ${Math.round(c.ai * 100)}% pace.</small></button>`).join('') + btn('back', 'Back', 'data-back'), 0)}`);
   },
   cups: (app, d) => {
     const sel = activeSel(app, d), tm = TEAM_BY_ID[sel.team];
-    return `
-    <div class="panel cups" role="dialog" aria-label="Choose a cup">
-      <canvas data-pixel="CHOOSE A CUP" data-scale="4"></canvas>
-      <p class="sub">${tm.name} · ${CLASSES[sel.cid].name} · 4-race cup</p>
-      ${mirrorRow(app, sel.mirror)}
-      <div class="card-row">${CUPS.map((c, i) => { const n = c.tracks.filter((id) => d.built.includes(id)).length, open = app.save.unlocked.cups.includes(c.id); return `<button type="button" class="ccard" data-act="${n && open ? 'cup' : 'locked'}" data-id="${c.id}" ${i === 0 ? 'autofocus' : ''} ${open ? (n ? '' : 'data-why="Its courses are coming soon."') : `data-why="${c.unlock || 'Win a cup'} to unlock the ${c.name}." aria-disabled="true"`}><b>${c.name}</b><small>${c.blurb}</small><em>${!open ? `Locked: ${c.unlock || 'win a cup'}` : n ? `${n} of 4 courses ready` : 'courses coming soon'}</em></button>`; }).join('')}</div>
-      ${cupPoints()}
-      <nav class="menu row">${btn('back', 'Back', 'data-back')}</nav>
-    </div>`;
+    return dlg('cups', 'Choose a cup', `${px('CHOOSE A CUP', 4)}<p class="sub">${tm.name} · ${CLASSES[sel.cid].name} · 4-race cup</p>${mirrorRow(app, sel.mirror)}<div class="card-row">${CUPS.map((c, i) => { const n = c.tracks.filter((id) => d.built.includes(id)).length, open = app.save.unlocked.cups.includes(c.id); return `<button type="button" class="ccard" data-act="${n && open ? 'cup' : 'locked'}" data-id="${c.id}" ${i === 0 ? 'autofocus' : ''} ${open ? (n ? '' : 'data-why="Its courses are coming soon."') : `data-why="${c.unlock || 'Win a cup'} to unlock the ${c.name}." aria-disabled="true"`}><b>${c.name}</b><small>${c.blurb}</small><em>${!open ? `Locked: ${c.unlock || 'win a cup'}` : n ? `${n} of 4 courses ready` : 'courses coming soon'}</em></button>`; }).join('')}</div>${cupPoints()}${nav(btn('back', 'Back', 'data-back'))}`);
   },
-  // C4-04: a cup that can be continued is not replaced without asking; Keep is where the focus starts
-  replaceCup: (app, { id, keptName, done, of, newName }) => `
-    <div class="panel replace" role="alertdialog" aria-label="Start a new cup?" aria-describedby="rc-msg">
-      <canvas data-pixel="NEW CUP?" data-scale="5"></canvas>
-      <p class="sub long" id="rc-msg">Your ${keptName} is waiting after race ${done} of ${of}. Starting ${keptName === newName ? 'it again' : 'the ' + newName} replaces it.</p>
-      <nav class="menu row">${btn('back', 'Keep my cup', 'autofocus data-back')}${btn('cupNew', 'Start new cup', `data-id="${id}"`)}</nav>
-    </div>`,
+  replaceCup: (app, { id, keptName, done, of, newName }) => `<div class="panel replace" role="alertdialog" aria-label="Start a new cup?" aria-describedby="rc-msg">${px('NEW CUP?')}<p class="sub long" id="rc-msg">Your ${keptName} is waiting after race ${done} of ${of}. Starting ${keptName === newName ? 'it again' : 'the ' + newName} replaces it.</p>${nav(btn('back', 'Keep my cup', 'autofocus data-back') + btn('cupNew', 'Start new cup', `data-id="${id}"`))}</div>`,
   courses: (app, d) => {
     const { list, trial } = d, sel = activeSel(app, d, trial), cid = sel.cid, tm = TEAM_BY_ID[sel.team];
     const isCustom = sel.laps !== 3 || !sel.items || sel.rivals !== 7;
-    return `
-    <div class="panel courses" role="dialog" aria-label="Choose a course">
-      <canvas data-pixel="CHOOSE A COURSE" data-scale="4"></canvas>
-      ${trial
-        ? `<p class="sub trial-note">Time Trial runs at ${CLASSES.scald.name} speed with no items.</p><p class="sub mode-note">${tm.name} · 3 laps · Best lap compares flying laps (laps 2–3).</p>`
-        : `<p class="sub mode-note">${tm.name} · ${CLASSES[cid].name} · ${isCustom ? 'Custom setup (no local standard record)' : `Standard race (counts for ${CLASSES[cid].name} records)`}</p>`}
-      ${mirrorRow(app, sel.mirror)}
-      ${trial ? '' : raceOptsRow(app, sel)}
-      <div class="card-row">${list.map((t, i) => { const best = bestFor(app.save, t.id, cid), tt = (app.save.trial || {})[t.id], mt = medalTimes(t.id); return `<button type="button" class="ccard postcard" data-act="course" data-id="${t.id}" ${i === 0 ? 'autofocus' : ''}><span class="pc-pic" aria-hidden="true" style="--a:${(SKY[t.id] || SKY['hill-wheatley'])[0]};--b:${(SKY[t.id] || SKY['hill-wheatley'])[1]}">${coursePostcardSvg(t.id)}</span><b>${t.name}</b><small>${t.blurb || ''}</small><i class="fact">${factFor(t.id).t}</i><em>${Math.round(t.length || 0)} m lap${(window.TR_INFO || {})[t.id] && window.TR_INFO[t.id].real ? ` · real streets ${(window.TR_INFO[t.id].real / 1000).toFixed(1)} km, compressed` : ''}${trial ? '' : best ? ` · best ${fmtTime(best.race)}${best.lap ? ` · lap ${fmtTime(best.lap)}` : ''}${CLASSES[best.cls] ? ` (${CLASSES[best.cls].name})` : ''}` : ` · no ${CLASSES[cid].name} time yet`}</em>${trial ? `<span class="tt">${tt ? `${medalChip(tt.medal)} <span>Best ${fmtTime(tt.race)}${tt.lap ? ` · lap ${fmtTime(tt.lap)}` : ''}</span>` : '<span>No time set yet</span>'}${mt ? `<span class="tgt">Gold ${fmtTime(mt.gold)} · Silver ${fmtTime(mt.silver)} · Bronze ${fmtTime(mt.bronze)}</span>` : ''}</span>` : ''}</button>`; }).join('')}</div>
-      <nav class="menu row">${btn('back', 'Back', 'data-back')}</nav>
-    </div>`;
+    return dlg('courses', 'Choose a course', `${px('CHOOSE A COURSE', 4)}${trial ? `<p class="sub trial-note">Time Trial runs at ${CLASSES.scald.name} speed with no items.</p><p class="sub mode-note">${tm.name} · 3 laps · Best lap compares flying laps (laps 2 and 3).</p>` : `<p class="sub mode-note">${tm.name} · ${CLASSES[cid].name} · ${isCustom ? 'Custom setup (no local standard record)' : `Standard race (counts for ${CLASSES[cid].name} records)`}</p>`}${mirrorRow(app, sel.mirror)}${trial ? '' : raceOptsRow(app, sel)}<div class="card-row">${list.map((t, i) => { const best = bestFor(app.save, t.id, cid), tt = (app.save.trial || {})[t.id], mt = medalTargets(t.id), par = parOf(t.id), inf = (window.TR_INFO || {})[t.id]; return `<button type="button" class="ccard postcard" data-act="course" data-id="${t.id}" ${i === 0 ? 'autofocus' : ''}><span class="pc-pic" aria-hidden="true" style="--a:${(SKY[t.id] || SKY['hill-wheatley'])[0]};--b:${(SKY[t.id] || SKY['hill-wheatley'])[1]}">${coursePostcardSvg(t.id)}</span><b>${t.name}</b><small>${t.blurb || ''}</small><i class="fact">${factFor(t.id).t}</i><em>${Math.round(t.length || 0)} m lap${inf?.real ? ` · real streets ${(inf.real / 1000).toFixed(1)} km, compressed` : ''}${trial ? '' : best ? ` · best ${fmtTime(best.race)}${best.lap ? ` · lap ${fmtTime(best.lap)}` : ''}${CLASSES[best.cls] ? ` (${CLASSES[best.cls].name})` : ''}` : ` · no ${CLASSES[cid].name} time yet`}</em>${trial ? `<span class="tt">${tt ? `${medalChip(tt.medal)} <span>Best ${fmtTime(tt.race)}${tt.lap ? ` · lap ${fmtTime(tt.lap)} (laps 2–3)` : ''}</span>` : '<span>No time set yet</span>'}${mt ? `<span class="tgt">Gold ${fmtTime(mt.gold)} · Silver ${fmtTime(mt.silver)} · Bronze ${fmtTime(mt.bronze)}${par ? ` · Staff ${fmtTime(par.total)} (laps 2–3 ${fmtTime(par.lap)})` : ''}</span>` : ''}</span>` : ''}</button>`; }).join('')}</div>${nav(btn('back', 'Back', 'data-back'))}`);
   },
-  standings: (app, { rows, round, rounds, cupName, final, unsaved }) => `
-    <div class="panel results standings" role="dialog" aria-label="Cup standings" aria-describedby="finish-summary">
-      <canvas data-pixel="${final ? 'FINAL STANDINGS' : 'STANDINGS'}" data-scale="5"></canvas>
-      ${cupCard(rows, final, round)}
-      <p class="sub">${cupName} · after race ${round} of ${rounds}</p>
-      ${unsaved ? '<p class="sub" role="status">This leg is only in this tab. The saved cup may have changed.</p>' : ''}
-      <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Pts</th><th title="Points behind the leader">Gap</th><th>Clean</th></tr></thead><tbody>
-      ${rows.map((r, i) => `<tr class="${r.human ? 'me' : ''}"><td>${i + 1}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}<small> · ${tkt(r.bribes)}</small></td><td>${r.points}</td><td>${i ? rows[0].points === r.points ? 'Tie' : '−' + (rows[0].points - r.points) : '–'}</td><td>${r.clean}</td></tr>`).join('')}
-      </tbody></table>
-      ${cupStanding(rows, round, rounds)}
-      <p class="cup-rules"><b class="clean">CLEAN</b> = ${CLEAN_RULE}: one more point. Tickets break a tie.</p>
-      <nav class="menu row">${final ? btn('trophy', 'Trophy ceremony', 'autofocus') : btn('nextRace', 'Next race', 'autofocus')}${btn('quitCup', 'Quit cup')}</nav>
-    </div>`,
-  trophy: (app, { place, cupName, unlockedTeam, unlockedClass, unlockedCup, unlockedMirror, retry, changed }) => `
-    <div class="panel trophy" role="dialog" aria-label="Trophy">
-      <canvas data-pixel="${place <= 3 ? TROPHY[place - 1].toUpperCase() : 'GOOD EFFORT'}" data-scale="5" data-fill="${place === 1 ? '#FFF6C8,#F2C230' : place === 2 ? '#F4F6FA,#A9B4C2' : '#FFE1C4,#C8783C'}"></canvas>
-      <p class="sub">${cupName}: you finished ${place}${['st', 'nd', 'rd'][place - 1] || 'th'} overall.</p>
-      ${unlockedTeam ? `<p class="unlock">New team unlocked: <b>${TEAM_BY_ID[unlockedTeam].name}</b></p>` : ''}
-      ${unlockedClass && CLASSES[unlockedClass] ? `<p class="unlock">New speed class unlocked: <b>${CLASSES[unlockedClass].name}</b></p>` : ''}
-      ${unlockedCup && CUP_BY_ID[unlockedCup] ? `<p class="unlock">New cup unlocked: <b>${CUP_BY_ID[unlockedCup].name}</b></p>` : ''}
-      ${unlockedMirror ? '<p class="unlock">Mirror unlocked: <b>race any course left for right</b></p>' : ''}
-      ${changed ? '<p class="sub" role="status">The saved cup changed in another tab. Your saved progress is intact.</p>' : ''}
-      <nav class="menu row">${retry ? btn('trophy', 'Retry save') : ''}${btn('quit', 'Back to title', 'autofocus data-back')}</nav>
-    </div>`,
+  standings: (app, { rows, round, rounds, cupName, final, unsaved }) => dlg('results standings', 'Cup standings', `${px(final ? 'FINAL STANDINGS' : 'STANDINGS')}${cupCard(rows, final, round)}<p class="sub">${cupName} · after race ${round} of ${rounds}</p>${unsaved ? '<p class="sub" role="status">This leg is only in this tab. The saved cup may have changed.</p>' : ''}<table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Pts</th><th title="Points behind the leader">Gap</th><th>Clean</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.human ? 'me' : ''}"><td>${i + 1}</td><td>${sw(r.team)}${tname(r.team)}${r.human ? ' (you)' : ''}<small> · ${tkt(r.bribes)}</small></td><td>${r.points}</td><td>${i ? rows[0].points === r.points ? 'Tie' : '−' + (rows[0].points - r.points) : '–'}</td><td>${r.clean}</td></tr>`).join('')}</tbody></table>${cupStanding(rows, round, rounds)}<p class="cup-rules"><b class="clean">CLEAN</b> = ${CLEAN_RULE}: one more point. Tickets break a tie.</p>${nav((final ? btn('trophy', 'Trophy ceremony', 'autofocus') : btn('nextRace', 'Next race', 'autofocus')) + btn('quitCup', 'Quit cup'))}`, ' aria-describedby="finish-summary"'),
+  trophy: (app, { place, cupName, unlockedTeam, unlockedClass, unlockedCup, unlockedMirror, retry, changed }) => dlg('trophy', 'Trophy', `${px(place <= 3 ? TROPHY[place - 1].toUpperCase() : 'GOOD EFFORT', 5, place === 1 ? '#FFF6C8,#F2C230' : place === 2 ? '#F4F6FA,#A9B4C2' : '#FFE1C4,#C8783C')}<p class="sub">${cupName}: you finished ${place}${['st', 'nd', 'rd'][place - 1] || 'th'} overall.</p>${unlockedTeam ? `<p class="unlock">New team unlocked: <b>${tname(unlockedTeam)}</b></p>` : ''}${unlockedClass && CLASSES[unlockedClass] ? `<p class="unlock">New speed class unlocked: <b>${CLASSES[unlockedClass].name}</b></p>` : ''}${unlockedCup && CUP_BY_ID[unlockedCup] ? `<p class="unlock">New cup unlocked: <b>${CUP_BY_ID[unlockedCup].name}</b></p>` : ''}${unlockedMirror ? '<p class="unlock">Mirror unlocked: <b>race any course left for right</b></p>' : ''}${changed ? '<p class="sub" role="status">The saved cup changed in another tab. Your saved progress is intact.</p>' : ''}${nav((retry ? btn('trophy', 'Retry save') : '') + btn('quit', 'Back to title', 'autofocus data-back'))}`),
   rowIntro: (app, { team, classId, bracket, choosing }) => {
     const cid = CLASSES[classId] ? classId : CLASSES[bracket?.classId] ? bracket.classId : CLASSES[app.flow?.classId] ? app.flow.classId : 'soak';
-    const clsName = CLASSES[cid].name;
-    const badgeTeam = BADGE_TEAMS.includes(team) ? team : 'engine-six';
+    const clsName = CLASSES[cid].name, badgeTeam = BADGE_TEAMS.includes(team) ? team : 'engine-six';
     const taskLine = (bracket.tasks || []).map((id) => TASKS[id]?.name || id).join(' → ');
-    return `
-    <div class="panel rowintro" role="dialog" aria-label="Rules of the Row">
-      <canvas data-pixel="RULES OF THE ROW" data-scale="4"></canvas>
-      <p class="sub">${clsName} speed · ${TEAM_BY_ID[team].name} (3 judge stops) · head-to-head heats down Central Avenue</p>
-      <div class="help-cols">
-        <section><h3>The rules (from the real event)</h3><ul>
-          <li>Captain rides and steers; four bath attendants push, each holding a towel, bath mat, soap or loofah mitt.</li>
-          <li>Stop at every <b>blue feather flag</b> and do the judges' task. Take too long and you drop an item and circle the tub.</li>
-          <li>Cross the line with <b>10 gallons or more</b> and all four items, or you are <b>disqualified</b>.</li>
-          <li>In semifinals, the judges may give one team a brief head start on a whim (never in the final).</li></ul></section>
-        <section><h3>${DIVISIONS[TEAM_BY_ID[team].div].name} division bracket (${clsName})</h3><ul class="bracket">
-          ${bracket.semis.map((p, i) => `<li><b>Semifinal ${i + 1}:</b> ${p.map((t) => TEAM_BY_ID[t].name + (t === team ? ' (you)' : '')).join(' vs ')}</li>`).join('')}
-          <li><b>Final:</b> the two heat winners</li>
-          ${taskLine ? `<li><b>Stops:</b> ${taskLine}</li>` : ''}
-          <li><b>Battle of the Badge:</b> exhibition with ${TEAM_BY_ID[badgeTeam].name} (${clsName}, no judge stops; keeps your ${TEAM_BY_ID[team].name} bracket)</li></ul>
-          <p class="fineprint">Inspired by the World Championship Running of the Tubs (since 2006). Game rules; fictional teams.</p></section>
-      </div>
-      <nav class="menu row">${btn('rowStart', 'Start my heat', 'autofocus')}${btn('badge', 'Battle of the Badge')}${btn(choosing ? 'back' : 'quit', 'Back', 'data-back')}</nav>
-    </div>`;
+    return dlg('rowintro', 'Rules of the Row', `${px('RULES OF THE ROW', 4)}<p class="sub">${clsName} speed · ${tname(team)} (3 judge stops) · head-to-head heats down Central Avenue</p><div class="help-cols"><section><h3>The rules (from the real event)</h3><ul><li>Captain rides and steers; four bath attendants push, each holding a towel, bath mat, soap or loofah mitt.</li><li>Stop at every <b>blue feather flag</b> and do the judges' task. Take too long and you drop an item and circle the tub.</li><li>Cross the line with <b>10 gallons or more</b> and all four items, or you are <b>disqualified</b>.</li><li>In semifinals, the judges may give one team a brief head start on a whim (never in the final).</li></ul></section><section><h3>${DIVISIONS[TEAM_BY_ID[team].div].name} division bracket (${clsName})</h3><ul class="bracket">${bracket.semis.map((p, i) => `<li><b>Semifinal ${i + 1}:</b> ${p.map((t) => tname(t) + (t === team ? ' (you)' : '')).join(' vs ')}</li>`).join('')}<li><b>Final:</b> the two heat winners</li>${taskLine ? `<li><b>Stops:</b> ${taskLine}</li>` : ''}<li><b>Battle of the Badge:</b> exhibition with ${tname(badgeTeam)} (${clsName}, no judge stops; keeps your ${tname(team)} bracket)</li></ul><p class="fineprint">Inspired by the World Championship Running of the Tubs (since 2006). Game rules; fictional teams.</p></section></div>${nav(btn('rowStart', 'Start my heat', 'autofocus') + btn('badge', 'Battle of the Badge') + btn(choosing ? 'back' : 'quit', 'Back', 'data-back'))}`);
   },
-  rowResult: (app, { results, title, msg, next, stops }) => `
-    <div class="panel results" role="dialog" aria-label="Heat result" aria-describedby="finish-summary">
-      <canvas data-pixel="${title}" data-scale="5"></canvas>
-      ${heatCard(results, next, stops)}
-      <p class="sub long">${msg}</p>
-      ${results.filter(r => r.human && r.dq && r.lost?.length).map(r => `<p class="sub">Missing at the line · ${r.lost.map(id => ITEM_WORDS[id]).join(', ')}</p>`).join('')}
-      <table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th><th>Items</th><th></th></tr></thead><tbody>
-      ${results.map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.dq ? '–' : r.place}</td><td><span class="sw" style="background:${TEAM_BY_ID[r.team].colors.tub}"></span>${TEAM_BY_ID[r.team].name}${r.human ? ' (you)' : ''}</td><td>${finishTime(r.time)}</td><td>${waterResult(r)}</td><td>${r.items}/4</td><td>${r.dq ? `<b class="dq">DQ: ${r.dq}</b>` : ''}</td></tr>`).join('')}
-      </tbody></table>
-      ${results.some(r => r.human && r.dq) ? `<div class="menu">${btn('rowRetry', 'Retry this heat')}</div>` : ''}
-      <nav class="menu row">${btn(next.act, next.label, 'autofocus')}${btn('quit', 'Title', next.act === 'rowFinal' ? '' : 'data-back')}</nav>
-    </div>`,
-  awards: (app, { a, champion, division }) => `
-    <div class="panel trophy awards" role="dialog" aria-label="Awards ceremony">
-      <canvas data-pixel="AWARDS CEREMONY" data-scale="4"></canvas>
-      <p class="sub">${DIVISIONS[division].name} Division Cup: <b>${champion ? TEAM_BY_ID[champion].name : 'no finisher'}</b></p>
-      <ul class="award-list">
-        <li><b>Best Overall Tub</b>${awardWinner(a.bestOverall)}</li>
-        <li><b>Most Spirit</b>${awardWinner(a.mostSpirit)}</li>
-        <li><b>Most Original</b>${awardWinner(a.mostOriginal)}</li>
-        <li><b>Fan Favorite</b>${awardWinner(a.fanAward)}</li>
-      </ul>
-      <p class="fineprint">Most Original goes to the crew with the most successful timed tasks. Ties go to the higher average water level. Fan Favorite goes to the crew that refilled the most water unless you vote.</p>
-      ${a.candidates?.length ? `<div class="menu" role="group" aria-label="Vote for Fan Favorite">${a.candidates.map(id => btn('fanVote', 'Vote for ' + TEAM_BY_ID[id].name, `data-id="${id}" aria-pressed="${id === a.fanAward}"`)).join('')}</div>` : ''}
-      <nav class="menu row">${btn('quit', 'Back to title', 'autofocus data-back')}</nav>
-    </div>`,
-  credits: () => `
-    <div class="panel help" role="dialog" aria-label="Credits">
-      <canvas data-pixel="CREDITS" data-scale="5"></canvas>
-      <div class="help-cols">
-        <section><h3>The real race</h3><ul>
-          <li>Inspired by the World Championship Running of the Tubs, held each June on Central Avenue. Fictional teams; not affiliated with the event or any business shown.</li>
-          <li>The real race has run in Hot Springs, Arkansas, since 2006 and is organized by Visit Hot Springs. It is named for downtown businessman Stueart Pennington.</li>
-          <li>This is an independent fan-made game. It is not affiliated with or endorsed by the event, Visit Hot Springs, the National Park Service or any business shown. Every team in the game is fictional.</li></ul></section>
-        <section><h3>Maps and facts</h3><ul>
-          <li>Streets and buildings: © OpenStreetMap contributors (ODbL 1.0). Elevation: USGS 3D Elevation Program (public domain).</li>
-          <li>Facts: the event's 2026 official rules and website, NPS Hot Springs National Park pages, and the Hot Springs Games research corpus (sources listed in the game's research/town-content.md).</li>
-          <li>Courses are compressed real streets; game-only links (racing on the Grand Promenade and the like) are game courses, not real roads.</li></ul></section>
-        <section><h3>Made with</h3><ul>
-          <li>Art: painted with AI image tools for this game.</li>
-          <li>three.js (MIT). Textures painted for this game with Codex; landmark models built with scripted Blender; music and sound synthesized live with WebAudio.</li>
-          <li>Menu, race and results text: Jost SemiBold, SIL Open Font License.</li>
-          <li>Part of the open-source (MIT) Hot Springs Games collection.</li></ul></section>
-      </div>
-      <nav class="menu row">${btn('back', 'Back', 'autofocus data-back')}</nav>
-    </div>`,
+  rowResult: (app, { results, title, msg, next, stops }) => dlg('results', 'Heat result', `${px(title)}${heatCard(results, next, stops)}<p class="sub long">${msg}</p>${results.filter(r => r.human && r.dq && r.lost?.length).map(r => `<p class="sub">Missing at the line · ${r.lost.map(id => ITEM_WORDS[id]).join(', ')}</p>`).join('')}<table class="rtable"><thead><tr><th>#</th><th>Team</th><th>Time</th><th>Water</th><th>Items</th><th></th></tr></thead><tbody>${results.map((r) => `<tr class="${r.human ? 'me' : ''}"><td>${r.dq ? '–' : r.place}</td><td>${sw(r.team)}${tname(r.team)}${r.human ? ' (you)' : ''}</td><td>${finishTime(r.time)}</td><td>${waterResult(r)}</td><td>${r.items}/4</td><td>${r.dq ? `<b class="dq">DQ: ${r.dq}</b>` : ''}</td></tr>`).join('')}</tbody></table>${results.some(r => r.human && r.dq) ? `<div class="menu">${btn('rowRetry', 'Retry this heat')}</div>` : ''}${nav(btn(next.act, next.label, 'autofocus') + btn('quit', 'Title', next.act === 'rowFinal' ? '' : 'data-back'))}`, ' aria-describedby="finish-summary"'),
+  awards: (app, { a, champion, division }) => dlg('trophy awards', 'Awards ceremony', `${px('AWARDS CEREMONY', 4)}<p class="sub">${DIVISIONS[division].name} Division Cup: <b>${champion ? tname(champion) : 'no finisher'}</b></p><ul class="award-list"><li><b>Best Overall Tub</b>${awardWinner(a.bestOverall)}</li><li><b>Most Spirit</b>${awardWinner(a.mostSpirit)}</li><li><b>Most Original</b>${awardWinner(a.mostOriginal)}</li><li><b>Fan Favorite</b>${awardWinner(a.fanAward)}</li></ul><p class="fineprint">Most Original goes to the crew with the most successful timed tasks. Ties go to the higher average water level. Fan Favorite goes to the crew that refilled the most water unless you vote.</p>${a.candidates?.length ? `<div class="menu" role="group" aria-label="Vote for Fan Favorite">${a.candidates.map(id => btn('fanVote', 'Vote for ' + tname(id), `data-id="${id}" aria-pressed="${id === a.fanAward}"`)).join('')}</div>` : ''}${nav(btn('quit', 'Back to title', 'autofocus data-back'))}`),
+  credits: () => dlg('help', 'Credits', `${px('CREDITS')}<div class="help-cols"><section><h3>The real race</h3><ul><li>Inspired by the World Championship Running of the Tubs, held each June on Central Avenue. Fictional teams; not affiliated with the event or any business shown.</li><li>The real race has run in Hot Springs, Arkansas, since 2006 and is organized by Visit Hot Springs. It is named for downtown businessman Stueart Pennington.</li><li>This is an independent fan-made game. It is not affiliated with or endorsed by the event, Visit Hot Springs, the National Park Service or any business shown. Every team in the game is fictional.</li></ul></section><section><h3>Maps and facts</h3><ul><li>Streets and buildings: © OpenStreetMap contributors (ODbL 1.0). Elevation: USGS 3D Elevation Program (public domain).</li><li>Facts: the event's 2026 official rules and website, NPS Hot Springs National Park pages, and the Hot Springs Games research corpus (sources listed in the game's research/town-content.md).</li><li>Courses are compressed real streets; game-only links (racing on the Grand Promenade and the like) are game courses, not real roads.</li></ul></section><section><h3>Made with</h3><ul><li>Art: painted with AI image tools for this game.</li><li>three.js (MIT). Textures painted for this game with Codex; landmark models built with scripted Blender; music and sound synthesized live with WebAudio.</li><li>Menu, race and results text: Jost SemiBold, SIL Open Font License.</li><li>Part of the open-source (MIT) Hot Springs Games collection.</li></ul></section></div>${nav(btn('back', 'Back', 'autofocus data-back'))}`),
   settings: (app) => {
     const s = app.save.settings;
     const opt = (k, val, label, cur) => {
@@ -1099,27 +874,7 @@ ${rivalsHelp()}
       return `<button type="button" class="chip ${cur === val ? 'sel' : ''}" id="${id}" aria-labelledby="s-${k} ${id}" data-act="set" data-k="${k}" data-v="${val}" aria-pressed="${cur === val}">${label}</button>`;
     };
     const row = (k, label, body, cls = 'two') => `<div class="set-row${cls ? ' ' + cls : ''}" role="group" aria-label="${label}"><span id="s-${k}">${label}</span>${body}</div>`;
-    return `
-    <div class="panel settings" role="dialog" aria-label="Settings">
-      <canvas data-pixel="SETTINGS" data-scale="5"></canvas>
-      ${row('res', 'Picture', opt('res', 'native', 'Sharp', s.res) + opt('res', 'crisp', '480p', s.res) + opt('res', 'authentic', 'Retro 240p', s.res), '')}
-      ${row('quality', 'Detail', opt('quality', 'auto', 'Auto', s.quality) + opt('quality', 'low', 'Low', s.quality) + opt('quality', 'medium', 'Medium', s.quality) + opt('quality', 'high', 'High', s.quality), '')}
-      ${row('autoPush', 'Auto-push', opt('autoPush', 'true', 'On', String(s.autoPush)) + opt('autoPush', 'false', 'Off', String(s.autoPush)))}
-      ${row('lefty', 'Touch layout', opt('lefty', 'false', 'Standard', String(s.lefty)) + opt('lefty', 'true', 'Mirrored', String(s.lefty)), 'two touch-only')}
-      ${row('steerAssist', 'Steer assist', opt('steerAssist', 'true', 'On', String(s.steerAssist)) + opt('steerAssist', 'false', 'Off', String(s.steerAssist)))}
-      ${row('hudScale', 'HUD size', [['0.85', 'Small'], ['1', 'Medium'], ['1.15', 'Large']].map(([v, l]) => opt('hudScale', v, l, String(s.hudScale))).join(''))}
-      ${row('sound', 'Sound', opt('sound', 'true', 'On', String(s.sound)) + opt('sound', 'false', 'Off', String(s.sound)))}
-      ${row('volume', 'Volume', [['0.3', 'Quiet'], ['0.6', 'Normal'], ['1', 'Loud']].map(([v, l]) => opt('volume', v, l, s.volume < 0.45 ? '0.3' : s.volume < 0.8 ? '0.6' : '1')).join(''))}
-      ${row('music', 'Music', opt('music', 'true', 'On', String(s.music)) + opt('music', 'false', 'Off', String(s.music)))}
-      ${row('musicVol', 'Music level', [['0.4', 'Low'], ['0.7', 'Medium'], ['1', 'Normal']].map(([v, l]) => opt('musicVol', v, l, s.musicVol < 0.55 ? '0.4' : s.musicVol < 0.85 ? '0.7' : '1')).join(''))}
-      ${row('ambience', 'Ambience', opt('ambience', 'true', 'On', String(s.ambience)) + opt('ambience', 'false', 'Off', String(s.ambience)))}
-      ${s.sound === false && (s.music !== false || s.ambience !== false) ? '<p class="set-note" role="status">Sound is Off, so Music and Ambience are silent too.</p>' : ''}
-      ${row('vibration', 'Vibration', opt('vibration', 'true', 'On', String(s.vibration)) + opt('vibration', 'false', 'Off', String(s.vibration)))}
-      ${row('reducedMotion', 'Motion', opt('reducedMotion', 'false', 'Full', String(app.reducedMotion)) + opt('reducedMotion', 'true', 'Reduced', String(app.reducedMotion)))}
-      <p role="status" id="motion-note"></p>
-      ${row('seenIntro', 'Race tips', opt('seenIntro', 'false', 'Show', String(s.seenIntro)) + opt('seenIntro', 'true', 'Hide', String(s.seenIntro)))}
-      ${row('controls', 'Controls', '<button type="button" class="chip" id="s-controls-go" aria-labelledby="s-controls s-controls-go" data-act="controls">Change keys</button>')}
-      <nav class="menu row">${btn('back', 'Done', 'data-back')}</nav>
-    </div>`;
+    const yn = (k, cur) => opt(k, 'true', 'On', String(cur)) + opt(k, 'false', 'Off', String(cur));
+    return dlg('settings', 'Settings', `${px('SETTINGS')}${row('res', 'Picture', opt('res', 'native', 'Sharp', s.res) + opt('res', 'crisp', '480p', s.res) + opt('res', 'authentic', 'Retro 240p', s.res), '')}${row('quality', 'Detail', opt('quality', 'auto', 'Auto', s.quality) + opt('quality', 'low', 'Low', s.quality) + opt('quality', 'medium', 'Medium', s.quality) + opt('quality', 'high', 'High', s.quality), '')}${row('autoPush', 'Auto-push', yn('autoPush', s.autoPush))}${row('lefty', 'Touch layout', opt('lefty', 'false', 'Standard', String(s.lefty)) + opt('lefty', 'true', 'Mirrored', String(s.lefty)), 'two touch-only')}${row('steerAssist', 'Steer assist', yn('steerAssist', s.steerAssist))}${row('hudScale', 'HUD size', [['0.85', 'Small'], ['1', 'Medium'], ['1.15', 'Large']].map(([v, l]) => opt('hudScale', v, l, String(s.hudScale))).join(''))}${row('sound', 'Sound', yn('sound', s.sound))}${row('volume', 'Volume', [['0.3', 'Quiet'], ['0.6', 'Normal'], ['1', 'Loud']].map(([v, l]) => opt('volume', v, l, s.volume < 0.45 ? '0.3' : s.volume < 0.8 ? '0.6' : '1')).join(''))}${row('music', 'Music', yn('music', s.music))}${row('musicVol', 'Music level', [['0.4', 'Low'], ['0.7', 'Medium'], ['1', 'Normal']].map(([v, l]) => opt('musicVol', v, l, s.musicVol < 0.55 ? '0.4' : s.musicVol < 0.85 ? '0.7' : '1')).join(''))}${row('ambience', 'Ambience', yn('ambience', s.ambience))}${s.sound === false && (s.music !== false || s.ambience !== false) ? '<p class="set-note" role="status">Sound is Off, so Music and Ambience are silent too.</p>' : ''}${row('vibration', 'Vibration', yn('vibration', s.vibration))}${row('reducedMotion', 'Motion', opt('reducedMotion', 'false', 'Full', String(app.reducedMotion)) + opt('reducedMotion', 'true', 'Reduced', String(app.reducedMotion)))}<p role="status" id="motion-note"></p>${row('seenIntro', 'Race tips', opt('seenIntro', 'false', 'Show', String(s.seenIntro)) + opt('seenIntro', 'true', 'Hide', String(s.seenIntro)))}${row('controls', 'Controls', '<button type="button" class="chip" id="s-controls-go" aria-labelledby="s-controls s-controls-go" data-act="controls">Change keys</button>')}${nav(btn('back', 'Done', 'data-back'))}`);
   },
 };

@@ -22,7 +22,7 @@ import { makeRace, stepRace, finishRace, advanceFinish, humanWin, makeWrongWay, 
 import { ITEMS, projectThreat } from './sim/items.js';
 import { assistSteer } from './sim/ai.js';
 import { makeRecorder, record, packGhost, unpackGhost, unpackPar, ghostPose } from './sim/ghost.js';
-import { parOf, medalTimes, medalFor, PAR_LAPS } from './sim/medals.js';
+import { parOf, medalTargets, medalOutcome, PAR_LAPS } from './sim/medals.js';
 import { makeHeat, makeBracket, awards, BADGE_TEAMS } from './sim/rules-real.js';
 import { makeBattle } from './sim/battle.js';
 import { makeRng } from './rng.js';
@@ -568,8 +568,8 @@ export async function startRace(opts = {}, tx) {
   if (A.world) clearAround(A.world, A.fx.booths);
   // Time Trial: record this run; race the saved best as a see-through ghost
   A.rec = A.trialResult = A.dailyResult = null; A.newRecord = false;
-  const mt = o.mode === 'timetrial' && medalTimes(o.track);
-  A.hud.setPar(mt ? mt.gold : null);
+  const mt = o.mode === 'timetrial' && medalTargets(o.track), par0 = o.mode === 'timetrial' ? parOf(o.track) : null;
+  A.hud.setPar(mt ? mt.gold : null, par0 ? par0.total : null);
   if (o.mode === 'timetrial') {
     A.rec = makeRecorder();
     const g = A.save.ghosts[o.track];
@@ -766,8 +766,9 @@ function pauseGoalFor(r, o) {
   }
   const lap = Math.max(1, Math.min(r.laps, me?.lap || 1));
   if (r.mode === 'timetrial') {
-    const mt = medalTimes(r.trackId);
-    return `Time Trial · ${CLASSES.scald.name} · Lap ${lap}/${r.laps}, no items · Beat the staff ghost for Gold${mt ? ' (' + fmtTime(mt.gold) + ')' : ''} (best lap: laps 2–3).`;
+    const mt = medalTargets(r.trackId), par = parOf(r.trackId);
+    const staffNote = par && (!mt || fmtTime(par.total) !== fmtTime(mt.gold)) ? ` · staff ghost ${fmtTime(par.total)}` : '';
+    return `Time Trial · ${CLASSES.scald.name} · Lap ${lap}/${r.laps}, no items · Gold ${mt ? fmtTime(mt.gold) : 'target'}${staffNote} (best lap: laps 2–3).`;
   }
   if (o?.daily) return `Daily Race (${o.daily}) · ${cls} · Lap ${lap}/${r.laps} · Local best by place, then time.`;
   if (r.mode === 'gp') return `Grand Prix · ${cls} · Lap ${lap}/${r.laps} · Finish first for 10 pts (+1 Clean bonus with 10+ gal and all 4 items; not DQ).`;
@@ -1518,9 +1519,9 @@ function settleRace(r) {
         value: { race: +me.finishT.toFixed(3), lap: lap ? +lap.toFixed(3) : null, team: me.team, cls: r.classId },
         ghost: A.rec && A.rec.t.length > 10 ? packGhost(A.rec, { team: me.team, total: +me.finishT.toFixed(3) }) : null };
     }
-    // Time Trial runs of the par length are scored against the par ghost's medal times
-    const trial = record && r.mode === 'timetrial' && r.classId === 'scald' && r.laps === PAR_LAPS && parOf(record.track)
-      ? { track: record.track, race: record.value.race, lap: record.value.lap, medal: medalFor(record.track, record.finishT), ghost: record.ghost } : null;
+    // Time Trial runs of the par length are scored against the par ghost's raw medal predicate
+    const mo = record && r.mode === 'timetrial' && r.classId === 'scald' && r.laps === PAR_LAPS ? medalOutcome(record.track, record.finishT) : null;
+    const trial = mo ? { track: record.track, race: record.value.race, lap: record.value.lap, medal: mo.medal, ghost: record.ghost } : null;
     // the Daily Race is its own board: its fixed field and short length never touch a course's best time
     const daily = A.raceOpts.daily && human?.eligible ? { date: A.raceOpts.daily, track: A.track.id, team: human.team, place: human.place, time: +human.time.toFixed(3) } : null;
     if (daily) record = null;
@@ -1529,7 +1530,8 @@ function settleRace(r) {
     A.scores?.finish(r, A.raceOpts, A.gp);
     const describe = (saved, model) => {
       A.newRecord = !!saved.recordAccepted && (saved.hadBest || r.mode === 'timetrial');
-      A.trialResult = trial ? { ...trial, ghost: undefined, medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, times: medalTimes(trial.track), parLap: parOf(trial.track).lap } : null;
+      A.trialResult = trial ? { ...mo, ...trial, ghost: undefined, finishT: record.finishT, laps: me.lapTimes ? [...me.lapTimes] : null,
+        medalNew: !!saved.medalNew, trialBest: !!saved.trialBest, lapBest: !!saved.lapBest, parLap: parOf(trial.track).lap } : null;
       A.dailyResult = daily ? { ...daily, local: model.daily[daily.date], streak: saved.streak, streakBest: !!saved.streakBest, first: !!saved.dailyFirst, better: !!saved.dailyBest } : null;
     };
     // Score, medal and ghost become observable at the same boundary, and the settled panel opens immediately beside any ceremony.

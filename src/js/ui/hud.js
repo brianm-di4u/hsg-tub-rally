@@ -146,16 +146,19 @@ export class Hud {
     this.mapCache = c;
     this.mapExtent = `${isArena ? 'A' : 'C'}:${x0.toFixed(1)},${x1.toFixed(1)},${z0.toFixed(1)},${z1.toFixed(1)}`;
   }
-  // Time Trial: the gold-medal time (the staff ghost's) under the clock, or nothing in other modes
+  // Time Trial: the reachable gold-medal target under GOLD, with staff ghost kept distinct in accessible text
   // (the top-right tile shows it in place of the position, which is always 1st when racing alone)
-  setPar(secs) {
-    this.par = secs;
-    this.el.parL.textContent = 'GOLD';
-    this.el.parL.hidden = secs == null;
-    this.el.parL.parentNode.classList.toggle('par', secs != null);
-    this.last.place = undefined;
-    this.last.parShow = undefined;
-    this.last.parText = undefined;
+  setPar(secs, staffSecs = null) {
+    this.par = secs; this.parStaff = staffSecs;
+    this.el.parL.textContent = 'GOLD'; this.el.parL.hidden = secs == null;
+    const tile = this.el.parL.parentNode;
+    tile.classList.toggle('par', secs != null);
+    if (secs != null) {
+      const gt = fmtTime(secs), st = staffSecs != null ? fmtTime(staffSecs) : '';
+      tile.setAttribute('role', 'img');
+      tile.setAttribute('aria-label', st && st !== gt ? `Gold target ${gt}, staff ghost ${st}` : `Gold target ${gt}`);
+    } else { tile.removeAttribute?.('role'); tile.removeAttribute?.('aria-label'); }
+    this.last.place = this.last.parShow = this.last.parText = undefined;
   }
   clearCall(keepSr = false) {
     this.callT = 0;

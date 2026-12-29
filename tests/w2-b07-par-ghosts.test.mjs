@@ -1,7 +1,7 @@
 // W2-B07 (W1-S3-05): Time Trial Stock unit-cap par ghosts, medal/display agreement,
 // legacy medal & personal ghost preservation, and Team Select stat bar parity in browser.
 import '../assets/par-ghosts.js';
-import { medalTimes, medalFor, PAR_TEAM } from '../src/js/sim/medals.js';
+import { medalTimes, medalTargets, medalFor, PAR_TEAM } from '../src/js/sim/medals.js';
 import { fmtTime } from '../src/js/ui/hud.js';
 
 const PAR = globalThis.TR_PAR;
@@ -76,11 +76,12 @@ export const tests = [
 
       // 2. Course cards preserve prior medals AND display new Stock unit-cap medal targets
       const mRow = medalTimes('bathhouse-row');
-      const mPark = medalTimes('park-avenue');
+      const gRow = medalTargets('bathhouse-row');
+      const gPark = medalTargets('park-avenue');
       const rowTxt = await t.page.evaluate(() => document.querySelector('.courses [data-id="bathhouse-row"]')?.textContent.replace(/\s+/g, ' ').trim() || '');
       const parkTxt = await t.page.evaluate(() => document.querySelector('.courses [data-id="park-avenue"]')?.textContent.replace(/\s+/g, ' ').trim() || '');
-      const expectedRowTgt = `Gold ${fmtTime(mRow.gold)} · Silver ${fmtTime(mRow.silver)} · Bronze ${fmtTime(mRow.bronze)}`;
-      const expectedParkTgt = `Gold ${fmtTime(mPark.gold)} · Silver ${fmtTime(mPark.silver)} · Bronze ${fmtTime(mPark.bronze)}`;
+      const expectedRowTgt = `Gold ${fmtTime(gRow.gold)} · Silver ${fmtTime(gRow.silver)} · Bronze ${fmtTime(gRow.bronze)}`;
+      const expectedParkTgt = `Gold ${fmtTime(gPark.gold)} · Silver ${fmtTime(gPark.silver)} · Bronze ${fmtTime(gPark.bronze)}`;
       t.expect(rowTxt.includes('Gold') && rowTxt.includes('Best 2:23.40') && rowTxt.includes(expectedRowTgt),
         `Bathhouse Row card keeps prior Gold 2:23.40 and displays new targets "${expectedRowTgt}": ${rowTxt}`);
       t.expect(parkTxt.includes('Silver') && parkTxt.includes('Best 2:30.00') && parkTxt.includes(expectedParkTgt),
