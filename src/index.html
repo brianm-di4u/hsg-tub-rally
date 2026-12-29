@@ -23,17 +23,17 @@
   </div>
   <button type="button" id="t-pause" class="t-pause" aria-label="Pause race">Pause</button>
   <div id="screens" class="screens"></div>
-  <p id="boot-error" class="boot-error" role="alert" hidden></p>
+  <div id="boot-error" class="boot-error ui-status ui-danger" role="alert" hidden><span id="boot-error-msg"></span><button type="button" id="boot-error-reload" class="mbtn ui-util">Reload</button></div>
   <div id="boot-fail" class="boot-fail" role="alert" hidden>
-    <div class="bf-card">
+    <div class="panel bf-card">
       <p class="bf-logo" aria-hidden="true"><span>SPA CITY</span><b>TUB RALLY</b></p>
       <h1>The tubs could not leave the garage</h1>
       <p>Something the game needs did not load. Reload the page to try again.</p>
-      <p id="boot-fail-why" class="bf-why"></p>
-      <button type="button" id="boot-reload" class="mbtn">Reload</button>
+      <p id="boot-fail-why" class="bf-why ui-status ui-danger"></p>
+      <button type="button" id="boot-reload" class="mbtn ui-primary">Reload</button>
     </div>
   </div>
-  <noscript><p class="boot-error">Spa City Tub Rally needs JavaScript and WebGL.</p></noscript>
+  <noscript><div class="boot-fail"><div class="panel bf-card"><p class="bf-logo" aria-hidden="true"><span>SPA CITY</span><b>TUB RALLY</b></p><h1>Spa City Tub Rally</h1><p class="ui-status ui-danger">Spa City Tub Rally needs JavaScript and WebGL.</p></div></div></noscript>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

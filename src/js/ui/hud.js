@@ -63,6 +63,7 @@ export function pauseSnapshot(race, opts, warnEdge = '') {
   return parts.join(' · ');
 }
 
+const HUD_FONT = '"Jost", "Trebuchet MS", sans-serif';
 export class Hud {
   constructor(root) {
     this.root = root;
@@ -78,12 +79,16 @@ export class Hud {
     const q = (s) => root.querySelector(s);
     this.el = { itemStatus: q('#item-status'), effects: q('.hud-effects'), waterStatus: q('#water-status'), use: document.getElementById('t-item'), warn: q('.hud-warn'), lap: q('.hud-lap'), time: q('.hud-time'), timeC: q('.hud-timec'), place: q('.hud-place'), water: q('.hud-water'), amount: q('.hud-volume b'), pips: q('.hud-pips'), map: q('.hud-map'), count: q('.hud-count'), call: q('.hud-call'), fact: q('.hud-fact'), start: q('.hud-start'), lm: q('.hud-lm'), skipB: q('.hud-skip'), iname: q('.item-name'), icon: q('.item-icon'), tk: q('.tk-n'), tkL: q('.tk-l'), parL: q('.hud-par'), sr: q('#hud-sr'), item: q('.hud-item'), task: q('.hud-task'), tname: q('.t-name'), thow: q('.t-how'), timeLeft: q('.t-time'), tsr: q('.t-sr'), tmeter: q('.t-meter') };
     this.el.pips.innerHTML = Object.keys(ITEM_ICONS).map((k) => `<span class="pip pip-${k}" title="${ITEM_NAMES[k]}"><i></i><em>${ITEM_LABELS[k]}</em></span>`).join('');
-    this.last = {};
-    this.lastSr = '';
-    this.callT = 0;
-    this.fact = '';
-    this.mapCache = null;
-    this.wrongWay = false;
+    this.last = {}; this.lastSr = ''; this.callT = 0; this.fact = ''; this.mapCache = null; this.wrongWay = false;
+    this.fontRepaints = 0; this._fontDone = false; this._wArgs = null; this._iArgs = null;
+    if (typeof document !== 'undefined' && document.fonts?.ready) document.fonts.ready.then(() => this.invalidateFonts());
+  }
+  invalidateFonts() {
+    if (this._fontDone) return;
+    this._fontDone = true; this.fontRepaints++;
+    this.last.water = undefined; this.last.item = undefined;
+    if (this._wArgs) this.drawWater(...this._wArgs);
+    if (this._iArgs) this.drawItem(...this._iArgs);
   }
   // a mirrored race flips the minimap with the picture (the course map is drawn again from the track)
   setMirror(on) {
@@ -481,6 +486,7 @@ export class Hud {
     g.strokeStyle = '#FFF6C8'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2);
   }
   drawWater(w, tilt, spilling, low, arena, label, refilling = false, arenaOut = false, arenaLow = false) {
+    this._wArgs = [w, tilt, spilling, low, arena, label, refilling, arenaOut, arenaLow];
     const c = this.el.water, g = c.getContext('2d'), W = c.width, H = c.height;
     g.clearRect(0, 0, W, H);
     const fill = w.cap ? Math.max(0, Math.min(1, w.gal / w.cap)) : 0;
@@ -521,18 +527,19 @@ export class Hud {
       g.setLineDash([5, 3]); g.strokeStyle = '#FFF6C8'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0 + 4, ly); g.lineTo(x1 - 4, ly); g.stroke(); g.setLineDash([]);
       // the 10-gallon mark on its own dark tile inside the gauge, large enough to read at a glance on a phone
       g.fillStyle = '#2A1A10'; g.beginPath(); g.roundRect(x1 - 30, ly - 9, 24, 18, 4); g.fill();
-      g.fillStyle = '#FFF6C8'; g.font = 'bold 14px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('10', x1 - 18, ly + 5); g.textAlign = 'left';
+      g.fillStyle = '#FFF6C8'; g.font = '600 13px ' + HUD_FONT; g.textAlign = 'center'; g.fillText('10', x1 - 18, ly + 5); g.textAlign = 'left';
     }
     for (const fx of [x0 + 22, x1 - 22]) { g.fillStyle = '#C9A24A'; g.fillRect(fx - 4, bot, 8, 7); }
     if (refilling) {
       g.fillStyle = '#102339'; g.strokeStyle = '#71DDF0'; g.lineWidth = 1.5;
       g.beginPath(); g.roundRect(W / 2 - 42, 1, 84, 15, 4); g.fill(); g.stroke();
-      g.fillStyle = '#E9FBFF'; g.font = 'bold 11px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('▲ +WATER', W / 2, 12); g.textAlign = 'left';
-    } else if (spilling) { g.fillStyle = '#FF9A8C'; g.font = 'bold 12px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('SPILLING', W / 2, 14); }
-    g.fillStyle = '#FFFFFF'; g.font = (label.length > 9 ? '600 17px' : '600 20px') + ' Jost, sans-serif'; g.textAlign = 'center';
+      g.fillStyle = '#E9FBFF'; g.font = '600 11px ' + HUD_FONT; g.textAlign = 'center'; g.fillText('▲ +WATER', W / 2, 12); g.textAlign = 'left';
+    } else if (spilling) { g.fillStyle = '#FF9A8C'; g.font = '600 12px ' + HUD_FONT; g.textAlign = 'center'; g.fillText('SPILLING', W / 2, 14); }
+    g.fillStyle = '#FFFFFF'; g.font = (label.length > 9 ? '600 17px ' : '600 20px ') + HUD_FONT; g.textAlign = 'center';
     g.fillText(label, W / 2, H - 5); g.textAlign = 'left';
   }
   drawItem(id, n, shield = 0) {
+    this._iArgs = [id, n, shield];
     const g = this.el.icon.getContext('2d');
     g.clearRect(0, 0, 48, 48);
     this.el.item.classList.toggle('has', !!id);
@@ -541,7 +548,7 @@ export class Hud {
     this.el.iname.textContent = id && ITEMS[id] ? ITEMS[id].name : '';
     if (!id) return;
     drawItemIcon(g, id, 24, 24, 18, id === 'loofah' && shield > 0 ? shield : 0);
-    if (n > 1 || id === 'jet3' || (id === 'loofah' && shield > 0)) { g.fillStyle = '#1A1410'; g.beginPath(); g.roundRect(26, 30, 22, 18, 5); g.fill(); g.fillStyle = '#FFFFFF'; g.font = 'bold 15px system-ui'; g.textAlign = 'center'; g.fillText('×' + n, 37, 44); g.textAlign = 'left'; }
+    if (n > 1 || id === 'jet3' || (id === 'loofah' && shield > 0)) { g.fillStyle = '#1A1410'; g.beginPath(); g.roundRect(26, 30, 22, 18, 5); g.fill(); g.fillStyle = '#FFFFFF'; g.font = '600 14px ' + HUD_FONT; g.textAlign = 'center'; g.fillText('×' + n, 37, 44); g.textAlign = 'left'; }
   }
   drawMap(race, me) {
     if (!this.mapCache) return;

@@ -184,7 +184,7 @@ export function connectScores(win, screens, hooks = {}) {
       const nav = root.querySelector('.menu.row');
       if (!nav || root.querySelector('[data-score]')) return;
       const b = win.document.createElement(direct ? 'a' : 'button');
-      b.className = 'mbtn';
+      b.className = 'mbtn ui-util';
       b.dataset.score = open ? 'open' : 'share';
       b.textContent = open ? 'High Scores' : 'Share Score';
       if (direct) {

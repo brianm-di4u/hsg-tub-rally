@@ -244,8 +244,15 @@ export const ensureTeach = cachedLoad('assets/teach.js', () => !!(tch()?.control
 const controlsScreen = (d = {}) => { App.capture = d.capture || null; show('controls', d); };
 
 function showGlNotice(text) {
-  const e = $('#boot-error');
-  if (e) { e.textContent = text; e.hidden = !text; }
+  const e = $('#boot-error'), m = $('#boot-error-msg'), b = $('#boot-error-reload');
+  if (!e) return;
+  if (m) m.textContent = text; else e.textContent = text;
+  if (b) b.onclick = () => location.reload();
+  e.hidden = !text;
+  if (text && b && !App.hostHold) {
+    if (!App.pendingFocus && document.activeElement && document.activeElement !== b && sr()?.contains(document.activeElement)) App.pendingFocus = document.activeElement;
+    foc(b);
+  }
 }
 
 // What the player is told when progress cannot be kept, by cause.
@@ -370,7 +377,7 @@ let txQ = 0, txA = null, arm = null, sn = null, fail = null;
 const live = (id) => id === txQ, foc = (e) => e?.focus({ preventScroll: true }), sr = () => App.screens?.root, qs = (s) => sr()?.querySelector(s), curS = () => App.screens?.cur, show = (n, d) => App.screens.show(n, d), fl = (...a) => App.hud.flash(...a), tch = () => window.TR_TEACH;
 const host = () => qs('.sheet,.team-grid,.title-wrap .menu') || sr()?.firstElementChild || sr();
 const el = (t, c, txt, a, fn) => { const e = document.createElement(t); if (c) e.className = c; if (txt) e.textContent = txt; for (const k in a) e.setAttribute(k, a[k]); if (fn) { e.type = 'button'; e.onclick = fn; } return e; };
-const mk = (t, a, fn) => el('button', 'mbtn', t, a, fn);
+const mk = (t, a, fn, c = '') => el('button', c ? 'mbtn ' + c : 'mbtn', t, a, fn);
 const beg = () => { const tx = { id: ++txQ, d: 0, localOnly: !!App.debugAction }; txA = tx; App.loading++; sr()?.firstElementChild?.setAttribute('aria-busy', 'true'); return tx; };
 const end = (tx) => { if (!tx || tx.d) return; tx.d = 1; App.loading = Math.max(0, App.loading - 1); if (txA === tx) { txA = null; sr()?.firstElementChild?.removeAttribute('aria-busy'); } };
 const cancelTx = () => { txQ++; end(txA); App.transition = null; };
@@ -379,11 +386,11 @@ function errUI(f, d, retry) {
   fail = retry;
   if (!sr() || !curS()) return;
   qs('[data-load-error]')?.remove();
-  const b = el('div', 'sub long', '', { 'data-load-error': '', role: 'alert' }), a = el('div', 'status-actions');
+  const b = el('div', 'sub long ui-status ui-danger', '', { 'data-load-error': '', role: 'alert' }), a = el('div', 'status-actions');
   const r = mk('Retry', { 'data-act': 'retryLoad', 'data-load-retry': '' }, () => (App.screens.intent('accept', r), onMenu('retryLoad')));
   a.append(r);
   if (!qs('[data-back],[data-act="quitCup"],[data-act="quit"]')) {
-    const bk = mk('Back', { 'data-act': 'back', 'data-back': '' }, () => (App.screens.intent('back', bk), onMenu('back')));
+    const bk = mk('Back', { 'data-act': 'back', 'data-back': '' }, () => (App.screens.intent('back', bk), onMenu('back')), 'ui-util');
     a.append(bk);
   }
   b.append(el('span', '', `${f} could not be loaded. ${d}`, { 'data-load-msg': '' }), a);
@@ -882,18 +889,18 @@ function renderSaveStatus(focus) {
     if (A.newerTold || (A.newerScreen && A.newerScreen !== cur)) return (A.newerTold = true, old?.remove());
     A.newerScreen = cur;
   }
-  const p = el('p', 'sub long', '', { 'data-save-status': '', role: 'status' }), sp = el('span', '', text, { 'data-save-text': '' });
+  const p = el('p', 'sub long ui-status' + (A.saveProblem === 'damaged' ? ' ui-danger' : ''), '', { 'data-save-status': '', role: 'status' }), sp = el('span', '', text, { 'data-save-text': '' });
   p.append(sp);
   const exp = A.saveProblem === 'damaged' && sn?.ar !== false ? (typeof sn?.exp === 'string' ? sn.exp : damagedSave()) : null;
   let btn;
   if (typeof exp === 'string') {
     p.dataset.saveExpected = exp;
     const clr = () => p.querySelectorAll('.status-actions,button').forEach((e) => e.remove());
-    const idle = (rf) => { clr(); sp.textContent = text; btn = mk('Reset saved data', { 'data-save-reset': '' }, () => { if (!arm?.b) { App.screens.intent('accept', btn); armUI(); } }); p.append(' ', btn); if (rf) foc(btn); };
+    const idle = (rf) => { clr(); sp.textContent = text; btn = mk('Reset saved data', { 'data-save-reset': '' }, () => { if (!arm?.b) { App.screens.intent('accept', btn); armUI(); } }, 'ui-danger'); p.append(' ', btn); if (rf) foc(btn); };
     const armUI = () => {
       clr(); sp.textContent = 'Back up the damaged save and start fresh with this tab’s changes?';
-      const ok = mk('Confirm reset', { 'data-save-confirm': '', 'data-armed': '1' }, () => { if (arm?.el === p && !arm.b) { arm.b = 1; App.screens.intent('accept', ok); onMenu('resetSave', { expected: exp }); } });
-      const cn = mk('Cancel', { 'data-save-cancel': '' }, () => { App.screens.intent('back', cn); disarmResetSave(true); });
+      const ok = mk('Confirm reset', { 'data-save-confirm': '', 'data-armed': '1' }, () => { if (arm?.el === p && !arm.b) { arm.b = 1; App.screens.intent('accept', ok); onMenu('resetSave', { expected: exp }); } }, 'ui-danger');
+      const cn = mk('Cancel', { 'data-save-cancel': '' }, () => { App.screens.intent('back', cn); disarmResetSave(true); }, 'ui-util');
       const row = el('span', 'status-actions'); row.append(ok, cn);
       p.append(row); arm = { el: p, exp, b: 0, r: (rf) => p.isConnected && idle(rf) }; foc(ok);
     };
@@ -1813,14 +1820,20 @@ function drawAttract(dt) {
   if (App.sky) App.sky.position.copy(cam.position).setY(0);
 }
 
-// S6-20: a start that fails (a pack that would not load) shows a card with a Reload button, not a bare line over a blank page
+// S6-20 / W5-S2-04: a start that fails shows a shared-plate card with a plain-language reason and Reload, keeping raw paths in console
+export function bootReason(e) {
+  const m = String(e?.message || e || '');
+  if (/webgl|context|gpu|shader|renderer/i.test(m)) return 'graphics could not start in this browser.';
+  if (/could not load|track|pack|script|load|fetch|network|404/i.test(m)) return 'a required game file did not finish loading.';
+  return 'an unexpected startup problem occurred.';
+}
 function bootFailed(e) {
   console.error(e);
   const card = document.querySelector('#boot-fail');
   if (!card) return;
   const why = card.querySelector('#boot-fail-why'), again = card.querySelector('#boot-reload');
-  if (why) why.textContent = 'Could not start: ' + (e && e.message ? e.message : e);
-  if (again) again.addEventListener('click', () => location.reload());
+  if (why) why.textContent = 'Could not start: ' + bootReason(e);
+  if (again) again.onclick = () => location.reload();
   card.hidden = false;
   if (again) again.focus();
 }

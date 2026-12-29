@@ -77,7 +77,7 @@
   function dom(h) {
     if (T.el && T.el.isConnected) return;
     T.el = document.createElement('div'); T.el.className = 'hud-tip'; T.el.hidden = true;
-    T.el.innerHTML = '<span></span><button type="button">Skip tips</button>';
+    T.el.innerHTML = '<span></span><button type="button" class="ui-util">Skip tips</button>';
     h.root.appendChild(T.el);
     T.txt = T.el.firstChild;
     T.el.lastChild.addEventListener('click', () => G.TR_TEACH.tipSkip());
@@ -156,7 +156,7 @@
       <canvas data-pixel="CONTROLS" data-scale="5"></canvas>
       <p class="sub" role="status">${sub}</p>${rows}
       <p class="fineprint">Pause stays on Esc and P. Gamepad and touch controls are fixed.</p>
-      <nav class="menu row"><button type="button" class="mbtn" data-act="rebindReset">Reset keys</button><button type="button" class="mbtn" data-act="settings" data-back>Done</button></nav>
+      <nav class="menu row"><button type="button" class="mbtn ui-danger" data-act="rebindReset">Reset keys</button><button type="button" class="mbtn ui-util" data-act="settings" data-back>Done</button></nav>
     </div>`;
     },
     // a key press while a control waits to be rebound; always consumed. show(data) redraws the Controls screen.

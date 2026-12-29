@@ -252,11 +252,17 @@
 
   // ------------------------------------------------------------------ the podium
   const STEP = [{ h: 1.5, top: 0xF2C230, side: 0xC99A1C }, { h: 1.0, top: 0xCFD8DE, side: 0x9AA6AE }, { h: 0.62, top: 0xC98A4B, side: 0x9A6532 }];
+  const POD_FONT = '600 50px "Jost", "Trebuchet MS", sans-serif';
+  function paintNum(c, n) {
+    const x = c.getContext('2d');
+    x.clearRect?.(0, 0, 64, 64);
+    x.font = POD_FONT; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.lineWidth = 7; x.strokeStyle = '#1E1B18'; x.strokeText(String(n), 32, 35); x.fillStyle = '#FFF6C8'; x.fillText(String(n), 32, 35);
+  }
   function numberTexture(n) {
     const c = document.createElement('canvas'); c.width = c.height = 64;
-    const x = c.getContext('2d'); x.font = '900 52px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.lineWidth = 8; x.strokeStyle = '#1E1B18'; x.strokeText(String(n), 32, 36); x.fillStyle = '#FFF6C8'; x.fillText(String(n), 32, 36);
-    const t = new T.CanvasTexture(c); t.colorSpace = T.NoColorSpace; return t;
+    paintNum(c, n);
+    const t = new T.CanvasTexture(c); t.colorSpace = T.NoColorSpace; t._c = c; t._n = n; return t;
   }
   function blockGeo(w, d, h, base, topC, sideC) {
     const g = new T.BoxGeometry(w, h, d), col = new Float32Array(g.attributes.position.count * 3), C = new T.Color();
@@ -312,10 +318,16 @@
     }
     App.renderer.scene.add(group);
     document.body.dataset.podium = '1';
-    const P = { race: r, group, views, mats, geos, tex, t: 0, ctr, gy, fwd, c, W, acc: 0, places: top.map((x) => x.place), done: false, el: null, rect: null, vw: 0, vh: 0, reads: 0, dirty: true, ro: null, onR: () => { if (S.pod === P) refitPodium(); } };
+    const P = { race: r, group, views, mats, geos, tex, t: 0, ctr, gy, fwd, c, W, acc: 0, places: top.map((x) => x.place), done: false, el: null, rect: null, vw: 0, vh: 0, reads: 0, dirty: true, ro: null, fontDone: false, fontRepaints: 0, onR: () => { if (S.pod === P) refitPodium(); } };
     S.pod = P; readRect(P);
     if (P.el && typeof ResizeObserver === 'function') { P.ro = new ResizeObserver(P.onR); P.ro.observe(P.el); }
-    addEventListener('resize', P.onR); addEventListener('orientationchange', P.onR); document.fonts?.ready?.then(P.onR);
+    addEventListener('resize', P.onR); addEventListener('orientationchange', P.onR);
+    document.fonts?.ready?.then(() => {
+      if (S.pod !== P || P.fontDone) return;
+      P.fontDone = true; P.fontRepaints++;
+      P.tex.forEach((t) => { paintNum(t._c, t._n); t.needsUpdate = true; });
+      P.onR();
+    });
     for (const v of views) v.view.shadow.visible = true;
     const first = views[0];
     if (App.fx) App.fx.clearRace();
@@ -417,7 +429,7 @@
         cloudsOn: !!S.clouds, cloudSpin: S.clouds ? S.clouds.spin : 0, birdsOn: !!(S.birds && S.birds.mesh.visible),
         crowd: S.crowd ? { n: S.crowd.n, up: S.crowd.up } : null,
         ceremony: S.cere ? { t: S.cere.t, place: S.cere.place, beads: S.cere.beads } : null,
-        podium: S.pod ? { places: S.pod.places, teams: S.pod.views.map((v) => v.team), t: S.pod.t, rectReads: S.pod.reads } : null,
+        podium: S.pod ? { places: S.pod.places, teams: S.pod.views.map((v) => v.team), t: S.pod.t, rectReads: S.pod.reads, fontRepaints: S.pod.fontRepaints || 0, numFont: POD_FONT } : null,
       };
     },
     banners: BANNERS,
