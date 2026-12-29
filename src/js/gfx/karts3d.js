@@ -17,6 +17,7 @@ import { OWNERS, tagOwner, disposeOnce, disposeTree } from './dispose.js';
 import { TEAM_BY_ID, TEAMS, DIVISIONS } from '../data/teams.js';
 
 const { sin, cos, abs, min, max, hypot, atan2, sign, sqrt, floor, acos, PI } = Math;
+const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 // part indices
 const PLAYER_GOLD = '#FFC92E';
 const BODY = 0, WHEEL = [1, 2, 3, 4], FLAG = 5, DUCK = 6, CAP_T = 7, CAP_H = 8, CAP_LA = 9, CAP_RA = 10, WATER = 23;
@@ -66,19 +67,19 @@ export function solveWaterPose(bowl, w, sl, arena, out, ripple = 0) {
   const raw = w?.gal ?? 0, cap = w?.cap || 0;
   const live = !out && raw > 0.01 && !(arena && raw <= 0.2);
   if (!live) return { live: false, y: bowl.floor, rx: 0, rz: 0, sx: 0.0001, sz: 0.0001, maxY: bowl.floor, minY: bowl.floor };
-  const fill = cap ? max(0, min(1, raw / cap)) : 0;
+  const fill = cap ? cl(raw / cap, 0, 1) : 0;
   const wy = bowl.minY + (bowl.fullY - bowl.minY) * fill;
   const hi = max(0, bowl.rim - wy), lo = max(0, wy - bowl.floor);
-  const y = wy + max(-lo * 0.25, min(hi * 0.25, ripple));
+  const y = wy + cl(ripple, -lo * 0.25, hi * 0.25);
   const avail = max(0, min(bowl.rim - y, y - bowl.floor) - 0.004);
   const wallT = (h) => {
-    const t = max(0, min(1, (h - bowl.floor) / max(0.01, bowl.rim - bowl.floor)));
+    const t = cl((h - bowl.floor) / max(0.01, bowl.rim - bowl.floor), 0, 1);
     return bowl.linear ? t : 1 - (1 - t) * (1 - t);
   };
   let taper = wallT(y);
   let rx = bowl.rx0 + (bowl.rx1 - bowl.rx0) * taper, rz = bowl.rz0 + (bowl.rz1 - bowl.rz0) * taper;
-  let wx = max(-0.34, min(0.34, -(w?.tf || 0) * 1.8 + (sl?.[0] || 0)));
-  let wz = max(-0.34, min(0.34, (w?.tr || 0) * 1.8 + (sl?.[2] || 0)));
+  let wx = cl(-(w?.tf || 0) * 1.8 + (sl?.[0] || 0), -0.34, 0.34);
+  let wz = cl((w?.tr || 0) * 1.8 + (sl?.[2] || 0), -0.34, 0.34);
   const peak = (a, b, rX, rZ) => abs(rZ * sin(a)) + abs(rX * cos(a) * sin(b));
   let exc = peak(wx, wz, rx, rz);
   if (exc > avail && exc > 1e-6) {
@@ -189,67 +190,68 @@ function loft(g, rings, seg, col, outward = true) {
 }
 
 function hatGeo(g, style, col, trim, y, D) {
-  const C = hex(col), Tm = hex(trim), s = D.seg, s1 = D.head > D.seg ? s + 1 : s, cy = D.cyl, st = D.stud, black = hex(PAL.black), white = hex(PAL.white);
+  const C = hex(col), Tm = hex(trim), s = D.seg, s1 = D.head > s ? s + 1 : s, s0 = min(1, s), cy = D.cyl, st = D.stud, bk = hex(PAL.black), wh = hex(PAL.white);
+  const B = (a, b, c, r, q = s) => g.rbox(a, b, c, r, q), Y = (a, r, h, c, o, n = cy) => g.scyl(a, r, h, n, c, o);
   const stud = (yy, c = C) => { if (st) g.stud([0, yy, 0], 0.07, 0.035, st, c); };
   switch (style) {
     // firefighter: dome, long back brim, front shield
     case 'helmet':
-      g.rbox([-0.18, y - 0.02, -0.17], [0.18, y + 0.16, 0.17], C, 0.09, s1);
-      g.rbox([-0.2, y - 0.03, -0.32], [0.2, y + 0.01, -0.1], C, 0.015, s);
-      g.rbox([-0.06, y + 0.0, 0.15], [0.06, y + 0.13, 0.19], Tm, 0.015, s);
+      B([-0.18, y - 0.02, -0.17], [0.18, y + 0.16, 0.17], C, 0.09, s1);
+      B([-0.2, y - 0.03, -0.32], [0.2, y + 0.01, -0.1], C, 0.015);
+      B([-0.06, y, 0.15], [0.06, y + 0.13, 0.19], Tm, 0.015);
       stud(y + 0.16); break;
     case 'turban':
-      g.rbox([-0.17, y - 0.04, -0.16], [0.17, y + 0.14, 0.16], C, 0.08, s1);
-      g.rbox([-0.05, y + 0.1, 0.08], [0.05, y + 0.2, 0.17], Tm, 0.03, s); break;
+      B([-0.17, y - 0.04, -0.16], [0.17, y + 0.14, 0.16], C, 0.08, s1);
+      B([-0.05, y + 0.1, 0.08], [0.05, y + 0.2, 0.17], Tm, 0.03); break;
     case 'fedora':
-      g.scyl([0, y - 0.01, 0], 0.27, 0.03, cy, C);
-      g.rbox([-0.15, y + 0.02, -0.14], [0.15, y + 0.19, 0.14], C, 0.05, s);
-      g.rbox([-0.155, y + 0.02, -0.145], [0.155, y + 0.06, 0.145], Tm, 0.015, s); break;
+      Y([0, y - 0.01, 0], 0.27, 0.03, C);
+      B([-0.15, y + 0.02, -0.14], [0.15, y + 0.19, 0.14], C, 0.05);
+      B([-0.155, y + 0.02, -0.145], [0.155, y + 0.06, 0.145], Tm, 0.015); break;
     // gator: cap with a long snout and teeth
     case 'snout':
-      g.rbox([-0.17, y - 0.03, -0.16], [0.17, y + 0.12, 0.16], C, 0.07, s1);
-      g.rbox([-0.09, y - 0.06, 0.1], [0.09, y + 0.03, 0.44], C, 0.035, s);
-      for (const x of [-0.07, 0.07]) g.rbox([x - 0.02, y - 0.09, 0.3], [x + 0.02, y - 0.05, 0.4], white, 0.01, min(1, s));
-      for (const x of [-0.05, 0.05]) g.rbox([x - 0.025, y + 0.1, 0.06], [x + 0.025, y + 0.15, 0.11], black, 0.02, min(1, s)); break;
+      B([-0.17, y - 0.03, -0.16], [0.17, y + 0.12, 0.16], C, 0.07, s1);
+      B([-0.09, y - 0.06, 0.1], [0.09, y + 0.03, 0.44], C, 0.035);
+      for (const x of [-0.07, 0.07]) B([x - 0.02, y - 0.09, 0.3], [x + 0.02, y - 0.05, 0.4], wh, 0.01, s0);
+      for (const x of [-0.05, 0.05]) B([x - 0.025, y + 0.1, 0.06], [x + 0.025, y + 0.15, 0.11], bk, 0.02, s0); break;
     // police cap: crown, black visor, badge
     case 'peaked':
-      g.scyl([0, y - 0.02, 0], 0.17, 0.13, cy, C, { r1: 0.19 });
-      g.rbox([-0.15, y - 0.01, 0.08], [0.15, y + 0.02, 0.28], black, 0.015, s);
-      g.rbox([-0.03, y + 0.04, 0.17], [0.03, y + 0.09, 0.2], hex(PAL.yellow), 0.01, min(1, s));
+      Y([0, y - 0.02, 0], 0.17, 0.13, C, { r1: 0.19 });
+      B([-0.15, y - 0.01, 0.08], [0.15, y + 0.02, 0.28], bk, 0.015);
+      B([-0.03, y + 0.04, 0.17], [0.03, y + 0.09, 0.2], hex(PAL.yellow), 0.01, s0);
       stud(y + 0.11); break;
     case 'bike-helmet':
-      g.rbox([-0.19, y - 0.02, -0.22], [0.19, y + 0.15, 0.2], C, 0.09, s1);
-      g.rbox([-0.03, y + 0.12, -0.2], [0.03, y + 0.19, 0.18], Tm, 0.02, s); break;
+      B([-0.19, y - 0.02, -0.22], [0.19, y + 0.15, 0.2], C, 0.09, s1);
+      B([-0.03, y + 0.12, -0.2], [0.03, y + 0.19, 0.18], Tm, 0.02); break;
     case 'antenna':
-      g.scyl([0, y - 0.03, 0], 0.17, 0.07, cy, C);
-      for (const sx of [-1, 1]) { g.scyl([0.08 * sx, y + 0.04, 0], 0.015, 0.3, max(6, cy >> 1), C); g.rbox([0.08 * sx - 0.06, y + 0.32, -0.06], [0.08 * sx + 0.06, y + 0.44, 0.06], Tm, 0.05, s); } break;
+      Y([0, y - 0.03, 0], 0.17, 0.07, C);
+      for (const sx of [-1, 1]) { Y([0.08 * sx, y + 0.04, 0], 0.015, 0.3, C, undefined, max(6, cy >> 1)); B([0.08 * sx - 0.06, y + 0.32, -0.06], [0.08 * sx + 0.06, y + 0.44, 0.06], Tm, 0.05); } break;
     case 'jockey':
-      g.rbox([-0.17, y - 0.03, -0.16], [0.17, y + 0.13, 0.16], C, 0.08, s1);
-      g.rbox([-0.14, y - 0.01, 0.1], [0.14, y + 0.02, 0.28], C, 0.015, s);
+      B([-0.17, y - 0.03, -0.16], [0.17, y + 0.13, 0.16], C, 0.08, s1);
+      B([-0.14, y - 0.01, 0.1], [0.14, y + 0.02, 0.28], C, 0.015);
       stud(y + 0.13, Tm); break;
     // ranger campaign hat: wide flat brim, pinched crown
     case 'flat-brim':
-      g.scyl([0, y - 0.01, 0], 0.31, 0.025, cy, C);
-      g.scyl([0, y + 0.01, 0], 0.15, 0.19, cy, C, { r1: 0.07 });
-      g.scyl([0, y + 0.01, 0], 0.152, 0.035, cy, Tm, { noTop: true }); break;
+      Y([0, y - 0.01, 0], 0.31, 0.025, C);
+      Y([0, y + 0.01, 0], 0.15, 0.19, C, { r1: 0.07 });
+      Y([0, y + 0.01, 0], 0.152, 0.035, Tm, { noTop: true }); break;
     // wide brim curling up, creased crown
     case 'cowboy':
-      g.scyl([0, y - 0.01, 0], 0.32, 0.03, cy, C);
-      for (const sx of [-1, 1]) g.rbox([0.24 * sx - 0.07, y + 0.01, -0.12], [0.24 * sx + 0.07, y + 0.08, 0.12], C, 0.03, s);
-      g.rbox([-0.14, y + 0.01, -0.13], [0.14, y + 0.21, 0.13], C, 0.06, s);
-      g.rbox([-0.03, y + 0.17, -0.13], [0.03, y + 0.22, 0.13], mul(C, 0.8), 0.02, min(1, s)); break;
+      Y([0, y - 0.01, 0], 0.32, 0.03, C);
+      for (const sx of [-1, 1]) B([0.24 * sx - 0.07, y + 0.01, -0.12], [0.24 * sx + 0.07, y + 0.08, 0.12], C, 0.03);
+      B([-0.14, y + 0.01, -0.13], [0.14, y + 0.21, 0.13], C, 0.06);
+      B([-0.03, y + 0.17, -0.13], [0.03, y + 0.22, 0.13], mul(C, 0.8), 0.02, s0); break;
     // flamingo: cap with a dark hooked beak
     case 'beak':
-      g.rbox([-0.17, y - 0.03, -0.16], [0.17, y + 0.13, 0.16], C, 0.08, s1);
-      g.rbox([-0.05, y - 0.04, 0.12], [0.05, y + 0.04, 0.34], hex(PAL.black), 0.025, s);
-      g.rbox([-0.04, y - 0.1, 0.28], [0.04, y - 0.02, 0.36], hex(PAL.black), 0.02, min(1, s)); break;
+      B([-0.17, y - 0.03, -0.16], [0.17, y + 0.13, 0.16], C, 0.08, s1);
+      B([-0.05, y - 0.04, 0.12], [0.05, y + 0.04, 0.34], bk, 0.025);
+      B([-0.04, y - 0.1, 0.28], [0.04, y - 0.02, 0.36], bk, 0.02, s0); break;
     // ninja: band round the head, knot tails behind
     case 'headband':
-      g.scyl([0, y - 0.1, 0], 0.168, 0.07, cy, C, { noTop: true });
-      g.rbox([-0.03, y - 0.1, -0.3], [0.03, y - 0.03, -0.16], C, 0.015, s);
-      g.rbox([0.02, y - 0.16, -0.32], [0.07, y - 0.09, -0.2], C, 0.015, s); break;
+      Y([0, y - 0.1, 0], 0.168, 0.07, C, { noTop: true });
+      B([-0.03, y - 0.1, -0.3], [0.03, y - 0.03, -0.16], C, 0.015);
+      B([0.02, y - 0.16, -0.32], [0.07, y - 0.09, -0.2], C, 0.015); break;
     default:
-      g.rbox([-0.17, y - 0.03, -0.16], [0.17, y + 0.1, 0.16], C, 0.06, s);
+      B([-0.17, y - 0.03, -0.16], [0.17, y + 0.1, 0.16], C, 0.06);
   }
 }
 
@@ -597,7 +599,7 @@ export class KartView {
       this.mesh.userData.depthGeo = this.farGeo;
     }
     this.wheelA = 0; this.roll = 0; this.pitch = 0; this.driftVis = 0; this.circleA = 0;
-    this.wasAir = false; this.landT = 0;
+    this.wasAir = false; this.airVy = 0; this.landT = 0; this.landDur = 0.085; this.landAmp = 0;
     this.cargoMask = -1;
     // smoothed acceleration; water spring [x, vx, z, vz]
     this.vPrev = null; this.acc = 0; this.slosh = [0, 0, 0, 0];
@@ -605,7 +607,8 @@ export class KartView {
     this.feet = new Float32Array(12);
     this.footMeta = new Float32Array(16);
     this.footCache = [0, 1, 2, 3].map(() => ({ tr: null, x: 1e9, z: 1e9, s: -1, h: 0, nx: 0, ny: 1, nz: 0 }));
-    this.tmp = { m: new THREE.Matrix4(), inv: new THREE.Matrix4(), q: new THREE.Quaternion(), qa: new THREE.Quaternion(), e: new THREE.Euler(), ea: new THREE.Euler(), v: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3(), s: new THREE.Vector3(1, 1, 1), body: new THREE.Quaternion(), spin: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) };
+    const M4 = THREE.Matrix4, Q = THREE.Quaternion, E = THREE.Euler, V = THREE.Vector3;
+    this.tmp = { m: new M4(), inv: new M4(), q: new Q(), qa: new Q(), e: new E(), ea: new E(), v: new V(), v2: new V(), v3: new V(), s: new V(1, 1, 1), body: new Q(), spin: new Q(), up: new V(0, 1, 0) };
     // soft contact shadow + team/player ground ring (and player outline) combined in one anti-aliased quad draw
     const sg = tagOwner(new THREE.PlaneGeometry(2, 2), OWNERS.VIEW);
     sg.rotateX(-PI / 2);
@@ -718,101 +721,89 @@ gl_FragColor=vec4(col,uA);
   }
   // k: kart sim state (interpolated pose passed separately), dt: frame time
   update(k, pose, dt, time, reduced = false, track = null) {
-    const { x, y, z, yaw } = pose;
-    const v = k.vf;
+    const { x, y, z, yaw } = pose, v = k.vf, tm = this.tmp;
     // acceleration from the change in speed, smoothed (the sim steps at its own rate, so frame to frame it jumps)
-    if (dt > 0) { const a = this.vPrev === null ? 0 : (v - this.vPrev) / dt; this.vPrev = v; this.acc += (max(-40, min(40, a)) - this.acc) * min(1, dt * 5); }
+    if (dt > 0) { const a = this.vPrev === null ? 0 : (v - this.vPrev) / dt; this.vPrev = v; this.acc += (cl(a, -40, 40) - this.acc) * min(1, dt * 5); }
     // near or far geometry by distance to the camera
-    if (lodCam) { const d = hypot(lodCam.position.x - x, lodCam.position.z - z); const gg = d > FAR_AT ? this.farGeo : this.near; if (this.mesh.geometry !== gg) this.mesh.geometry = gg; }
+    if (lodCam) { const d = hypot(lodCam.position.x - x, lodCam.position.z - z), gg = d > FAR_AT ? this.farGeo : this.near; if (this.mesh.geometry !== gg) this.mesh.geometry = gg; }
     if (this.mesh.geometry !== this.near && this.mesh.geometry !== this.farGeo) this.mesh.frustumCulled = false;
     // body attitude: lean out in turns/slides, pitch with acceleration, bounce with speed
-    const rollT = max(-0.22, min(0.22, -k.yawRate * abs(v) * 0.012 + (k.drift ? k.drift * 0.12 : 0)));
-    this.roll += (rollT - this.roll) * min(1, dt * 8);
-    const pitchT = k.boostT > 0 ? -0.06 : 0;
-    this.pitch += (pitchT - this.pitch) * min(1, dt * 6);
+    this.roll += (cl(-k.yawRate * abs(v) * 0.012 + (k.drift ? k.drift * 0.12 : 0), -0.22, 0.22) - this.roll) * min(1, dt * 8);
+    this.pitch += ((k.boostT > 0 ? -0.06 : 0) - this.pitch) * min(1, dt * 6);
     const driftT = k.drift ? k.drift * -0.192 : 0;
     if (dt > 0) {
-      this.driftVis += (driftT - this.driftVis) * min(1, dt * 18);
-      if (this.wasAir && !k.air) this.landT = 0.085;
-      else if (this.landT > 0) this.landT = max(0, this.landT - dt);
+      const dD = driftT - this.driftVis, stn = !driftT && sign(k.yawRate) === sign(this.driftVis);
+      const dS = (stn ? cl(abs(k.yawRate) * 0.94, 0.5, 2.3) : 2.3) * dt;
+      this.driftVis += abs(dD) <= dS ? dD : sign(dD) * dS;
+      if (k.air) { this.airVy = max(this.airVy || 0, -(k.vy || 0)); this.landT = this.landAmp = 0; }
+      else {
+        if (this.wasAir && k.state === 'run' && !k.finished && !k.out) {
+          const imp = max(k.lastImpact || 0, this.airVy || 0, 2.5), f0 = k.water?.cap ? cl(k.water.gal / k.water.cap, 0, 1) : 0.5, s0 = min(1, abs(v) / 16);
+          this.landDur = this.landT = min(0.102, 0.068 + max(0, imp - 2.5) * 0.004 + f0 * 0.008);
+          this.landAmp = min(1.35, (0.42 + max(0, imp - 2.5) * 0.085) * (0.72 + 0.28 * f0) * (0.82 + 0.18 * s0));
+        } else if (this.landT > 0) this.landT = max(0, this.landT - dt);
+        this.airVy = 0;
+        if (k.state !== 'run' || k.finished || k.out) this.landT = this.landAmp = 0;
+      }
       this.wasAir = !!k.air;
-    } else if (this.vPrev === null) {
-      this.driftVis = driftT;
-    }
+    } else if (this.vPrev === null) this.driftVis = driftT;
     const bounce = !reduced && abs(v) > 1 ? sin(time * 18 + k.id) * 0.012 * min(1, abs(v) / 10) : 0;
     const M = this.mesh.matrix;
-    this.tmp.e.set(this.pitch, yaw + this.driftVis, this.roll, 'YXZ');
-    this.tmp.q.setFromEuler(this.tmp.e);
-    this.tmp.v.set(x, y + bounce, z);
-    M.compose(this.tmp.v, this.tmp.q, this.tmp.s.set(1, 1, 1));
-    this.tmp.body.copy(this.tmp.q);
+    tm.e.set(this.pitch, yaw + this.driftVis, this.roll, 'YXZ');
+    tm.q.setFromEuler(tm.e);
+    tm.v.set(x, y + bounce, z);
+    M.compose(tm.v, tm.q, tm.s.set(1, 1, 1));
+    tm.body.copy(tm.q);
     this.mesh.matrixWorldNeedsUpdate = true;
     this.shadow.position.set(x, pose.groundY + 0.05, z);
     // the contact shadow (and the player's ring on it) lies on the road's slope, so it doesn't sink into a crowned
     // or banked road
-    if (pose.gn) { this.tmp.q.setFromUnitVectors(this.tmp.up, this.tmp.v.set(pose.gn[0], pose.gn[1], pose.gn[2])); this.tmp.spin.setFromAxisAngle(this.tmp.up, yaw); this.shadow.quaternion.multiplyQuaternions(this.tmp.q, this.tmp.spin); }
+    if (pose.gn) { tm.q.setFromUnitVectors(tm.up, tm.v.set(pose.gn[0], pose.gn[1], pose.gn[2])); tm.spin.setFromAxisAngle(tm.up, yaw); this.shadow.quaternion.multiplyQuaternions(tm.q, tm.spin); }
     else this.shadow.rotation.y = yaw;
     // with sun shadows on, the blob is only a soft contact shadow under the tub; weaken smoothly with lift
     const tubLift = max(0, y - pose.groundY);
-    const tubBlob = max(0.14, 0.42 - tubLift * 0.32) * (k.air ? 0.65 : 1);
-    this.shadow.material.uniforms.uBlobA.value = tubBlob * (shadowsOn() ? 0.6 : 1);
+    this.shadow.material.uniforms.uBlobA.value = max(0.14, 0.42 - tubLift * 0.32) * (k.air ? 0.65 : 1) * (shadowsOn() ? 0.6 : 1);
     // parts
-    const P = this.pv;
-    this.setPart(BODY, 0, 0, 0);
+    const P = this.pv, sp = (i, px, py, pz, rx, ry, rz, sx, sy, sz) => this.setPart(i, px, py, pz, rx, ry, rz, sx, sy, sz);
+    const sa = (s, rx, ry, rz) => this.setArm(s, rx, ry, rz);
+    sp(BODY, 0, 0, 0);
     this.wheelA += (v / 0.3) * dt;
     const steerA = -k.steer * 0.35;
-    for (let i = 0; i < WHEEL.length; i++) { const w = P.wheels[i]; this.setPart(WHEEL[i], w[0], w[1], w[2], this.wheelA, i < 2 ? steerA : 0, 0); }
+    for (let i = 0; i < WHEEL.length; i++) { const w = P.wheels[i]; sp(WHEEL[i], w[0], w[1], w[2], this.wheelA, i < 2 ? steerA : 0, 0); }
     const mt = reduced ? 0 : time;
-    const sway = (reduced ? 0 : sin(mt * 6 + k.id) * 0.15) + min(0.5, abs(v) * 0.02);
-    this.setPart(FLAG, P.flag[0], P.flag[1], P.flag[2], 0, sway * 0.6, 0);
-    const duckBob = reduced ? 0 : abs(sin(mt * 5 + k.id)) * 0.04;
-    const duckRock = reduced ? 0 : sin(mt * 3) * 0.1;
-    this.setPart(DUCK, P.duck[0], P.duck[1] + duckBob, P.duck[2], 0, 0.4, duckRock);
+    sp(FLAG, P.flag[0], P.flag[1], P.flag[2], 0, ((reduced ? 0 : sin(mt * 6 + k.id) * 0.15) + min(0.5, abs(v) * 0.02)) * 0.6, 0);
+    sp(DUCK, P.duck[0], P.duck[1] + (reduced ? 0 : abs(sin(mt * 5 + k.id)) * 0.04), P.duck[2], 0, 0.4, reduced ? 0 : sin(mt * 3) * 0.1);
     // judge stops (Rules of the Row): driven by accepted progress, never idle elapsed time
     const task = k.state === 'judge' && k.task ? k.task : null, tt = task ? task.t : 0;
-    const beat = !task && k.state === 'run' && !k.air && !k.drift && k.taskBeat?.t > 0 ? k.taskBeat : null;
-    const bP = beat ? min(1, beat.t / (beat.id === 'toss' ? 0.24 : 0.09)) : 0;
+    const beat = !task && k.state === 'run' && !k.air && !k.drift && k.taskBeat?.t > 0 ? k.taskBeat : null, bP = beat ? min(1, beat.t / (beat.id === 'toss' ? 0.24 : 0.09)) : 0;
     const toss = task?.id === 'toss', tA = toss ? (task.marker - 0.5) * 2 : 0;
-    const tM = toss && task.missFx > 0 ? min(1, task.missFx / 0.45) : 0;
-    const tT = toss && !tM ? max(0, 1 - (task.actT ?? 1) / 0.24) : 0;
-    const yodel = task?.id === 'yodel', yBeat = beat?.id === 'yodel';
-    const yP = yodel ? min(1, (task.hold || 0) / TASKS.yodel.secs) : yBeat ? bP : 0;
+    const tM = toss && task.missFx > 0 ? min(1, task.missFx / 0.45) : 0, tT = toss && !tM ? max(0, 1 - (task.actT ?? 1) / 0.24) : 0;
+    const yodel = task?.id === 'yodel', yBeat = beat?.id === 'yodel', yP = yodel ? min(1, (task.hold || 0) / TASKS.yodel.secs) : yBeat ? bP : 0;
     const fl = k.state === 'circle' || k.state === 'rescue';
+    const landU = !k.air && k.state === 'run' && !k.finished && !k.out && this.landT > 0 && this.landDur > 0 ? this.landT / this.landDur : 0;
+    const landC = landU * landU * (this.landAmp || 0), capY = (k.air ? cl((k.vy || 0) / 3.4, 0, 1) * 0.024 : 0) - landC * 0.048;
     // captain: steering arms and a lean
-    const lean = -k.steer * 0.2;
-    const ct = P.capT, ch = P.capH, cs = P.capS, hs = P.headS;
-    this.setPart(CAP_T, ct[0], ct[1], ct[2], P.capRx, 0, lean, cs, cs, cs);
-    this.setPart(CAP_H, ch[0] + sin(lean) * -(ch[1] - ct[1]), ch[1], ch[2], -yP * 0.34, -k.steer * 0.3 - tA * 0.35, lean * 0.5, hs, hs, hs);
+    const lean = -k.steer * 0.2, ct = P.capT, ch = P.capH, cs = P.capS, hs = P.headS;
+    sp(CAP_T, ct[0], ct[1] + capY, ct[2], P.capRx + landC * 0.10, 0, lean, cs, cs, cs);
+    sp(CAP_H, ch[0] + sin(lean) * -(ch[1] - ct[1]), ch[1] + capY * 1.15, ch[2], -yP * 0.34, -k.steer * 0.3 - tA * 0.35, lean * 0.5, hs, hs, hs);
     // arm swing relative to the rest pose (the code-built arms rest at -0.15 rad, the Blender arms reach forward)
     const armWave = reduced ? 0 : sin((yodel ? task.hold : mt) * 14) * (yodel ? 0.35 * yP : 0.6);
     const cL = bP * (reduced ? 0.3 : 0.55) + tT * 0.42 - tM * 0.24, yA = yP > 0 ? 0.80 + yP * 0.85 : 0;
     const armUp = fl ? -1.05 + armWave : yA ? -yA + (yodel ? armWave : 0) : -cL;
     const armDn = fl ? -1.05 - armWave : yA ? -yA - (yodel ? armWave : 0) : -cL, [al, ar] = P.arms;
-    this.setPart(CAP_LA, al[0], al[1], al[2], P.armRx + armUp - k.steer * 0.25, 0, 0);
-    this.setPart(CAP_RA, ar[0], ar[1], ar[2], P.armRx + armDn + k.steer * 0.25, 0, 0);
+    sp(CAP_LA, al[0], al[1] + capY * 0.9, al[2], P.armRx + armUp - k.steer * 0.25, 0, 0);
+    sp(CAP_RA, ar[0], ar[1] + capY * 0.9, ar[2], P.armRx + armDn + k.steer * 0.25, 0, 0);
     // attendants: push-run behind the tub, or circle it after a fumble (real rule 7)
-    const ph = reduced && abs(v) <= 0.5 ? 0 : k.runPhase;
-    const ring = task && task.id === 'ring';
-    const circling = k.state === 'circle' || ring;
-    const fraction = ring ? tt / (task.duration || TASKS.ring.secs) : circling ? 1 - k.stateT / CIRCLE_T : 0;
-    const orbitU = min(1, max(0, fraction));
+    const ph = reduced && abs(v) <= 0.5 ? 0 : k.runPhase, ring = task && task.id === 'ring', circling = k.state === 'circle' || ring;
+    const orbitU = cl(ring ? tt / (task.duration || TASKS.ring.secs) : circling ? 1 - k.stateT / CIRCLE_T : 0, 0, 1);
     this.circleA = orbitU * 2 * PI;
-    const it = k.items;
-    const cmask = (it?.towel === false ? 1 : 0) | (it?.mat === false ? 2 : 0) | (it?.soap === false ? 4 : 0) | (it?.loofah === false ? 8 : 0);
-    if (cmask !== this.cargoMask) {
-      this.cargoMask = cmask;
-      syncCargo(this.near, it);
-      syncCargo(this.farGeo, it);
-    }
+    const it = k.items, cmask = (it?.towel === false ? 1 : 0) | (it?.mat === false ? 2 : 0) | (it?.soap === false ? 4 : 0) | (it?.loofah === false ? 8 : 0);
+    if (cmask !== this.cargoMask) { this.cargoMask = cmask; syncCargo(this.near, it); syncCargo(this.farGeo, it); }
     const actPulse = task && task.n > 0 ? max(0, 1 - (task.actT ?? 1) / 0.26) : 0;
     const jOn = task?.id === 'jacks' || beat?.id === 'jacks', jP = task?.id === 'jacks' ? actPulse : beat?.id === 'jacks' ? bP : 0;
     const pOn = task?.id === 'pushups' || beat?.id === 'pushups', pP = task?.id === 'pushups' ? actPulse : beat?.id === 'pushups' ? bP : 0;
-    const pLast = task?.id === 'pushups' ? (task.last || 0) : beat?.id === 'pushups' ? (beat.last || 0) : 0;
-    const yOn = yodel || yBeat;
-    const e = M.elements;
-    const w = k.water, fill = w.cap ? max(0, min(1, w.gal / w.cap)) : 0;
-    const dp = this.divPose, boot = P.boot, palm = P.palm;
-    const landDip = this.landT > 0 ? sin((this.landT / 0.085) * PI) * 0.045 * (0.6 + 0.4 * fill) : 0;
+    const pLast = task?.id === 'pushups' ? (task.last || 0) : beat?.id === 'pushups' ? (beat.last || 0) : 0, yOn = yodel || yBeat;
+    const e = M.elements, w = k.water, fill = w.cap ? cl(w.gal / w.cap, 0, 1) : 0, dp = this.divPose, boot = P.boot, palm = P.palm;
     let nearRail = false;
     if (track) {
       if (k.d == null) nearRail = true;
@@ -862,16 +853,15 @@ gl_FragColor=vec4(col,uA);
           const { fg } = plantBoth(hip0, 0), hWY = e[1] * hx + e[5] * hy + e[9] * hz + e[13];
           const pwx = e[0] * (hx + sF * 0.5) + e[4] * hy + e[8] * (hz + cF * 0.5) + e[12], pwz = e[2] * (hx + sF * 0.5) + e[6] * hy + e[10] * (hz + cF * 0.5) + e[14];
           const pR = fg.ny ? fg.h - (fg.nx * (pwx - fwx) + fg.nz * (pwz - fwz)) / fg.ny : fg.h;
-          const pLean = max(1.05, min(1.65, acos(max(-0.96, min(0.96, (pR + 0.008 - hWY) / hypot(palm.y, palm.z)))) - atan2(palm.z, palm.y)));
-          const t = this.tmp;
-          t.q.setFromEuler(t.e.set(-this.pitch, 0, -this.roll, 'ZXY'));
-          t.qa.setFromEuler(t.e.set(pLean, face, pLast * 0.025 * pP, 'YXZ'));
-          t.ea.setFromQuaternion(t.q.multiply(t.qa), 'YXZ');
-          leanF = t.ea.x; torsoRy = t.ea.y; torsoRz = t.ea.z;
+          const pLean = cl(acos(cl((pR + 0.008 - hWY) / hypot(palm.y, palm.z), -0.96, 0.96)) - atan2(palm.z, palm.y), 1.05, 1.65);
+          tm.q.setFromEuler(tm.e.set(-this.pitch, 0, -this.roll, 'ZXY'));
+          tm.qa.setFromEuler(tm.e.set(pLean, face, pLast * 0.025 * pP, 'YXZ'));
+          tm.ea.setFromQuaternion(tm.q.multiply(tm.qa), 'YXZ');
+          leanF = tm.ea.x; torsoRy = tm.ea.y; torsoRz = tm.ea.z;
           fwx = (fwx + pwx) * 0.5; fwz = (fwz + pwz) * 0.5; fwy = (fg.h + pR) * 0.5; st = 0.95;
         } else if (jOn) {
-          const lf = jP * 0.30, sp = jP * 0.32;
-          rzL = legRz + sp; rzR = legRz - sp; plantBoth(hip0, lf); st = max(0.15, 1 - lf * 2.4);
+          const lf = jP * 0.30, spJ = jP * 0.32;
+          rzL = legRz + spJ; rzR = legRz - spJ; plantBoth(hip0, lf); st = max(0.15, 1 - lf * 2.4);
         } else if (yOn) {
           plantBoth(hip0, 0); leanF = -yP * 0.16;
         } else if (toss) {
@@ -881,34 +871,36 @@ gl_FragColor=vec4(col,uA);
         } else if (task && !ring) {
           plantBoth(hip0, 0);
         } else if (k.air) {
-          const ap = max(0, 1 - abs(k.vy || 0) / 3.4);
-          leanF = min(0.45, 0.12 + dp.leanBias * 0.6 + ap * 0.14);
-          rxL = -0.25 - 0.26 * ap + legRxC; rxR = 0.22 + 0.22 * ap + legRxC;
-          st = max(0.08, 1 - plantBoth(hip0 + 0.04 * ap, tubLift > 0.02 ? 0.04 : 0, true).gap * 1.4);
+          const vy = k.vy || 0, up = cl(vy / 3.4, 0, 1), ap = max(0, 1 - abs(vy) / 3.4), dn = cl(-vy / 3.4, 0, 1);
+          leanF = min(0.58, 0.36 + dp.leanBias * 0.45 + ap * 0.14 + dn * 0.06);
+          rxL = up * 0.28 - ap * 0.34 + dn * 0.12 + legRxC; rxR = up * 0.20 - ap * 0.28 + dn * 0.08 + legRxC;
+          st = max(0.08, 1 - plantBoth(hip0 + up * 0.025 + ap * 0.055, tubLift > 0.02 ? 0.04 : 0, true).gap * 1.4);
         } else {
-          leanF = circling ? 0.22 : min(0.58, 0.12 + dp.leanBias + fill * 0.11 + abs(v) * 0.018 + max(-0.12, min(0.24, this.acc * 0.03)) + (k.boostT > 0 ? 0.11 : 0) + landDip * 2.2);
-          const rp = ring ? tt * 9 : ph, runA = circling ? 1 : max(0, min(1, (abs(v) - 0.5) / 2.5));
+          const lc = circling ? 0 : landC;
+          leanF = circling ? 0.22 : min(lc > 0 ? 0.62 : 0.58, 0.12 + dp.leanBias + fill * 0.11 + abs(v) * 0.018 + cl(this.acc * 0.03, -0.12, 0.24) + (k.boostT > 0 ? 0.11 : 0) + lc * 0.12);
+          const rp = ring ? tt * 9 : ph, runA = circling ? 1 : cl((abs(v) - 0.5) / 2.5, 0, 1);
           if (runA <= 0.01) { rxL = rxR = legRxC; plantBoth(hip0, 0); }
           else {
-            const sp = rp * 2 + i * 1.7, cP = cos(sp), sP = sin(sp), amp = (0.55 + (k.boostT > 0 ? 0.14 : 0)) * runA;
+            const phS = rp * 2 + i * 1.7, cP = cos(phS), sP = sin(phS), amp = (0.55 + (k.boostT > 0 ? 0.14 : 0)) * runA * (1 - (circling ? 0 : landU) * 0.35);
             rxL = amp * sP + legRxC; rxR = -amp * sP + legRxC;
             if (abs(cP) > STC) {
               sampleSole(e, ax, hip0, az, rxL, face, rzL, boot, 1, SL); sampleSole(e, ax, hip0, az, rxR, face, rzR, boot, -1, SR);
-              const lf = cP > 0, sa = lf ? SL : SR, sw = lf ? SR : SL;
-              const fg = sampleFootGround(track, fc, pose, k, sa.lowX, sa.lowZ), dh = fg.h - sa.minY;
+              const lf = cP > 0, sfA = lf ? SL : SR, sw = lf ? SR : SL;
+              const fg = sampleFootGround(track, fc, pose, k, sfA.lowX, sfA.lowZ), dh = fg.h - sfA.minY;
               hx = ax + e[1] * dh; hy = hip0 + e[5] * dh; hz = az + e[9] * dh;
-              const swG = fg.ny ? fg.h - (fg.nx * (sw.lowX - sa.lowX) + fg.nz * (sw.lowZ - sa.lowZ)) / fg.ny : fg.h;
-              const wC = 0.045 * runA * min(1, (abs(cP) - STC) / 0.35 + 0.35);
+              const swG = fg.ny ? fg.h - (fg.nx * (sw.lowX - sfA.lowX) + fg.nz * (sw.lowZ - sfA.lowZ)) / fg.ny : fg.h;
+              const wC = 0.045 * runA * min(1, (abs(cP) - STC) / 0.35 + 0.35) * max(0, 1 - lc * 1.4);
               const dS = sw.minY + dh < swG + wC ? min(0.08, swG + wC - sw.minY - dh) : 0;
               hxL = hx + (lf ? 0 : e[1] * dS); hyL = hy + (lf ? 0 : e[5] * dS); hzL = hz + (lf ? 0 : e[9] * dS);
               hxR = hx + (lf ? e[1] * dS : 0); hyR = hy + (lf ? e[5] * dS : 0); hzR = hz + (lf ? e[9] * dS : 0);
-              fwx = sa.cx; fwz = sa.cz; fwy = fg.ny ? fg.h - (fg.nx * (sa.cx - sa.lowX) + fg.nz * (sa.cz - sa.lowZ)) / fg.ny : fg.h;
+              fwx = sfA.cx; fwz = sfA.cz; fwy = fg.ny ? fg.h - (fg.nx * (sfA.cx - sfA.lowX) + fg.nz * (sfA.cz - sfA.lowZ)) / fg.ny : fg.h;
               fnx = fg.nx; fny = fg.ny; fnz = fg.nz;
             } else {
-              const lf = (0.055 + (k.boostT > 0 ? 0.025 : 0)) * dp.flightMul * runA * sin((1 - abs(cP) / STC) * PI * 0.5);
+              const lf = (0.055 + (k.boostT > 0 ? 0.025 : 0)) * dp.flightMul * runA * sin((1 - abs(cP) / STC) * PI * 0.5) * max(0, 1 - lc * 4);
               plantBoth(hip0, lf); st = max(0.25, 1 - lf * 7.5);
             }
           }
+          if (lc > 0) hy -= min(0.06, lc * 0.068);
         }
         if (pass > 0 || !nearRail) break;
         // Clamp swung soles and support foot road-side of visible street rail (W2-S3-01 x W3-S5-06)
@@ -925,45 +917,40 @@ gl_FragColor=vec4(col,uA);
         if (abs(det) > 1e-4) { ax += (e[10] * sx - e[8] * sz) / det; az += (-e[2] * sx + e[0] * sz) / det; }
         else { ax += e[0] * sx + e[2] * sz; az += e[8] * sx + e[10] * sz; }
       }
-      this.setPart(parts[0], hx, hy, hz, leanF, torsoRy, torsoRz);
-      this.setPart(parts[1], hxL, hyL, hzL, rxL, face, rzL);
-      this.setPart(parts[2], hxR, hyR, hzR, rxR, face, rzR);
-      const sideSign = i % 2 === 0 ? 1 : -1;
-      const slotL = i * 2, slotR = slotL + 1;
-      const carrySlot = sideSign > 0 ? slotL : slotR;
-      const freeSlot = sideSign > 0 ? slotR : slotL;
+      sp(parts[0], hx, hy, hz, leanF, torsoRy, torsoRz);
+      sp(parts[1], hxL, hyL, hzL, rxL, face, rzL);
+      sp(parts[2], hxR, hyR, hzR, rxR, face, rzR);
+      const sideSign = i % 2 === 0 ? 1 : -1, slotL = i * 2, slotR = slotL + 1;
+      const carrySlot = sideSign > 0 ? slotL : slotR, freeSlot = sideSign > 0 ? slotR : slotL;
       if (jOn) {
-        this.setArm(carrySlot, 0.72 - jP * 2.15, jP * sideSign * 0.16, -jP * sideSign * 0.48);
-        this.setArm(freeSlot, 0.72 - jP * 2.28, jP * sideSign * 0.18, -jP * sideSign * 0.36);
+        sa(carrySlot, 0.72 - jP * 2.15, jP * sideSign * 0.16, -jP * sideSign * 0.48);
+        sa(freeSlot, 0.72 - jP * 2.28, jP * sideSign * 0.18, -jP * sideSign * 0.36);
       } else if (yOn) {
         const yr = 0.35 - yP * 1.55, yy = yP * sideSign * 0.14, yz = -yP * sideSign * 0.38;
-        this.setArm(carrySlot, yr, yy, yz); this.setArm(freeSlot, yr, yy, yz);
+        sa(carrySlot, yr, yy, yz); sa(freeSlot, yr, yy, yz);
       } else if (toss) {
         const r = tM ? 0.22 * tM : -0.12 * tT;
         if (i === 2) {
-          this.setArm(carrySlot, tM ? 0.35 * tM : tT ? -1.6 * tT : -0.55 - abs(tA) * 0.22, tM ? 0 : tT ? -0.3 * tT : tA * 0.42, tM ? 0.32 * tM : tT ? 0.26 * tT : -0.18 * tA);
-          this.setArm(freeSlot, tM ? 0.2 * tM : -0.15 * tT, 0, 0);
-        } else { this.setArm(carrySlot, r, 0, 0); this.setArm(freeSlot, r, 0, 0); }
+          sa(carrySlot, tM ? 0.35 * tM : tT ? -1.6 * tT : -0.55 - abs(tA) * 0.22, tM ? 0 : tT ? -0.3 * tT : tA * 0.42, tM ? 0.32 * tM : tT ? 0.26 * tT : -0.18 * tA);
+          sa(freeSlot, tM ? 0.2 * tM : -0.15 * tT, 0, 0);
+        } else { sa(carrySlot, r, 0, 0); sa(freeSlot, r, 0, 0); }
       } else if (pOn || (task && !ring)) {
-        this.setArm(slotL, 0, 0, 0); this.setArm(slotR, 0, 0, 0);
+        sa(slotL, 0, 0, 0); sa(slotR, 0, 0, 0);
       } else {
         const gripW = circling ? max(0, 1 - oEnv * 2.5) : 1, tb = i === 2 && beat?.id === 'toss' ? bP : 0;
-        this.setArm(carrySlot, tb ? -1.35 * tb : 0, 0, tb ? 0.22 * tb : 0);
-        if (gripW <= 0.001) {
-          this.setArm(freeSlot, 0, 0, 0);
-        } else {
-          const ar = P.arm, fs = -sideSign, t = this.tmp;
-          const mT = this.mat.uniforms.uParts.value[parts[0]];
-          t.v.set(fs * ar.shX, ar.shY, ar.shZ).applyMatrix4(mT);
+        sa(carrySlot, tb ? -1.35 * tb : (circling || k.air ? 0 : landC * 0.22), 0, tb ? 0.22 * tb : 0);
+        if (gripW <= 0.001) sa(freeSlot, 0, 0, 0);
+        else {
+          const ar = P.arm, fs = -sideSign, mT = this.mat.uniforms.uParts.value[parts[0]];
+          tm.v.set(fs * ar.shX, ar.shY, ar.shZ).applyMatrix4(mT);
           const rdx = fs * (ar.hx - ar.shX), rdy = ar.hy - ar.shY, rdz = ar.hz - ar.shZ;
-          const armL = hypot(rdx, rdy, rdz);
-          const gp = solveGripRail(t.v.x, t.v.y, t.v.z, armL, GRIP_RAILS[i]);
-          t.inv.copy(mT).invert();
-          t.v2.set(gp.x, gp.y, gp.z).applyMatrix4(t.inv).sub(t.v.set(fs * ar.shX, ar.shY, ar.shZ)).normalize();
-          t.v3.set(rdx, rdy, rdz).normalize();
-          t.qa.setFromUnitVectors(t.v3, t.v2);
-          t.ea.setFromQuaternion(t.qa, 'ZYX');
-          this.setArm(freeSlot, t.ea.x * gripW, t.ea.y * gripW, t.ea.z * gripW);
+          const gp = solveGripRail(tm.v.x, tm.v.y, tm.v.z, hypot(rdx, rdy, rdz), GRIP_RAILS[i]);
+          tm.inv.copy(mT).invert();
+          tm.v2.set(gp.x, gp.y, gp.z).applyMatrix4(tm.inv).sub(tm.v.set(fs * ar.shX, ar.shY, ar.shZ)).normalize();
+          tm.v3.set(rdx, rdy, rdz).normalize();
+          tm.qa.setFromUnitVectors(tm.v3, tm.v2);
+          tm.ea.setFromQuaternion(tm.qa, 'ZYX');
+          sa(freeSlot, tm.ea.x * gripW, tm.ea.y * gripW, tm.ea.z * gripW);
         }
       }
       this.feet[i * 3] = fwx; this.feet[i * 3 + 1] = fwy + 0.035; this.feet[i * 3 + 2] = fwz;
@@ -972,7 +959,7 @@ gl_FragColor=vec4(col,uA);
     }
     // water surface: fit height, tapered footprint and two-axis slosh strictly inside the tub bowl
     // and keep moving after a push, a stop or a turn: a damped spring driven by the tub's acceleration and turn
-    const sl = this.slosh, tX = max(-0.3, min(0.3, this.acc * 0.03)), tZ = max(-0.3, min(0.3, -k.yawRate * abs(v) * 0.03));
+    const sl = this.slosh, tX = cl(this.acc * 0.03, -0.3, 0.3), tZ = cl(-k.yawRate * abs(v) * 0.03, -0.3, 0.3);
     if (dt > 0) {
       if (k.state === 'circle' && this.prevState !== 'circle') { sl[1] += 4.5; sl[3] -= 3.5; }
       this.prevState = k.state;
@@ -980,20 +967,19 @@ gl_FragColor=vec4(col,uA);
       sl[1] += ((tX - sl[0]) * 70 - sl[1] * 4.5) * h; sl[0] += sl[1] * h;
       sl[3] += ((tZ - sl[2]) * 70 - sl[3] * 4.5) * h; sl[2] += sl[3] * h;
     }
-    const ripple = reduced ? 0 : sin(mt * 9 + k.id) * min(0.03, (abs(sl[1]) + abs(sl[3])) * 0.02);
-    const wp = solveWaterPose(P.bowl, w, sl, !!k.arena, !!k.out, ripple);
+    const wp = solveWaterPose(P.bowl, w, sl, !!k.arena, !!k.out, reduced ? 0 : sin(mt * 9 + k.id) * min(0.03, (abs(sl[1]) + abs(sl[3])) * 0.02));
     this.water.visible = wp.live;
-    this.setPart(WATER, 0, wp.y, 0, wp.rx, 0, wp.rz, wp.sx, 1, wp.sz);
+    sp(WATER, 0, wp.y, 0, wp.rx, 0, wp.rz, wp.sx, 1, wp.sz);
     if (this.charge) {
-      const dr = !!(k.drift && k.state === 'run' && !k.finished);
-      const ch = dr ? k.charge || 0 : 0, w = min(1, ch / WARM_T), h = max(0, min(1, (ch - WARM_T) / (HOT_T - WARM_T))), u = this.charge.material.uniforms;
+      const dr = !!(k.drift && k.state === 'run' && !k.finished), ch = dr ? k.charge || 0 : 0;
+      const wC = min(1, ch / WARM_T), hC = cl((ch - WARM_T) / (HOT_T - WARM_T), 0, 1), u = this.charge.material.uniforms;
       u.uFill.value = min(1, ch / HOT_T);
       u.uStage.value = dr ? (k.stage || (ch >= HOT_T ? 2 : ch >= WARM_T ? 1 : 0)) : 0;
-      u.uCol.value.setRGB(0.3 + 0.67 * w + 0.03 * h, 0.7 + 0.28 * w - 0.43 * h, 1 - 0.58 * h);
+      u.uCol.value.setRGB(0.3 + 0.67 * wC + 0.03 * hC, 0.7 + 0.28 * wC - 0.43 * hC, 1 - 0.58 * hC);
       u.uA.value = dr ? 0.94 : 0;
       this.charge.visible = u.uA.value > 0.01 && u.uFill.value > 0.01;
     }
     // the marker stays upright whatever the tub's lean and drift: undo the body rotation, then spin about the vertical
-    if (this.marker) { this.marker.position.y = 2.2 + (reduced ? 0 : sin(mt * 3) * 0.08); this.marker.quaternion.copy(this.tmp.body).invert().multiply(this.tmp.spin.setFromAxisAngle(this.tmp.up, reduced ? 0 : mt * 1.5)); }
+    if (this.marker) { this.marker.position.y = 2.2 + (reduced ? 0 : sin(mt * 3) * 0.08); this.marker.quaternion.copy(tm.body).invert().multiply(tm.spin.setFromAxisAngle(tm.up, reduced ? 0 : mt * 1.5)); }
   }
 }

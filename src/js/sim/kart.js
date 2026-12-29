@@ -238,7 +238,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
     k.vy -= G * dt; k.y += k.vy * dt; k.airT += dt;
     if (k.y <= h) {
       const impact = -k.vy;
-      k.y = h; k.air = false; k.vyG = 0; k.vy = 0;
+      k.y = h; k.air = false; k.vyG = 0; k.vy = 0; k.lastImpact = impact;
       if (impact > 5.5) {
         k.events.push({ type: 'land', v: impact });
         jolt(w, 0, 0, 0.05 * (impact - 5.5) * (impact - 5.5) * st.slosh);
