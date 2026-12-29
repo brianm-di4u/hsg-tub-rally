@@ -251,118 +251,108 @@
   }
 
   // ------------------------------------------------------------------ the podium
-  const STEP = [{ h: 1.5, top: 0xF2C230, side: 0xC99A1C }, { h: 1.0, top: 0xCFD8DE, side: 0x9AA6AE }, { h: 0.62, top: 0xC98A4B, side: 0x9A6532 }];
-  const POD_FONT = '600 50px "Jost", "Trebuchet MS", sans-serif';
-  function paintNum(c, n) {
-    const x = c.getContext('2d');
-    x.clearRect?.(0, 0, 64, 64);
-    x.font = POD_FONT; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.lineWidth = 7; x.strokeStyle = '#1E1B18'; x.strokeText(String(n), 32, 35); x.fillStyle = '#FFF6C8'; x.fillText(String(n), 32, 35);
+  const STEP=[[1.5,0xF2CD37,0xDAAC25],[1,0xDAE1E6,0xB0B9C0],[0.62,0xD09168,0xA56D46]],{min,max,sin,cos,abs,tan,atan2,PI}=Math;
+  const DK={id:0,vf:0,yawRate:0,drift:0,steer:0,boostT:0,air:false,state:'run',items:{towel:true,mat:true,soap:true,loofah:true},runPhase:0,water:{gal:38,cap:38,tf:0,tr:0}};
+  const rgb=(h)=>[(h>>16&255)/255,(h>>8&255)/255,(h&255)/255],setMir=(on)=>(A.setMirror?A.setMirror(on):(App.mirror=!!on));
+  function rankTex(n){
+    let c=A.pixelText?.(String(n),{scale:8,fill:['#FFFFFF','#FFF2A6'],outline:'#1E1B18'});
+    if(!c){c=document.createElement('canvas');c.width=48;c.height=64;const x=c.getContext('2d');x.clearRect?.(0,0,48,64);x.fillStyle='#FFF2A6';x.fillRect(16,8,16,48);}
+    const t=new T.CanvasTexture(c);t.colorSpace=T.NoColorSpace;
+    if(T.NearestFilter!=null){t.magFilter=t.minFilter=T.NearestFilter;t.generateMipmaps=false;}
+    return{t,asp:(c.width||48)/(c.height||64)};
   }
-  function numberTexture(n) {
-    const c = document.createElement('canvas'); c.width = c.height = 64;
-    paintNum(c, n);
-    const t = new T.CanvasTexture(c); t.colorSpace = T.NoColorSpace; t._c = c; t._n = n; return t;
+  function pickFree(W,H,b){
+    if(!b)return null;
+    const cl=(v,m)=>min(m,max(0,v)),r=cl(b.right,W),l=cl(b.left,W),tp=cl(b.top,H),bt=cl(b.bottom,H);
+    const cs=[[r,0,W-r,H,'right'],[0,0,W,tp,'top'],[0,0,l,H,'left'],[0,bt,W,H-bt,'bottom']],ok=(q)=>q[2]>=180&&q[3]>=120,pf=cs[W>H?0:1];
+    const g=ok(pf)?pf:cs.reduce((a,q)=>(ok(q)&&(!a||q[2]*q[3]>a[2]*a[3])?q:a),null);
+    return g&&{x:g[0],y:g[1],w:g[2],h:g[3],side:g[4]};
   }
-  function blockGeo(w, d, h, base, topC, sideC) {
-    const g = new T.BoxGeometry(w, h, d), col = new Float32Array(g.attributes.position.count * 3), C = new T.Color();
-    for (let i = 0; i < col.length / 3; i++) {
-      const ny = g.attributes.normal.getY(i), nz = Math.abs(g.attributes.normal.getZ(i));
-      C.set(ny > 0.5 ? topC : sideC).multiplyScalar(ny > 0.5 ? 1 : nz > 0.5 ? 0.92 : 0.78);
-      col.set([C.r, C.g, C.b], i * 3);
-    }
-    g.setAttribute('color', new T.BufferAttribute(col, 3));
-    g.translate(0, base + h / 2, 0);
-    return g;
+  function readRect(P,pr){
+    const ds=document.body.dataset;
+    if(P.sup){if(!pr&&innerWidth===P.sw&&innerHeight===P.sh)return;ds.podium='1';}
+    const el=document.querySelector('.panel.results');
+    P.el=el;P.vw=innerWidth;P.vh=innerHeight;P.reads++;P.free=pickFree(P.vw,P.vh,el?.getBoundingClientRect()||null);
+    if(P.free){P.sup=false;P.group.visible=true;ds.podium='1';setMir(false);}
+    else{P.sup=true;P.sw=P.vw;P.sh=P.vh;P.group.visible=false;delete ds.podium;if(P.framed){App.renderer.camera.clearViewOffset();P.framed=false;}}
   }
-  function readRect(P) {
-    const el = document.querySelector('.panel.results');
-    P.el = el; P.vw = innerWidth; P.vh = innerHeight; P.rect = el ? el.getBoundingClientRect() : null; P.reads++; P.dirty = true;
+  function framePodium(P){
+    if(App.camOverride||!P.free||P.sup)return;
+    const cam=App.renderer.camera,W=P.vw,H=P.vh,f=P.free,fpx=H/2/tan(App.renderer.baseFov*PI/360),sw=App.reducedMotion?0:sin(P.t*0.35)*0.32;
+    const hW=(3*P.W+0.5)*0.5*cos(sw)+P.D*0.5*abs(sin(sw))+0.65,rad=max(11,P.D*0.5+2*hW*fpx/max(1,f.w*0.88),P.D*0.5+2*P.hH*fpx/max(1,f.h*0.84));
+    const sf=sin(P.fwd),cf=cos(P.fwd),ca=cos(sw)*rad,cb=sin(sw)*rad,cx=P.ctr.x+sf*ca-cf*cb,cz=P.ctr.z+cf*ca+sf*cb;
+    cam.position.set(cx,max(P.bY+(f.side==='right'||f.side==='left'?3.5:4.5),App.track.surface(cx,cz,P.c.s).h+1.5),cz);
+    cam.lookAt(P.ctr.x,P.tY,P.ctr.z);cam.fov=App.renderer.baseFov;cam.setViewOffset(W,H,W/2-(f.x+f.w/2),H/2-(f.y+f.h/2),W,H);P.framed=true;
   }
-  function framePodium(P) {
-    if (App.camOverride || !P.rect) return;
-    // Aim at the podium itself. Shift its projection into the space the final panel leaves, using the cached panel box.
-    const cam = App.renderer.camera, W = P.vw, H = P.vh, wide = W > H, b = P.rect, vt = Math.tan(App.renderer.baseFov * Math.PI / 360);
-    const rad = Math.max(11, ((3 * P.W + 0.5) / 2 + 2) * H / (vt * Math.max(1, wide ? W - b.right : W)), 3.5 * H / (vt * Math.max(1, wide ? H : b.top)));
-    const sway = App.reducedMotion ? 0 : Math.sin(P.t * 0.35) * 0.32, f = [Math.sin(P.fwd), Math.cos(P.fwd)], n = [-f[1], f[0]];
-    const ca = Math.cos(sway) * rad, cb = Math.sin(sway) * rad, cx = P.ctr.x + f[0] * ca + n[0] * cb, cz = P.ctr.z + f[1] * ca + n[1] * cb;
-    const cy = Math.max(P.gy + (wide ? 3.4 : 4.4), App.track.surface(cx, cz, P.c.s).h + 1.5);
-    cam.position.set(cx, cy, cz); cam.lookAt(P.ctr.x, P.gy + 2.1, P.ctr.z); cam.fov = App.renderer.baseFov;
-    cam.setViewOffset(W, H, wide ? (App.mirror ? 1 : -1) * b.right / 2 : 0, wide ? 0 : (H - b.top) / 2, W, H);
-    P.framed = true; P.dirty = false;
-  }
-  const refitPodium = () => { const P = S.pod; if (!P) return; readRect(P); if (!held()) framePodium(P); };
-  function buildPodium(data) {
-    const r = App.race, tr = App.track;
-    if (!r || !tr || r.phase !== 'done' || data.mode === 'timetrial' || !data.results || data.results.length < 3) return;
-    if (r.battle && data.results.slice(0, 3).some((x) => x.out)) return;
-    if (data.results.some((x) => x.human && (x.estimated || x.out || x.dq || x.eligible === false))) return;
-    const top = data.results.slice(0, 3), s0 = Math.min(tr.length - 40, 16), c = tr.at(s0);
-    const road = c.wl + c.wr, W = Math.max(3, Math.min(3.8, road / 3.3)), D = 3.6;
-    const group = new T.Group(); group.name = 'podium';
-    const fwd = Math.atan2(c.tx, c.tz), views = [], mats = [], geos = [], tex = [];
-    const slots = [{ place: 0, u: 0 }, { place: 1, u: -1 }, { place: 2, u: 1 }];
-    const bm = new T.MeshBasicMaterial({ vertexColors: true, fog: false }); mats.push(bm);
-    const ctr = tr.point(s0, 0), gy = tr.heightAt(c, 0);
-    for (const sl of slots) {
-      const d = sl.u * (W + 0.25), p = tr.point(s0, d), base = tr.heightAt(c, d), st = STEP[sl.place];
-      const geo = blockGeo(W, D, st.h, Math.min(0, gy - base) - 0.4, st.top, st.side); geos.push(geo);
-      const m = new T.Mesh(geo, bm); m.position.set(p.x, base, p.z); m.rotation.y = fwd; m.frustumCulled = false; group.add(m);
-      const nt = numberTexture(sl.place + 1); tex.push(nt);
-      const nm = new T.MeshBasicMaterial({ map: nt, transparent: true, fog: false }); mats.push(nm);
-      const np = new T.Mesh(new T.PlaneGeometry(0.9, 0.9), nm); geos.push(np.geometry);
-      np.position.set(p.x + Math.sin(fwd) * (D / 2 + 0.02), base + st.h * 0.5, p.z + Math.cos(fwd) * (D / 2 + 0.02)); np.rotation.y = fwd; group.add(np);
-      const t = top[sl.place], view = new A.KartView(T, t.team, { hero: true });
-      group.add(view.mesh); group.add(view.shadow);
-      views.push({ view, x: p.x, z: p.z, y: base + st.h, place: sl.place, team: t.team, human: !!t.human, k: { id: 0, vf: 0, yawRate: 0, drift: 0, steer: 0, boostT: 0, air: false, state: 'run', items: { towel: true, mat: true, soap: true, loofah: true }, runPhase: 0, water: { gal: 38, cap: 38, tf: 0, tr: 0 } } });
-    }
-    App.renderer.scene.add(group);
-    document.body.dataset.podium = '1';
-    const P = { race: r, group, views, mats, geos, tex, t: 0, ctr, gy, fwd, c, W, acc: 0, places: top.map((x) => x.place), done: false, el: null, rect: null, vw: 0, vh: 0, reads: 0, dirty: true, ro: null, fontDone: false, fontRepaints: 0, onR: () => { if (S.pod === P) refitPodium(); } };
-    S.pod = P; readRect(P);
-    if (P.el && typeof ResizeObserver === 'function') { P.ro = new ResizeObserver(P.onR); P.ro.observe(P.el); }
-    addEventListener('resize', P.onR); addEventListener('orientationchange', P.onR);
-    document.fonts?.ready?.then(() => {
-      if (S.pod !== P || P.fontDone) return;
-      P.fontDone = true; P.fontRepaints++;
-      P.tex.forEach((t) => { paintNum(t._c, t._n); t.needsUpdate = true; });
-      P.onR();
+  const refitPodium=(pr)=>{const P=S.pod;if(!P)return;readRect(P,pr!==false);if(!held()&&!P.sup)framePodium(P);};
+  function buildPodium(data){
+    const r=App.race,tr=App.track,rs=data.results;
+    if(!r||!tr||r.phase!=='done'||data.mode==='timetrial'||data.mode==='row'||!rs||rs.length<3||rs.slice(0,3).some((x)=>x.out||x.dq)||rs.some((x)=>x.human&&(x.estimated||x.out||x.dq||x.eligible===false)))return;
+    const top=rs.slice(0,3),s0=min(tr.length-40,16),c=tr.at(s0),W=max(3,min(3.8,(c.wl+c.wr)/3.3)),D=3.6;
+    const group=new T.Group(),fwd=atan2(c.tx,c.tz),sf=sin(fwd),cf=cos(fwd),ctr=tr.point(s0,0),gy=tr.heightAt(c,0);group.name='podium';
+    const rY=(x,z,fb)=>{const q=tr.surface?.(x,z,s0);return q&&Number.isFinite(q.h)?q.h:fb;};
+    const info=[[0,0],[1,-1],[2,1]].map(([pl,u])=>{
+      const d=u*(W+0.25),p=tr.point(s0,d),b=tr.heightAt(c,d),st=STEP[pl];
+      const hs=[[-W/2,-D/2],[W/2,-D/2],[W/2,D/2],[-W/2,D/2],[0,D/2]].map(([lx,lz])=>rY(p.x+lx*cf+lz*sf,p.z-lx*sf+lz*cf,b));
+      return{pl,p,st,minH:min(b,gy,...hs),maxH:max(b,...hs),fB:max(hs[2],hs[3],hs[4])};
     });
-    for (const v of views) v.view.shadow.visible = true;
-    const first = views[0];
-    if (App.fx) App.fx.clearRace();
-    if (!App.reducedMotion) confetti(first.x, first.y + 3.4, first.z, 30, 3.6, 3);
-  }
-  function endPodium() {
-    const P = S.pod; if (!P) return;
-    S.pod = null;
-    P.ro?.disconnect(); removeEventListener('resize', P.onR); removeEventListener('orientationchange', P.onR);
-    if (P.framed) App.renderer.camera.clearViewOffset();
-    App.renderer.scene.remove(P.group);
-    for (const v of P.views) v.view.geo.dispose();
-    P.geos.forEach((g) => g.dispose()); P.mats.forEach((m) => m.dispose()); P.tex.forEach((t) => t.dispose());
-    for (const v of App.views) { v.mesh.visible = true; v.shadow.visible = true; }
-    if (App.footBlobs) App.footBlobs.set(App.views);
-    delete document.body.dataset.podium;
-  }
-  function endCeremony(fx) { const had = S.cere || S.pod; S.cere = null; endPodium(); if (fx && had && App.fx) App.fx.clearRace(); }
-  function stepPodium(dt, frozen) {
-    const P = S.pod; if (!P) return;
-    if (App.scene !== 'race' || App.race !== P.race || App.screens.cur !== 'results') { endPodium(); return; }
-    if (!frozen) P.t += dt;
-    const reduced = App.reducedMotion;
-    // the race's own tubs step out of the picture; the podium's tubs take the contact blobs
-    for (const v of App.views) { v.mesh.visible = false; v.shadow.visible = false; }
-    for (const g of [App.ghostView, App.parView]) if (g) g.mesh.visible = false;
-    for (const v of P.views) {
-      const hop = reduced ? 0 : v.place === 0 ? Math.abs(Math.sin(P.t * 4.2)) * 0.14 : Math.sin(P.t * 2.4 + v.place) * 0.03 + 0.03;
-      v.view.update(v.k, { x: v.x, y: v.y + hop, z: v.z, yaw: P.fwd + Math.PI + (reduced ? 0 : Math.sin(P.t * 0.6 + v.place) * 0.12), groundY: v.y }, frozen ? 0 : dt, App.motionTime, reduced);
+    const bY=max(gy,...info.map((s)=>s.maxH-s.st[0]+0.5)),views=[],mats=[],geos=[],tex=[],slots=[],dusk=/dusk|sunset/.test(tr.json?.env?.time||'');
+    for(const s of info){s.topY=bY+s.st[0];s.botY=min(s.minH,gy)-0.5;}
+    if(A.Geo&&A.worldMat){
+      const bg=new A.Geo();
+      for(const s of info){
+        const i0=bg.p.length;bg.rbox([-W/2,s.botY,-D/2],[W/2,s.topY,D/2],rgb(s.st[2]),0.045,1,{top:rgb(s.st[1]),noBottom:true});
+        for(let i=i0;i<bg.p.length;i+=3){const lx=bg.p[i],lz=bg.p[i+2],nx=bg.n[i],nz=bg.n[i+2];bg.p[i]=s.p.x+lx*cf+lz*sf;bg.p[i+2]=s.p.z-lx*sf+lz*cf;bg.n[i]=nx*cf+nz*sf;bg.n[i+2]=-nx*sf+nz*cf;}
+      }
+      const g=bg.build(T),m=A.worldMat({gloss:0.56}),bm=new T.Mesh(g,m);geos.push(g);mats.push(m);bm.name='podium-blocks';bm.frustumCulled=false;group.add(bm);
+    }else{
+      const bm=new T.MeshBasicMaterial({vertexColors:true,fog:false});mats.push(bm);
+      for(const s of info){const g=new T.BoxGeometry(W,s.topY-s.botY,D);geos.push(g);const m=new T.Mesh(g,bm);m.position.set(s.p.x,(s.topY+s.botY)/2,s.p.z);m.rotation.y=fwd;group.add(m);}
     }
-    App.footBlobs.set(P.views.map((v) => v.view));
-    if (!frozen && !reduced && P.t < 3.5 && motionOn()) { P.acc += dt; while (P.acc > 0.2) { P.acc -= 0.2; const f = P.views[0]; confetti(f.x, f.y + 3.4, f.z, 4, 3.6, 2.5); } }
-    if (held()) return;
-    if (P.vw !== innerWidth || P.vh !== innerHeight || !P.el || !P.el.isConnected) readRect(P);
-    if (!P.framed || P.dirty || (!frozen && !reduced)) framePodium(P);
+    for(const s of info){
+      const {x,z}=s.p,{topY,botY,fB,pl}=s,rk=pl+1,{t:nt,asp}=rankTex(rk),eH=max(0.24,topY-fB),pd=max(0.04,eH*0.08),aH=max(0.16,eH-2*pd);
+      let rH=min(0.86,aH),rW=rH*asp;if(rW>W*0.45){rW=W*0.45;rH=rW/asp;}
+      const rY0=fB+pd+aH*0.5,ng=new T.PlaneGeometry(rW,rH);tex.push(nt);geos.push(ng);
+      if(A.worldMat&&ng.attributes?.position)ng.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(ng.attributes.position.count*3).fill(1),3));
+      const nm=A.worldMat?A.worldMat({map:nt,alphaTest:0.5,bright:1.35,gloss:0.25,bevel:false}):new T.MeshBasicMaterial({map:nt,transparent:true,fog:false});
+      nm.polygonOffset=true;nm.polygonOffsetFactor=-1;mats.push(nm);
+      const t=top[pl],meta={place:rk,team:t.team,topY,bottomY:botY,faceBottom:fB,rankBottom:rY0-rH/2,rankTop:rY0+rH/2};
+      const np=new T.Mesh(ng,nm);np.name='podium-rank-'+rk;np.userData=meta;np.position.set(x+sf*(D/2+0.015),rY0,z+cf*(D/2+0.015));np.rotation.y=fwd;group.add(np);
+      const anc=new T.Group();anc.name='podium-slot-'+rk;anc.position.set(x,topY,z);group.add(anc);
+      const view=new A.KartView(T,t.team,{hero:true});if(dusk&&view.mat?.uniforms?.uFill){view.mat.uniforms.uFill.value=0.32;view.mat.uniforms.uRim.value=0.6;}
+      group.add(view.mesh);group.add(view.shadow);views.push({view,x,z,y:topY,place:pl,team:t.team,k:DK});slots.push(meta);
+    }
+    const lo=min(bY,...info.map((s)=>s.fB)),hi=bY+STEP[0][0]+2.2,wasMir=!!(App.mirror||App.raceOpts?.mirror);
+    setMir(false);App.renderer.scene.add(group);document.body.dataset.podium='1';
+    const P={race:r,group,views,mats,geos,tex,slots,t:0,ctr,bY,tY:(lo+hi)*0.5,hH:(hi-lo)*0.5+0.25,fwd,c,W,D,acc:0,places:top.map((x)=>x.place),wasMir,sup:false,sw:0,sh:0,el:null,free:null,vw:0,vh:0,reads:0,framed:false,ro:null,onR:()=>{if(S.pod===P)refitPodium(false);}};
+    S.pod=P;readRect(P,true);
+    if(P.el&&typeof ResizeObserver==='function'){P.ro=new ResizeObserver(P.onR);P.ro.observe(P.el);}
+    addEventListener('resize',P.onR);addEventListener('orientationchange',P.onR);document.fonts?.ready?.then(()=>{if(S.pod===P)P.onR();});
+    for(const v of views)v.view.shadow.visible=true;App.fx?.clearRace();
+    if(!App.reducedMotion&&!P.sup)confetti(views[0].x,views[0].y+3.4,views[0].z,30,3.6,3);
+  }
+  function endPodium(){
+    const P=S.pod;if(!P)return;S.pod=null;P.ro?.disconnect();removeEventListener('resize',P.onR);removeEventListener('orientationchange',P.onR);
+    if(P.framed)App.renderer.camera.clearViewOffset();App.renderer.scene.remove(P.group);
+    for(const v of P.views)v.view.geo.dispose();P.geos.forEach((g)=>g.dispose());P.mats.forEach((m)=>m.dispose());P.tex.forEach((t)=>t.dispose());
+    for(const v of App.views){v.mesh.visible=true;v.shadow.visible=true;}App.footBlobs?.set(App.views);delete document.body.dataset.podium;
+  }
+  function endCeremony(fx){const had=S.cere||S.pod;S.cere=null;endPodium();if(fx&&had)App.fx?.clearRace();}
+  function stepPodium(dt,frozen){
+    const P=S.pod;if(!P)return;
+    if(App.scene!=='race'||App.race!==P.race||App.screens.cur!=='results'){endPodium();return;}
+    if(!held()&&(P.vw!==innerWidth||P.vh!==innerHeight||!P.el||!P.el.isConnected))readRect(P,false);
+    if(P.sup){P.group.visible=false;App.footBlobs?.set([]);return;}
+    if(!frozen)P.t+=dt;const red=App.reducedMotion;
+    for(const v of App.views){v.mesh.visible=false;v.shadow.visible=false;}
+    for(const g of [App.ghostView,App.parView])if(g)g.mesh.visible=false;
+    for(const v of P.views){
+      const hop=red?0:v.place===0?abs(sin(P.t*4.2))*0.14:sin(P.t*2.4+v.place)*0.03+0.03;
+      v.view.update(v.k,{x:v.x,y:v.y+hop,z:v.z,yaw:P.fwd+(red?0:sin(P.t*0.6+v.place)*0.12),groundY:v.y,gn:[0,1,0]},frozen?0:dt,App.motionTime,red);
+    }
+    App.footBlobs.set(P.views.map((v)=>v.view));
+    if(!frozen&&!red&&P.t<3.5&&motionOn()){P.acc+=dt;while(P.acc>0.2){P.acc-=0.2;confetti(P.views[0].x,P.views[0].y+3.4,P.views[0].z,4,3.6,2.5);}}
+    if(!held())framePodium(P);
   }
 
   // ------------------------------------------------------------------ results banner
@@ -387,7 +377,7 @@
     stepSteam(dt); stepBirds();
     const cl = S.clouds, cam = App.renderer.camera.position;
     cl.group.position.copy(cam); if (motionOn()) cl.spin += dt * 0.012; cl.group.rotation.y = cl.spin;
-    const C = S.cere && S.cere.race === App.race ? S.cere : null, big = S.pod || (C && C.place <= 3);
+    const C = S.cere && S.cere.race === App.race ? S.cere : null, big = (S.pod && !S.pod.sup) || (C && C.place <= 3);
     stepCrowd(dt, big ? 70 : C ? 28 : 22, !!big);
     stepCeremony(dt, frozen);
     stepPodium(dt, frozen);
@@ -429,7 +419,7 @@
         cloudsOn: !!S.clouds, cloudSpin: S.clouds ? S.clouds.spin : 0, birdsOn: !!(S.birds && S.birds.mesh.visible),
         crowd: S.crowd ? { n: S.crowd.n, up: S.crowd.up } : null,
         ceremony: S.cere ? { t: S.cere.t, place: S.cere.place, beads: S.cere.beads } : null,
-        podium: S.pod ? { places: S.pod.places, teams: S.pod.views.map((v) => v.team), t: S.pod.t, rectReads: S.pod.reads, fontRepaints: S.pod.fontRepaints || 0, numFont: POD_FONT } : null,
+        podium: S.pod ? { places: S.pod.places, teams: S.pod.views.map((v) => v.team), t: S.pod.t, rectReads: S.pod.reads, shown: !S.pod.sup, suppressed: !!S.pod.sup, wasMirror: !!S.pod.wasMir, rankStyle: 'pixel', freeRect: S.pod.free ? { ...S.pod.free } : null, slots: S.pod.slots } : null,
       };
     },
     banners: BANNERS,

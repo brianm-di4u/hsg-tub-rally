@@ -154,10 +154,11 @@ test('W5-S2-04 (s2-system): HUD canvas labels bind bundled Jost 600 and invalida
   }
 });
 
-test('W5-S2-04 (s2-system): podium numerals in assets/finale.js bind Jost 600 (zero Georgia) and repaint once on document.fonts.ready', async () => {
+test('W5-S2-04 / W6-S4-01: podium ranks in assets/finale.js render crisp pixel ranks (zero Georgia) and refit on document.fonts.ready', async () => {
   let resolveFonts;
   const ready = new Promise((r) => { resolveFonts = r; });
   const fontWrites = [];
+  let rectDraws = 0;
   const texList = [];
 
   class Vec3 {
@@ -186,7 +187,7 @@ test('W5-S2-04 (s2-system): podium numerals in assets/finale.js bind Jost 600 (z
     BufferAttribute: class { constructor(a) { this.array = a; } setUsage() { return this; } },
     Float32BufferAttribute: class {},
     InstancedBufferAttribute: class { setUsage() { return this; } },
-    DynamicDrawUsage: 1, DoubleSide: 2, NoColorSpace: 0,
+    DynamicDrawUsage: 1, DoubleSide: 2, NoColorSpace: 0, NearestFilter: 1003,
     ShaderMaterial: class { constructor(o) { this.uniforms = o?.uniforms || {}; } dispose() {} },
     MeshLambertMaterial: class { dispose() {} },
     MeshBasicMaterial: class { constructor(o) { Object.assign(this, o); } dispose() {} },
@@ -203,7 +204,7 @@ test('W5-S2-04 (s2-system): podium numerals in assets/finale.js bind Jost 600 (z
         return {
           get font() { return font; },
           set font(v) { font = v; fontWrites.push(v); },
-          clearRect() {}, strokeText() {}, fillText() {},
+          clearRect() {}, strokeText() {}, fillText() {}, fillRect() { rectDraws++; },
         };
       },
     };
@@ -250,20 +251,16 @@ test('W5-S2-04 (s2-system): podium numerals in assets/finale.js bind Jost 600 (z
   });
   const st0 = sandbox.TR_FINALE.state().podium;
   assert.ok(st0, 'podium built on podium finish');
-  assert.equal(st0.fontRepaints, 0, '0 font repaints before readiness');
-  assert.match(st0.numFont, /^600 \d+px "Jost", "Trebuchet MS", sans-serif$/, `podium numeral font is bundled Jost 600: ${st0.numFont}`);
-  assert.equal(fontWrites.length, 3, 'initial paint writes 3 podium numerals');
-  for (const f of fontWrites) {
-    assert.match(f, /^600 \d+px "Jost", "Trebuchet MS", sans-serif$/);
-    assert.doesNotMatch(f, /Georgia/i);
-  }
+  assert.equal(st0.rankStyle, 'pixel', 'podium ranks use crisp pixel style (W6-S4-01)');
+  assert.equal(fontWrites.length, 0, 'zero serif/Georgia canvas font draws on podium ranks');
+  assert.ok(rectDraws > 0, 'podium ranks painted via crisp pixel rectangles');
+  assert.equal(texList.length, 3, '3 podium rank CanvasTextures built with NearestFilter');
+  assert.ok(texList.every((t) => t.magFilter === T.NearestFilter && t.minFilter === T.NearestFilter), 'crisp nearest-neighbor filtering on pixel ranks');
   resolveFonts();
   await ready;
   await Promise.resolve();
   const st1 = sandbox.TR_FINALE.state().podium;
-  assert.equal(st1.fontRepaints, 1, 'podium numerals repaint exactly once after document.fonts.ready');
-  assert.equal(fontWrites.length, 6, 'all 3 podium numeral textures repainted once');
-  assert.ok(texList.every((t) => t.needsUpdate === true), 'all 3 CanvasTextures flagged needsUpdate');
+  assert.ok(st1.rectReads > st0.rectReads, 'podium refits panel rect after document.fonts.ready');
   sandbox.TR_FINALE.endPodium();
 });
 

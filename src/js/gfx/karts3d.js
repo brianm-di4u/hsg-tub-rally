@@ -755,7 +755,7 @@ gl_FragColor=vec4(col,uA);
     M.compose(tm.v, tm.q, tm.s.set(1, 1, 1));
     tm.body.copy(tm.q);
     this.mesh.matrixWorldNeedsUpdate = true;
-    this.shadow.position.set(x, pose.groundY + 0.05, z);
+    this.shadow.position.set(x, pose.groundY + (track ? 0.05 : 0.008), z);
     // the contact shadow (and the player's ring on it) lies on the road's slope, so it doesn't sink into a crowned
     // or banked road
     if (pose.gn) { tm.q.setFromUnitVectors(tm.up, tm.v.set(pose.gn[0], pose.gn[1], pose.gn[2])); tm.spin.setFromAxisAngle(tm.up, yaw); this.shadow.quaternion.multiplyQuaternions(tm.q, tm.spin); }
@@ -879,7 +879,7 @@ gl_FragColor=vec4(col,uA);
           const lc = circling ? 0 : landC;
           leanF = circling ? 0.22 : min(lc > 0 ? 0.62 : 0.58, 0.12 + dp.leanBias + fill * 0.11 + abs(v) * 0.018 + cl(this.acc * 0.03, -0.12, 0.24) + (k.boostT > 0 ? 0.11 : 0) + lc * 0.12);
           const rp = ring ? tt * 9 : ph, runA = circling ? 1 : cl((abs(v) - 0.5) / 2.5, 0, 1);
-          if (runA <= 0.01) { rxL = rxR = legRxC; plantBoth(hip0, 0); }
+          if (runA <= 0.01) { rxL = rxR = legRxC; plantBoth(hip0, tubLift); if (tubLift > 0) st = max(0.25, 1 - tubLift * 2.8); }
           else {
             const phS = rp * 2 + i * 1.7, cP = cos(phS), sP = sin(phS), amp = (0.55 + (k.boostT > 0 ? 0.14 : 0)) * runA * (1 - (circling ? 0 : landU) * 0.35);
             rxL = amp * sP + legRxC; rxR = -amp * sP + legRxC;
@@ -953,7 +953,7 @@ gl_FragColor=vec4(col,uA);
           sa(freeSlot, tm.ea.x * gripW, tm.ea.y * gripW, tm.ea.z * gripW);
         }
       }
-      this.feet[i * 3] = fwx; this.feet[i * 3 + 1] = fwy + 0.035; this.feet[i * 3 + 2] = fwz;
+      this.feet[i * 3] = fwx; this.feet[i * 3 + 1] = fwy + (track ? 0.035 : 0.01); this.feet[i * 3 + 2] = fwz;
       const mo = i * 4;
       this.footMeta[mo] = fnx; this.footMeta[mo + 1] = fny; this.footMeta[mo + 2] = fnz; this.footMeta[mo + 3] = st;
     }

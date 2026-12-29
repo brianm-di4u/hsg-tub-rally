@@ -202,9 +202,8 @@ export const tests = [
         titleCls: document.querySelector('[data-act="quit"]')?.className || '',
         titleBefore: document.querySelector('[data-act="quit"]') ? getComputedStyle(document.querySelector('[data-act="quit"]'), '::before').content : '',
       }));
-      t.expect(cere.podium && /600.*Jost/i.test(cere.podium.numFont) && !/Georgia/i.test(cere.podium.numFont),
-        'podium numerals use Jost 600 (zero Georgia): ' + JSON.stringify(cere.podium));
-      t.equal(cere.podium?.fontRepaints, 1, 'podium numerals invalidated exactly once');
+      t.expect(cere.podium && cere.podium.rankStyle === 'pixel' && cere.podium.shown === true,
+        'podium ranks use crisp pixel badges (zero Georgia, W6-S4-01): ' + JSON.stringify(cere.podium));
       t.expect(cere.againBefore !== 'none', 'Results Race again keeps studded primary brick');
       t.expect(/\bui-util\b/.test(cere.titleCls) && cere.titleBefore === 'none', 'Results Title exit is quiet flat ui-util without studs');
       await t.shot('w3-b11-podium-ceremony');

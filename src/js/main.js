@@ -11,7 +11,9 @@ import { TIERS, pickTier, Governor } from './gfx/tiers.js';
 import { ChaseCam } from './gfx/camera.js';
 import { SunShadow } from './gfx/shadows.js';
 import { loadCrew } from './gfx/crew3d.js';
-import { setShadowDefault, setLite, setAlphaCoverage, setBevel, setFocus, matVariantKey } from './gfx/brickmat.js';
+import { setShadowDefault, setLite, setAlphaCoverage, setBevel, setFocus, matVariantKey, worldMat } from './gfx/brickmat.js';
+import { Geo } from './gfx/geom.js';
+import { pixelText } from './ui/pixelfont.js';
 import { labKartGeo, labCrowd, labStats } from './gfx/perflab.js';
 import { loadPackTextures } from './gfx/textures.js';
 import { loadModel, cloneModel, hasModel, decodeModelPack } from './gfx/models.js';
@@ -204,7 +206,7 @@ async function boot() {
   window.addEventListener('pageshow', () => { if (!document.hidden) onBack(); });
   window.addEventListener('blur', () => { disarmAll(); dropAll(); if (!A.hostHold) pauseRace(); });
   installHooks(A, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(T), stepTierDown, setHostHold, dropDrive, backGuard: (o) => A.backGuard.state(o) });
-  window.TR_APP = { App: A, KartView, setHostHold };
+  window.TR_APP = { App: A, KartView, setHostHold, setMirror, worldMat, Geo, pixelText };
   // the finish ceremony and ambient motion
   await loadScript('assets/finale.js').catch((e) => console.warn(e.message));
   // the title screen sits over a slow flyover of the first course
