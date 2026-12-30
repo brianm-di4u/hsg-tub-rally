@@ -5,6 +5,7 @@ import { GAL_KG, REF_MASS, kartStats } from '../data/teams.js';
 import { makeWater, stepWater, jolt, addWater } from './water.js';
 import { LIMIT, TUB_R, TUB_OFF } from './track.js';
 
+const { max, min, abs, hypot, sin, cos, atan2, sign } = Math;
 // arcade gravity for airtime (m/s²)
 export const G = 22;
 // Push thrust (S1-04): front-loaded so a stopped tub is back at 90% of top speed in about 4 s (was 5.9 s).
@@ -65,11 +66,11 @@ export function stepKart(k, inp, track, dt, env = {}) {
   k.s = sf.s; k.d = sf.d; k.surfType = sf.type;
   const mass = st.tubKg + w.gal * GAL_KG;
   const mF = Math.pow(M0 / mass, 0.55);
-  const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw), rx = -fz, rz = fx;
+  const fx = sin(k.yaw), fz = cos(k.yaw), rx = -fz, rz = fx;
   const v0x = fx * k.vf + rx * k.vl, v0z = fz * k.vf + rz * k.vl;
 
   // --- state timers (fumble circle, grip swap, rescue)
-  if (k.hitImmune > 0) k.hitImmune = Math.max(0, k.hitImmune - dt);
+  if (k.hitImmune > 0) k.hitImmune = max(0, k.hitImmune - dt);
   if (k.state !== 'run' && k.state !== 'finished') {
     k.stateT -= dt;
     if (k.stateT <= 0) {
@@ -92,22 +93,22 @@ export function stepKart(k, inp, track, dt, env = {}) {
   if (w.gal <= 0.01) cap *= 0.94;
   let push = k.state === 'run' && !k.finished ? clamp(inp.push, 0, 1) : 0;
   if (k.state === 'swap') push *= 0.35;
-  if (k.boostT > 0) { cap *= 1.32; k.boostT = Math.max(0, k.boostT - dt); if (k.boostT <= 0) k.boostKind = ''; push = Math.max(push, 1); }
-  if (k.hoseT > 0) { cap *= 1.42; k.hoseT = Math.max(0, k.hoseT - dt); push = 1; }
+  if (k.boostT > 0) { cap *= 1.32; k.boostT = max(0, k.boostT - dt); if (k.boostT <= 0) k.boostKind = ''; push = max(push, 1); }
+  if (k.hoseT > 0) { cap *= 1.42; k.hoseT = max(0, k.hoseT - dt); push = 1; }
   const g = !k.air;
 
   if (g) {
     const vRel = k.vf / cap;
-    if (push > 0 && k.vf < cap) k.vf += A0 * st.push * mF * push * Math.max(0, 1 - Math.pow(Math.max(0, vRel), THRUST_EXP)) * dt * (k.boostT > 0 || k.hoseT > 0 ? 1.8 : 1);
-    if (k.vf > cap) k.vf = Math.max(cap, k.vf - (sf.type === 'road' ? 5 : 11) * dt);
+    if (push > 0 && k.vf < cap) k.vf += A0 * st.push * mF * push * max(0, 1 - Math.pow(max(0, vRel), THRUST_EXP)) * dt * (k.boostT > 0 || k.hoseT > 0 ? 1.8 : 1);
+    if (k.vf > cap) k.vf = max(cap, k.vf - (sf.type === 'road' ? 5 : 11) * dt);
     if (inp.brake) {
       if (k.vf > 0.5) k.vf -= 15 * dt;
-      else if (k.state === 'run') k.vf = Math.max(-5.5, k.vf - 6 * dt);
+      else if (k.state === 'run') k.vf = max(-5.5, k.vf - 6 * dt);
     }
     // rolling resistance and drag
     const drag = (0.45 + 0.0065 * k.vf * k.vf) * (push > 0 ? 0.4 : 1);
-    if (k.vf > 0) k.vf = Math.max(0, k.vf - drag * dt); else if (k.vf < 0) k.vf = Math.min(0, k.vf + drag * dt);
-    if (k.state === 'circle') k.vf *= Math.max(0, 1 - 4.5 * dt);
+    if (k.vf > 0) k.vf = max(0, k.vf - drag * dt); else if (k.vf < 0) k.vf = min(0, k.vf + drag * dt);
+    if (k.state === 'circle') k.vf *= max(0, 1 - 4.5 * dt);
     // gravity along the slope: grade along the heading
     const c = sf.c, along = fx * c.tx + fz * c.tz;
     const grade = track.grade[c.i] * along;
@@ -116,8 +117,8 @@ export function stepKart(k, inp, track, dt, env = {}) {
 
   // --- steering and power slide
   const wt = clamp(inp.steer, -1, 1);
-  k.steer += (wt - k.steer) * Math.min(1, dt * 11);
-  const spd = Math.abs(k.vf);
+  k.steer += (wt - k.steer) * min(1, dt * 11);
+  const spd = abs(k.vf);
   const vF = clamp(spd / 5, 0, 1) * (1 - 0.32 * clamp((spd - 12) / 12, 0, 1));
   let yt = -k.steer * 2.25 * st.turn * vF * Math.pow(M0 / mass, 0.22);
   if (k.vf < 0) yt = -yt;
@@ -134,8 +135,8 @@ export function stepKart(k, inp, track, dt, env = {}) {
     // S1-09 / W4-S2-02: for human input (inp.asked) a decisive current direction before assist (>0.25) beats residual smoothed steer;
     // unasked drivers (AI, par ghosts, balance) keep the smoothed gate unchanged.
     const raw = inp.rawSteer != null ? clamp(inp.rawSteer, -1, 1) : wt;
-    const lean = inp.asked && Math.abs(raw) > 0.25 ? raw : Math.abs(k.steer) > 0.25 ? k.steer : 0;
-    if (lean && k.vf > 8 && (hH || hP)) { k.drift = Math.sign(lean); k.driftT = k.charge = k.stage = 0; k.stats_.drifts++; }
+    const lean = inp.asked && abs(raw) > 0.25 ? raw : abs(k.steer) > 0.25 ? k.steer : 0;
+    if (lean && k.vf > 8 && (hH || hP)) { k.drift = sign(lean); k.driftT = k.charge = k.stage = 0; k.stats_.drifts++; }
   } else if (k.hopBuf > 0) k.hopBuf--;
   if (k.drift) {
     const dir = k.drift;
@@ -144,13 +145,13 @@ export function stepKart(k, inp, track, dt, env = {}) {
     yt = -dir * (1.25 + 0.95 * s) * st.turn * vF;
     if (g) {
       k.driftT += dt;
-      k.charge += dt * (0.7 + 0.5 * Math.max(0, s)) * (st.charge ?? 1);
+      k.charge += dt * (0.7 + 0.5 * max(0, s)) * (st.charge ?? 1);
       const ns = k.charge >= HOT_T ? 2 : k.charge >= WARM_T ? 1 : 0;
       if (ns > k.stage) { k.stage = ns; k.events.push({ type: 'charge', stage: ns }); }
     }
     if (!(hH || hP) || k.vf < 6 || k.state !== 'run' || (g && k.steer * dir < -0.85 && k.driftT > 0.3)) {
       if (k.stage > 0 && k.state === 'run') {
-        k.boostT = Math.max(k.boostT, k.stage === 2 ? 1.25 : 0.65);
+        k.boostT = max(k.boostT, k.stage === 2 ? 1.25 : 0.65);
         k.boostKind = k.stage === 2 ? 'hot' : 'warm';
         k.stats_.boosts++;
         k.events.push({ type: 'boost', kind: k.boostKind });
@@ -160,21 +161,21 @@ export function stepKart(k, inp, track, dt, env = {}) {
   }
   if (k.taskBeat) {
     k.taskBeat.t -= dt;
-    if (k.taskBeat.t <= 0 || k.state !== 'run' || k.air || k.drift || k.task || k.finished || (k.taskBeat.id !== 'toss' && (Math.abs(k.vf) > 0.3 || Math.abs(wt) > 0.25))) k.taskBeat = null;
+    if (k.taskBeat.t <= 0 || k.state !== 'run' || k.air || k.drift || k.task || k.finished || (k.taskBeat.id !== 'toss' && (abs(k.vf) > 0.3 || abs(wt) > 0.25))) k.taskBeat = null;
   }
-  k.yawRate += (yt - k.yawRate) * Math.min(1, dt * (g ? 9 : 2.5));
+  k.yawRate += (yt - k.yawRate) * min(1, dt * (g ? 9 : 2.5));
   if (k.state === 'circle') k.yawRate *= 0.5;
   k.yaw += k.yawRate * dt;
 
   // lateral slip: grips back to zero; in a slide it is pushed outward
-  if (k.drift) k.vl += (-k.drift * 0.24 * k.vf - k.vl) * Math.min(1, dt * 4);
+  if (k.drift) k.vl += (-k.drift * 0.24 * k.vf - k.vl) * min(1, dt * 4);
   else {
     const grip = (g ? 9 : 1.2) * st.grip * (sf.type === 'road' ? 1 : 0.75);
-    k.vl *= Math.max(0, 1 - grip * dt);
+    k.vl *= max(0, 1 - grip * dt);
   }
 
   // --- integrate position
-  const nfx = Math.sin(k.yaw), nfz = Math.cos(k.yaw), nrx = -nfz, nrz = nfx;
+  const nfx = sin(k.yaw), nfz = cos(k.yaw), nrx = -nfz, nrz = nfx;
   let vx = nfx * k.vf + nrx * k.vl, vz = nfz * k.vf + nrz * k.vl;
   k.x += vx * dt; k.z += vz * dt;
 
@@ -182,7 +183,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
   const s2 = track.surface(k.x, k.z, k.s);
   const lim = track.legalCenterLim(s2, k.yaw);
   if (s2.ad > lim) {
-    const side = Math.sign(s2.d) || 1;
+    const side = sign(s2.d) || 1;
     if (s2.limType === LIMIT.DROP && k.bubbleT <= 0) {
       if (s2.ad > lim + 1.5) { fall(k, track); return; }
     } else {
@@ -204,11 +205,11 @@ export function stepKart(k, inp, track, dt, env = {}) {
           if (vn > WALL_SWAP_VN && k.state === 'run') { k.state = 'swap'; k.stateT = 0.55; k.events.push({ type: 'swap' }); }
         }
         if (fresh) {
-          const square = clamp(vn / Math.max(Math.hypot(vx, vz), 1), 0, 1);
+          const square = clamp(vn / max(hypot(vx, vz), 1), 0, 1);
           vt *= 1 - WALL_LOSS * (st.wall ?? 1) * square * (soft ? WALL_SOFT : 1);
         } else {
-          const f = Math.min(Math.abs(vt), WALL_SCRAPE * (soft ? WALL_SOFT : 1) * dt);
-          vt -= Math.sign(vt) * f;
+          const f = min(abs(vt), WALL_SCRAPE * (soft ? WALL_SOFT : 1) * dt);
+          vt -= sign(vt) * f;
         }
         k.wallHold = WALL_HOLD;
         vn = soft ? 0 : -vn * 0.3;
@@ -216,19 +217,19 @@ export function stepKart(k, inp, track, dt, env = {}) {
         k.vf = vx * nfx + vz * nfz;
         k.vl = vx * nrx + vz * nrz;
         // nose turns along the wall
-        const tyaw = Math.atan2(c.tx * Math.sign(vt || 1), c.tz * Math.sign(vt || 1));
-        let dy = tyaw - k.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-        k.yaw += dy * Math.min(1, dt * WALL_ALIGN);
+        const tyaw = atan2(c.tx * sign(vt || 1), c.tz * sign(vt || 1));
+        let dy = tyaw - k.yaw; dy = atan2(sin(dy), cos(dy));
+        k.yaw += dy * min(1, dt * WALL_ALIGN);
         // keep steep low-speed street-rail alignment flush as tubReach shrinks with yaw
-        if (!soft && vnIn <= 3 && Math.abs(dy) > 0.5) {
+        if (!soft && vnIn <= 3 && abs(dy) > 0.5) {
           const lim2 = track.legalCenterLim(s2, k.yaw);
           if (lim2 > lim) { const p2 = track.point(s2.s, side * lim2); k.x = p2.x; k.z = p2.z; }
         }
       }
     }
   }
-  k.wallT = Math.max(0, k.wallT - dt);
-  k.wallHold = Math.max(0, k.wallHold - dt);
+  k.wallT = max(0, k.wallT - dt);
+  k.wallHold = max(0, k.wallHold - dt);
 
   // --- vertical channel
   const s3 = track.surface(k.x, k.z, s2.s);
@@ -259,7 +260,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
   stepWater(w, aF, aR, st, dt);
 
   if (!env.deferZones) applyZones(k, track, dt);
-  if (k.state === 'run' && !k.finished) k.runPhase += dt * (2.2 + Math.abs(k.vf) * 0.45);
+  if (k.state === 'run' && !k.finished) k.runPhase += dt * (2.2 + abs(k.vf) * 0.45);
   if (k.state === 'circle') k.runPhase += dt * 9;
   if (k.state === 'run' && s3.ad < track.legalCenterLim(s3, k.yaw) - 1.5 && s3.type !== 'water') k.safeS = k.s;
 }
@@ -267,6 +268,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
 // Refill zones, plaza approaches, crowds, and creek fords (called after final settled poses in stepRace)
 export function applyZones(k, track, dt) {
   const w = k.water;
+  w.gain = { refill: 0, ford: 0, crowd: 0 };
   const zones = !retired(k) ? track.zonesAt(k.s, k.d) : [];
   const arenaRefill = k.arena ? zones.find((z) => z.type === 'refill') : null;
   if (k.jug) {
@@ -274,9 +276,11 @@ export function applyZones(k, track, dt) {
       if (arenaRefill !== k.jug.zn) k.jug = null;
     } else {
       const clear = track.zoneClearance(k.jug.zn, k.s, k.d);
-      if (Math.hypot(clear.ds / 6, clear.dd / 3.8) >= 1) k.jug = null;
+      if (hypot(clear.ds / 6, clear.dd / 3.8) >= 1) k.jug = null;
     }
   }
+  const payZn = !k.arena ? zones.find((z) => z.type === 'refill' || z.type === 'ford') : null;
+  if (!payZn || payZn !== k._payZn) { k._payZn = payZn || null; k._payPaid = false; }
   for (const zn of zones) {
     if (zn.type === 'refill' && k.arena) {
       // A valid pass requires >= 4 m of continuous moving traversal (>= 2 m/s) in a marked approach,
@@ -285,24 +289,28 @@ export function applyZones(k, track, dt) {
       if (!k.jug) {
         k.jug = { zn, s: k.s, lastS: k.s, travel: 0, used: false };
       } else {
-        const stepDist = Math.abs(track.ds(k.jug.lastS, k.s));
-        const speed = Math.max(Math.hypot(k.vf, k.vl), stepDist / Math.max(dt, 1e-6));
+        const stepDist = abs(track.ds(k.jug.lastS, k.s));
+        const speed = max(hypot(k.vf, k.vl), stepDist / max(dt, 1e-6));
         k.jug.lastS = k.s;
         if (speed < 2.0) {
           k.jug.s = k.s;
           k.jug.travel = 0;
         } else {
           k.jug.travel += stepDist;
-          if (k.jug.travel >= 4 && Math.abs(track.ds(k.jug.s, k.s)) >= 4) {
+          if (k.jug.travel >= 4 && abs(track.ds(k.jug.s, k.s)) >= 4) {
             k.jug.used = true;
             const gain = addWater(w, zn.rate, 'refill');
-            if (gain > 0) k.events.push({ type: 'jug', gain });
+            if (gain > 0) { w.gain.refill += gain; k.events.push({ type: 'jug', gain, source: 'refill' }); }
           }
         }
       }
-    } else if (zn.type === 'refill') addWater(w, (zn.rate || 6) * dt, 'refill');
-    else if (zn.type === 'crowd') addWater(w, (zn.rate || 0.6) * dt, 'crowd');
-    else if (zn.type === 'ford') addWater(w, (zn.rate || 9) * dt, 'ford');
+    } else if (zn.type === 'refill') w.gain.refill += addWater(w, (zn.rate || 6) * dt, 'refill');
+    else if (zn.type === 'crowd') w.gain.crowd += addWater(w, (zn.rate || 0.6) * dt, 'crowd');
+    else if (zn.type === 'ford') w.gain.ford += addWater(w, (zn.rate || 9) * dt, 'ford');
+  }
+  if (payZn && !k._payPaid && (w.gain.refill > 1e-4 || w.gain.ford > 1e-4)) {
+    k._payPaid = true;
+    k.events.push({ type: 'refill', source: w.gain.ford > 1e-4 ? 'ford' : 'refill', gain: w.gain.refill + w.gain.ford });
   }
 }
 
@@ -339,7 +347,7 @@ function respawn(k, track) {
   const line = track.a.line ? track.a.line[c.i] : 0;
   const p = track.point(s, line);
   k.x = p.x; k.z = p.z; k.y = p.y; k.vy = k.vyG = k.vl = k.yawRate = k.hopBuf = 0; k.air = false;
-  k.yaw = Math.atan2(c.tx, c.tz); k.vf = 4; k.s = s;
+  k.yaw = atan2(c.tx, c.tz); k.vf = 4; k.s = s;
 }
 
 function clampKartToEdge(k, track) {
@@ -347,7 +355,7 @@ function clampKartToEdge(k, track) {
   if (sf.limType === LIMIT.DROP) return 0;
   const lim = track.legalCenterLim(sf, k.yaw);
   if (sf.ad <= lim) return 0;
-  const side = Math.sign(sf.d) || 1, p = track.point(sf.s, side * lim), dx = p.x - k.x, dz = p.z - k.z;
+  const side = sign(sf.d) || 1, p = track.point(sf.s, side * lim), dx = p.x - k.x, dz = p.z - k.z;
   k.x = p.x; k.z = p.z;
   const c = sf.c, tnx = -c.tz * side, tnz = c.tx * side, v = worldVel(k), vn = v.x * tnx + v.z * tnz;
   if (vn > 0) {
@@ -358,18 +366,18 @@ function clampKartToEdge(k, track) {
 }
 export function collideKarts(karts, dt, track = null) {
   const R = TUB_R, OFF = TUB_OFF, n = karts.length, disp = track ? new Set() : null;
-  const circ = (k, sgn) => ({ x: k.x + Math.sin(k.yaw) * OFF * sgn, z: k.z + Math.cos(k.yaw) * OFF * sgn });
+  const circ = (k, sgn) => ({ x: k.x + sin(k.yaw) * OFF * sgn, z: k.z + cos(k.yaw) * OFF * sgn });
   for (let i = 0; i < n; i++) {
     const a = karts[i];
     if (retired(a) || a.state === 'rescue') continue;
     for (let j = i + 1; j < n; j++) {
       const b = karts[j];
-      if (retired(b) || b.state === 'rescue' || Math.abs(a.y - b.y) > 1.6 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 16) continue;
+      if (retired(b) || b.state === 'rescue' || abs(a.y - b.y) > 1.6 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 16) continue;
       for (const sa of [-1, 1]) for (const sb of [-1, 1]) {
         if (a.arena && (retired(a) || retired(b))) break;
         const p = circ(a, sa), q = circ(b, sb);
         let dx = q.x - p.x, dz = q.z - p.z;
-        const dist = Math.hypot(dx, dz);
+        const dist = hypot(dx, dz);
         if (dist >= 2 * R || dist < 1e-6) continue;
         dx /= dist; dz /= dist;
         const ma = a.stats.tubKg + a.water.gal * GAL_KG, mb = b.stats.tubKg + b.water.gal * GAL_KG;
@@ -400,11 +408,11 @@ export function collideKarts(karts, dt, track = null) {
   }
 }
 function worldVel(k) {
-  const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+  const fx = sin(k.yaw), fz = cos(k.yaw);
   return { x: fx * k.vf - fz * k.vl, z: fz * k.vf + fx * k.vl };
 }
 function setWorldVel(k, x, z) {
-  const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+  const fx = sin(k.yaw), fz = cos(k.yaw);
   k.vf = x * fx + z * fz;
   k.vl = -x * fz + z * fx;
 }

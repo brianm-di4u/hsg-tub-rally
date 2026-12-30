@@ -22,6 +22,7 @@ import { Track } from './sim/track.js';
 import { landmarkPose } from './sim/landmarks.js';
 import { makeRace, stepRace, finishRace, advanceFinish, humanWin, makeWrongWay, stepWrongWay, DT, COUNTDOWN } from './sim/race.js';
 import { ITEMS, incoming, projectThreat, INCOMING_GAP } from './sim/items.js';
+import { MIN_FINISH_GAL } from './sim/water.js';
 import { assistSteer } from './sim/ai.js';
 import { makeRecorder, record, packGhost, unpackGhost, unpackPar, ghostPose } from './sim/ghost.js';
 import { parOf, medalTargets, medalOutcome, PAR_LAPS } from './sim/medals.js';
@@ -605,7 +606,7 @@ export async function startRace(opts = {}, tx) {
     }
   }
   A.cam.snap(); A.acc = 0; clrBuf(); releaseTouch();
-  A.paused = A.skipped = A._resultsShown = false; A.resumeT = 0; A.testPaused = !!o.paused; A.navStack = [];
+  A.paused = A.skipped = A._resultsShown = A._dryShown = A._lowShown = A._under10 = false; A._under10At = -9; A.resumeT = 0; A.testPaused = !!o.paused; A.navStack = [];
   setScene('race'); A.screens.hide(); setMuffle(false); setResolution(null); setIntensity(startIntensity(A.race)); setMusicPhase('grid', true); playScene(sceneFor(o));
   playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'), true);
   document.body.classList.add('racing'); A.hud.root.classList.add('on'); A.hud.clearCall(); resetWrongWay(); $('#touch').style.display = '';
@@ -1379,7 +1380,8 @@ function playerFeedback(me, events = me.events) {
   for (const e of events) {
     if (me.out && e.type !== 'drained') continue;
     if (e.type === 'drained') { releaseTouch(); $('#touch').style.display = 'none'; }
-    if (e.type === 'jug') { sfx('splash'); fl('Fountain +' + e.gain.toFixed(1) + ' gal', 'lap'); }
+    if (e.type === 'jug') fl('Fountain +' + e.gain.toFixed(1) + ' gal', 'lap');
+    if ((e.type === 'jug' || e.type === 'refill') && !A._inStep) sfx('fill');
     const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', taskMiss: 'bump', blocked: 'block', drained: 'splash', sprayed: 'splash', hosed: 'bump', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
     // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage)
     if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'sprayed' ? false : e.type === 'hosed' ? 7 : e.type === 'taskMiss' ? 5 : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
@@ -1479,7 +1481,7 @@ function stepOnce() {
     if (r.row?.final) { r._pressure = true; setMusicPhase('pressure'); }
     else setMusicPhase('live');
   }
-  if (me) playerFeedback(me);
+  if (me) { A._inStep = true; try { playerFeedback(me); } finally { A._inStep = false; } }
   if (me && !me.out && !me.finished && !A.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
   if (me && !me.finished && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: A.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!A.save.settings.lefty, wrongWay: !!A.hud.wrongWay, warn: !!A.hud.lastWarnId, daily: !!A.raceOpts?.daily }); }
   for (const e of r.events) {
@@ -1504,11 +1506,22 @@ function stepOnce() {
       r._outCalm = true; setIntensity(0); setMusicPhase('live');
     }
   }
-  if (me && !me.out && me.water.gal <= 0.01 && !A._dryShown) { fl('BONE DRY!', 'bad', 1.4); sfx('dry'); A._dryShown = true; }
-  if (me && me.water.gal > 1) A._dryShown = false;
-  // S5-21: two ticks at 5 gallons, once until the tub is above 6 again
-  if (me && !me.out && r.phase === 'race' && me.water.gal <= LOW_WATER && !A._lowShown) { sfx('low'); A.hud.say('Critical water, 5 gallons or less'); A._lowShown = true; }
-  if (me && me.water.gal > LOW_WATER + 1) A._lowShown = false;
+  if (me && !me.out) {
+    const g = me.water.gal, liveRace = r.phase === 'race';
+    const dryEdge = g <= 0.01 && !A._dryShown;
+    if (dryEdge) { fl('BONE DRY!', 'bad', 1.4); A._dryShown = true; }
+    else if (g > 1) A._dryShown = false;
+    const lowEdge = liveRace && g <= LOW_WATER && !A._lowShown;
+    if (lowEdge) { A.hud.say('Critical water, 5 gallons or less'); A._lowShown = true; }
+    else if (g > LOW_WATER + 1) A._lowShown = false;
+    const under10 = !r.battle && g < MIN_FINISH_GAL;
+    const dipEdge = liveRace && under10 && !A._under10 && (r.time - (A._under10At ?? -9) >= 1.2 - 1e-6);
+    if (dipEdge) A._under10At = r.time;
+    A._under10 = under10;
+    const fillEv = liveRace && me.events.some((e) => e.type === 'refill' || e.type === 'jug');
+    const wCue = dryEdge ? 'dry' : lowEdge ? 'low' : dipEdge ? 'dip' : fillEv ? 'fill' : '';
+    if (wCue) sfx(wCue);
+  }
   if (r.phase === 'done') settleRace(r);
 }
 

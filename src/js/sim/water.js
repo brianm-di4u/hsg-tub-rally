@@ -2,6 +2,7 @@
 // tub's acceleration; water spills while the tilt exceeds the rim angle, which shrinks as the tub fills.
 // The real rule (2026 official rules, rule 9): the tub starts full and must cross the line with ≥ 10 gallons.
 
+const { max, min, hypot } = Math;
 export const MIN_FINISH_GAL = 10;
 
 // slosh natural frequency (rad/s)
@@ -12,7 +13,7 @@ const ACC_GAIN = 0.04;
 const SPILL_K = 4;
 
 export function makeWater(capGal) {
-  return { gal: capGal, cap: capGal, tf: 0, tr: 0, vf: 0, vr: 0, spilled: 0, refilled: 0, spillFx: 0, refillFx: 0, dryT: 0, bySource: { refill: 0, crowd: 0, ford: 0, item: 0 } };
+  return { gal: capGal, cap: capGal, tf: 0, tr: 0, vf: 0, vr: 0, spilled: 0, refilled: 0, spillFx: 0, refillFx: 0, dryT: 0, bySource: { refill: 0, crowd: 0, ford: 0, item: 0 }, gain: { refill: 0, ford: 0, crowd: 0 } };
 }
 
 // aF / aR: acceleration of the tub along its forward and right axes (m/s²).
@@ -26,35 +27,35 @@ export function stepWater(w, aF, aR, stats, dt) {
   w.tf += w.vf * dt; w.tr += w.vr * dt;
   const fill = w.cap > 0 ? w.gal / w.cap : 0;
   const rim = (0.085 + 0.5 * (1 - fill)) * stats.rim;
-  const tilt = Math.hypot(w.tf, w.tr);
+  const tilt = hypot(w.tf, w.tr);
   let spill = 0;
   if (tilt > rim && w.gal > 0) {
     spill = SPILL_K * (stats.spill ?? 1) * (tilt - rim) * (0.35 + 0.65 * fill) * (w.cap / 38) * dt;
     // the spill itself calms the surface a little
-    const k = Math.max(0.6, 1 - 2.2 * dt);
+    const k = max(0.6, 1 - 2.2 * dt);
     w.vf *= k; w.vr *= k;
   }
   if (spill > 0) removeWater(w, spill);
-  w.spillFx = Math.max(0, w.spillFx - dt * 2);
-  w.refillFx = Math.max(0, (w.refillFx || 0) - dt * 2.2);
+  w.spillFx = max(0, w.spillFx - dt * 2);
+  w.refillFx = max(0, (w.refillFx || 0) - dt * 2.2);
   if (w.gal <= 0.01) w.dryT += dt; else w.dryT = 0;
   return spill;
 }
 
 export function removeWater(w, gal) {
-  const g = Math.min(w.gal, Math.max(0, gal));
+  const g = min(w.gal, max(0, gal));
   w.gal -= g;
   w.spilled += g;
-  w.spillFx = Math.min(1, w.spillFx + g * 0.6);
+  w.spillFx = min(1, w.spillFx + g * 0.6);
   return g;
 }
 
 export function addWater(w, gal, source = '') {
-  const g = Math.min(w.cap - w.gal, Math.max(0, gal));
+  const g = min(w.cap - w.gal, max(0, gal));
   w.gal += g;
   w.refilled += g;
   if (source && w.bySource) w.bySource[source] = (w.bySource[source] || 0) + g;
-  if (g > 0 && (source === 'refill' || source === 'ford')) w.refillFx = Math.min(1, (w.refillFx || 0) + Math.min(0.65, g * 4));
+  if (g > 1e-4 && (source === 'refill' || source === 'ford')) w.refillFx = min(1, max(0.22, (w.refillFx || 0) + min(0.65, g * 4)));
   return g;
 }
 

@@ -27,10 +27,11 @@ export function spillHint(k) {
   return 'Hard turns and bumps spill water.';
 }
 
+const { max, min, abs, hypot, sin, cos, atan2, floor, round, ceil } = Math;
 export function fmtTime(t) {
   if (t == null || !isFinite(t)) return '-:--.--';
-  t = Math.max(0, t);
-  const m = Math.floor(t / 60), s = t - m * 60;
+  t = max(0, t);
+  const m = floor(t / 60), s = t - m * 60;
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
 }
 
@@ -40,15 +41,15 @@ export function pauseSnapshot(race, opts, warnEdge = '') {
   const me = race && race.player >= 0 ? race.karts[race.player] : null;
   if (!me) return '';
   const arena = !!race.battle, parts = [];
-  const t = arena ? Math.max(0, race.battle.secs - Math.max(0, race.time)) : race.phase === 'countdown' ? 0 : me.finished ? me.finishT : race.time;
-  const lap = Math.max(1, Math.min(race.laps, me.lap || 1));
+  const t = arena ? max(0, race.battle.secs - max(0, race.time)) : race.phase === 'countdown' ? 0 : me.finished ? me.finishT : race.time;
+  const lap = max(1, min(race.laps, me.lap || 1));
   if (race.mode === 'timetrial') parts.push(`Time Trial · Lap ${lap}/${race.laps}`);
   else if (arena) parts.push(`${me.out ? 'OUT' : ORD[me.place] || `#${me.place}`} · ${race.karts.filter((k) => !k.out).length} left`);
   else parts.push(`${ORD[me.place] || `#${me.place}`} · ${race.row ? race.row.label : `Lap ${lap}/${race.laps}`}`);
   parts.push(`${arena ? 'Time left' : 'Clock'} ${fmtTime(t)}`);
   const gal = me.water.gal;
   const galTxt = arena && (me.out || gal <= 0.2) ? 'OUT'
-    : (gal > 0 && gal < 1 ? gal.toFixed(1) : Math.round(gal)) + ' gal' + ((!arena && gal < MIN_FINISH_GAL) || (arena && gal <= 1.5) ? ' (LOW)' : '');
+    : (gal > 0 && gal < 1 ? gal.toFixed(1) : round(gal)) + ' gal' + ((!arena && gal < MIN_FINISH_GAL) || (arena && gal <= 1.5) ? ' (LOW)' : '');
   parts.push(`Water ${galTxt}`);
   if (!arena) {
     const lost = ['towel', 'mat', 'soap', 'loofah'].filter((k) => !me.items[k]);
@@ -57,7 +58,7 @@ export function pauseSnapshot(race, opts, warnEdge = '') {
   if (!race.noItems && !me.out) parts.push(`Item ${me.held && ITEMS[me.held] ? ITEMS[me.held].name : 'None'}${me.shield > 0 ? ` · Guard ×${me.shield}` : ''}`);
   if (me.task && TASKS[me.task.id]) {
     const def = TASKS[me.task.id], lim = TASK_LIMIT[def.kind] ?? def.secs;
-    parts.push(`Task ${def.name} (${Math.max(0, lim - me.task.t).toFixed(1)}s left)`);
+    parts.push(`Task ${def.name} (${max(0, lim - me.task.t).toFixed(1)}s left)`);
   }
   if (warnEdge) parts.push(threatText(warnEdge));
   return parts.join(' · ');
@@ -108,11 +109,11 @@ export class Hud {
         const s = i * track.step, fr = track.at(s);
         for (const d of [-fr.limL, fr.limR]) {
           const p = track.point(s, d);
-          x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
+          x0 = min(x0, p.x); x1 = max(x1, p.x); z0 = min(z0, p.z); z1 = max(z1, p.z);
         }
-      } else { x0 = Math.min(x0, a.x[i]); x1 = Math.max(x1, a.x[i]); z0 = Math.min(z0, a.z[i]); z1 = Math.max(z1, a.z[i]); }
+      } else { x0 = min(x0, a.x[i]); x1 = max(x1, a.x[i]); z0 = min(z0, a.z[i]); z1 = max(z1, a.z[i]); }
     }
-    const W = 150, pad = 12, k = Math.min((W - pad * 2) / (x1 - x0 || 1), (W - pad * 2) / (z1 - z0 || 1));
+    const W = 150, pad = 12, k = min((W - pad * 2) / (x1 - x0 || 1), (W - pad * 2) / (z1 - z0 || 1));
     const ox = (W - (x1 - x0) * k) / 2, oz = (W - (z1 - z0) * k) / 2;
     this.mapT = (x, z) => [this.mirror ? W - (ox + (x - x0) * k) : ox + (x - x0) * k, oz + (z - z0) * k];
     this.mapMeta = { arena: isArena, W, pad, k, ox, oz, x0, x1, z0, z1 };
@@ -130,13 +131,13 @@ export class Hud {
       g.strokeStyle = '#102339'; g.lineWidth = 3; g.beginPath(); trc(outer); g.stroke();
       g.lineWidth = 2.5; g.beginPath(); trc(inner); g.stroke();
       g.save(); path(); g.setLineDash([3, 3]); g.strokeStyle = 'rgba(42,26,16,0.35)'; g.lineWidth = 1.5; g.stroke(); g.restore();
-      const jug = (track.json.props || []).find((p) => p.type === 'jug'), [cx, cz] = jug ? this.mapT(jug.x, jug.z) : [W / 2, W / 2], jr = Math.max(7, 4.4 * (jug?.sc || 1.3) * k);
+      const jug = (track.json.props || []).find((p) => p.type === 'jug'), [cx, cz] = jug ? this.mapT(jug.x, jug.z) : [W / 2, W / 2], jr = max(7, 4.4 * (jug?.sc || 1.3) * k);
       g.fillStyle = '#B9AE9A'; g.strokeStyle = '#102339'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cz, jr, 0, 6.29); g.fill(); g.stroke();
       g.fillStyle = '#3FA8C0'; g.beginPath(); g.arc(cx, cz, jr * 0.68, 0, 6.29); g.fill();
       for (const zn of (track.zones || []).filter((z) => z.type === 'refill' && !z.full && z.d0 != null && z.d1 != null)) {
         const dMid = (zn.d0 + zn.d1) / 2;
         for (const [s0, s1] of track.zoneSpans(zn)) {
-          const st = Math.max(4, Math.ceil((s1 - s0) / 2));
+          const st = max(4, ceil((s1 - s0) / 2));
           const arc = () => { g.beginPath(); for (let i = 0; i <= st; i++) { const p = track.point(s0 + ((s1 - s0) * i) / st, dMid), [px, pz] = this.mapT(p.x, p.z); i ? g.lineTo(px, pz) : g.moveTo(px, pz); } };
           arc(); g.strokeStyle = '#102339'; g.lineWidth = 7; g.stroke();
           arc(); g.strokeStyle = '#4FE3FF'; g.lineWidth = 3.5; g.stroke();
@@ -233,10 +234,10 @@ export class Hud {
     if (startOn !== L.startOn || (startOn && el.start.textContent !== this.startHint)) { L.startOn = startOn; el.start.textContent = this.startHint || ''; el.start.classList.toggle('show', startOn); }
     if (!me) return;
     // lap
-    const lap = Math.max(1, Math.min(race.laps, me.lap || 1));
+    const lap = max(1, min(race.laps, me.lap || 1));
     const lapTxt = race.row ? race.row.label.toUpperCase() : race.battle ? `${race.karts.filter((k) => !k.out).length} LEFT` : `LAP ${lap}/${race.laps}`;
     if (lapTxt !== L.lap) { L.lap = lapTxt; pixelText(lapTxt, { scale: 3, canvas: el.lap, fill: ['#FFFFFF', '#BFD7EA'] }); }
-    const t = race.battle ? Math.max(0, race.battle.secs - Math.max(0, race.time)) : race.phase === 'countdown' ? 0 : me.finished ? me.finishT : race.time;
+    const t = race.battle ? max(0, race.battle.secs - max(0, race.time)) : race.phase === 'countdown' ? 0 : me.finished ? me.finishT : race.time;
     const tt = fmtTime(t);
     if (tt !== L.tt) { L.tt = tt; pixelText(tt, { scale: 3, canvas: el.timeC, fill: ['#FFFFFF', '#BFD7EA'] }); el.time.setAttribute('aria-label', tt); }
     // place (and live water lead/gap in Water Fight)
@@ -261,7 +262,7 @@ export class Hud {
           else if (k.water.gal > second) second = k.water.gal;
         }
         if (me.place === 1) {
-          const lead = me.water.gal - Math.max(0, second);
+          const lead = me.water.gal - max(0, second);
           gapTxt = lead < 0.05 ? 'TIED 1ST' : '+' + lead.toFixed(1) + ' GAL';
         } else {
           const behind = top - me.water.gal;
@@ -287,10 +288,10 @@ export class Hud {
     const arenaOut = arena && (me.out || me.water.gal <= 0.2);
     const low = !arena && me.water.gal < MIN_FINISH_GAL;
     const arenaLow = arena && !arenaOut && me.water.gal <= 1.5;
-    const gal = me.water.gal < 1 ? Math.round(me.water.gal * 100) / 100 : Math.round(me.water.gal * 2) / 2;
+    const gal = me.water.gal < 1 ? round(me.water.gal * 100) / 100 : round(me.water.gal * 2) / 2;
     const amount = arenaOut ? 'OUT' : low && me.water.gal >= 9.5 ? '<10 GAL'
       : me.water.gal > 0 && me.water.gal < 0.25 ? me.water.gal.toFixed(2) + ' GAL'
-      : me.water.gal > 0 && me.water.gal < 1 ? me.water.gal.toFixed(1) + ' GAL' : Math.round(me.water.gal) + ' GAL';
+      : me.water.gal > 0 && me.water.gal < 1 ? me.water.gal.toFixed(1) + ' GAL' : round(me.water.gal) + ' GAL';
     const label = (low || arenaLow ? 'LOW ' : '') + amount;
     const refilling = !arenaOut && (me.water.refillFx || 0) > 0.15;
     if (arena !== L.arena || low !== L.low || arenaLow !== L.arenaLow || arenaOut !== L.out || refilling !== L.refilling) {
@@ -306,7 +307,7 @@ export class Hud {
       el.amount.parentNode.dataset.refill = refilling ? '1' : '0';
     }
     // S1-15: the surface tilts with the slosh, and a spill says what caused it
-    const tilt = Math.round(Math.max(-TILT_MAX, Math.min(TILT_MAX, me.water.tf)) * 40), spilling = !arenaOut && me.water.spillFx > SPILL_SHOW;
+    const tilt = round(max(-TILT_MAX, min(TILT_MAX, me.water.tf)) * 40), spilling = !arenaOut && me.water.spillFx > SPILL_SHOW;
     if (low !== L.low || arenaLow !== L.arenaLow || arenaOut !== L.out || label !== L.label || arena !== L.arena || gal !== L.gal || me.water.cap !== L.cap || tilt !== L.tilt || spilling !== L.spilling || refilling !== L.refilling) {
       Object.assign(L, { gal, cap: me.water.cap, tilt, spilling, refilling, low, arenaLow, label, arena, out: arenaOut });
       el.water.setAttribute('aria-label', label);
@@ -348,9 +349,9 @@ export class Hud {
     const hoseDir = hoseHit ? ((this.mirror ? -1 : 1) * (me._hoseSide || 1)) : 0;
     const effects = [];
     if (protectedGrip) effects.push('Protected');
-    if (bubbleOn) effects.push('Bubble ' + (Math.ceil(me.bubbleT * 10) / 10).toFixed(1) + 's');
-    if (jetOn) effects.push('Jet ' + (Math.ceil(me.boostT * 10) / 10).toFixed(1) + 's');
-    if (hoseOn) effects.push('Hose ' + (Math.ceil(me.hoseT * 10) / 10).toFixed(1) + 's');
+    if (bubbleOn) effects.push('Bubble ' + (ceil(me.bubbleT * 10) / 10).toFixed(1) + 's');
+    if (jetOn) effects.push('Jet ' + (ceil(me.boostT * 10) / 10).toFixed(1) + 's');
+    if (hoseOn) effects.push('Hose ' + (ceil(me.hoseT * 10) / 10).toFixed(1) + 's');
     if (!me.out && me.shield > 0) effects.push('Guard ×' + me.shield);
     if (sprayHit) effects.push('≈ Sprayed');
     if (hoseHit) effects.push((hoseDir < 0 ? '◀ ' : '▶ ') + 'Hose shove');
@@ -361,8 +362,8 @@ export class Hud {
     const contactKind = sprayHit && hoseHit ? 'both' : hoseHit ? 'hose' : sprayHit ? 'spray' : '';
     if (contactKind !== L.contact) { L.contact = contactKind; el.effects.dataset.contact = contactKind; }
     const thrustKind = hoseOn ? 'hose' : jetOn ? 'jet' : '';
-    const thrustFrac = hoseOn ? Math.min(1, me.hoseT / 3.6) : jetOn ? Math.min(1, me.boostT / 1.5) : 0;
-    const thrustPct = Math.round(thrustFrac * 1000) / 1000;
+    const thrustFrac = hoseOn ? min(1, me.hoseT / 3.6) : jetOn ? min(1, me.boostT / 1.5) : 0;
+    const thrustPct = round(thrustFrac * 1000) / 1000;
     const boostSeq = thrustKind ? (me.boostSeq || 0) : 0;
     if (thrustKind !== L.thrustKind || thrustPct !== L.thrustPct || boostSeq !== L.boostSeq) {
       L.thrustKind = thrustKind; L.thrustPct = thrustPct; L.boostSeq = boostSeq;
@@ -437,12 +438,12 @@ export class Hud {
       }
     }
     if (tk) {
-      const def = TASKS[tk.id], limit = TASK_LIMIT[def.kind] ?? def.secs, left = Math.max(0, limit - tk.t);
+      const def = TASKS[tk.id], limit = TASK_LIMIT[def.kind] ?? def.secs, left = max(0, limit - tk.t);
       const miss = def.kind === 'timing' && tk.missFx > 0;
       const nd = def.kind === 'alt' ? (tk.waitSteer ? -tk.waitSteer : tk.last ? -tk.last : 0) * (this.mirror ? -1 : 1) : 0;
       el.task.classList.toggle('miss', miss);
       const time = (miss ? `MISS -${TOSS_MISS} s · ` : '')
-        + (def.need ? `${tk.n}/${def.need} · ` : def.kind === 'hold' ? `${Math.min(def.secs, tk.hold).toFixed(1)}/${def.secs.toFixed(1)} s · ` : '')
+        + (def.need ? `${tk.n}/${def.need} · ` : def.kind === 'hold' ? `${min(def.secs, tk.hold).toFixed(1)}/${def.secs.toFixed(1)} s · ` : '')
         + (nd ? `Next ${nd < 0 ? '◀ ' + key('LEFT') : key('RIGHT') + ' ▶'} · ` : '')
         + `${left.toFixed(1)} s`;
       if (time !== L.taskTime) el.timeLeft.textContent = L.taskTime = time;
@@ -474,7 +475,7 @@ export class Hud {
       g.fillStyle = tk.missFx > 0 ? '#FFF6C8' : '#101422'; fr(xm - 1, 2, 2, H - 4);
       if (tk.missFx > 0) { g.strokeStyle = '#FFF6C8'; g.beginPath(); g.moveTo(xm - 5, 5); g.lineTo(xm + 5, H - 5); g.moveTo(xm + 5, 5); g.lineTo(xm - 5, H - 5); g.stroke(); }
     } else {
-      g.fillStyle = '#F2A541'; fr(2, 2, (W - 4) * Math.min(1, f), H - 4);
+      g.fillStyle = '#F2A541'; fr(2, 2, (W - 4) * min(1, f), H - 4);
       if (def.kind === 'alt') {
         for (const [x, on, dir] of [[2, nd <= 0, -1], [W - 22, nd >= 0, 1]]) {
           g.fillStyle = on ? '#FFF6C8' : 'rgba(16,20,34,0.75)'; fr(x, 2, 20, H - 4);
@@ -489,7 +490,7 @@ export class Hud {
     this._wArgs = [w, tilt, spilling, low, arena, label, refilling, arenaOut, arenaLow];
     const c = this.el.water, g = c.getContext('2d'), W = c.width, H = c.height;
     g.clearRect(0, 0, W, H);
-    const fill = w.cap ? Math.max(0, Math.min(1, w.gal / w.cap)) : 0;
+    const fill = w.cap ? max(0, min(1, w.gal / w.cap)) : 0;
     const dry = arenaOut || w.gal <= 0.01, warnLow = low || arenaLow;
     // tub silhouette (side view): rim, bowl, claw feet
     const x0 = 12, x1 = W - 12, top = 18, bot = 70;
@@ -498,7 +499,7 @@ export class Hud {
     bowl(); g.fillStyle = '#E9E4DA'; g.fill();
     g.clip();
     if (!dry) {
-      const wy = bot - Math.max(4, (bot - top) * fill);
+      const wy = bot - max(4, (bot - top) * fill);
       g.fillStyle = warnLow ? '#E2574C' : '#3FA8C0';
       // the surface leans with the slosh: water banks up behind the tub when it accelerates (tf < 0)
       const lean = -tilt * TILT_SLOPE * (W / 2);
@@ -555,11 +556,11 @@ export class Hud {
     const c = this.el.map, vis = !c.hidden && c.style.display !== 'none';
     if (!vis) { this.last.map = 'hidden'; return; }
     let key = `${c.width}x${c.height}|${this.track?.id || ''}|${this.mapExtent || ''}|${this.mirror ? 1 : 0}|`;
-    const cl = (v) => Math.max(0, Math.min(1, v));
+    const cl = (v) => max(0, min(1, v));
     if (race.row) {
       const rw = race.row, len = rw.len || 1, dm = rw.stops.reduce((m, _, j) => m | (me.stopDone?.[j] ? 1 << j : 0), 0);
-      key += `row|${rw.s0}|${rw.s1}|${len}|${dm}|${rw.stops.map(st => Math.round((this.track.ds(rw.s0, st.s) / len) * 504)).join(',')}|`;
-      for (const k of race.karts) key += `${k.id}:${k === me ? 1 : 0}:${Math.round(cl(k.rowDist / len) * 504)},`;
+      key += `row|${rw.s0}|${rw.s1}|${len}|${dm}|${rw.stops.map(st => round((this.track.ds(rw.s0, st.s) / len) * 504)).join(',')}|`;
+      for (const k of race.karts) key += `${k.id}:${k === me ? 1 : 0}:${round(cl(k.rowDist / len) * 504)},`;
       if (key === this.last.map) return;
       this.last.map = key;
       const g = c.getContext('2d'), x0 = 16, x1 = 134, yM = 75, x = d => x0 + (x1 - x0) * (this.mirror ? 1 - d : d);
@@ -593,13 +594,13 @@ export class Hud {
       if (k.out) { key += `${k.id}:out;`; continue; }
       const [x, z] = this.mapT(k.x, k.z);
       pts.push(x, z, k.team);
-      key += `${k.team}:${Math.round(x * 4)},${Math.round(z * 4)};`;
+      key += `${k.team}:${round(x * 4)},${round(z * 4)};`;
     }
     let mx = 0, mz = 0, ma = 0;
     if (!me.out) {
       [mx, mz] = this.mapT(me.x, me.z);
-      ma = Math.atan2(Math.cos(me.yaw), this.mirror ? -Math.sin(me.yaw) : Math.sin(me.yaw)) + Math.PI / 2;
-      key += `me:${Math.round(mx * 4)},${Math.round(mz * 4)},${Math.round(ma * 200)}`;
+      ma = atan2(cos(me.yaw), this.mirror ? -sin(me.yaw) : sin(me.yaw)) + Math.PI / 2;
+      key += `me:${round(mx * 4)},${round(mz * 4)},${round(ma * 200)}`;
     } else key += 'me:out';
     if (key === this.last.map) return;
     this.last.map = key;
@@ -625,12 +626,12 @@ export function drawItemIcon(g, id, cx, cy, r, activeCount = 0) {
   switch (id) {
     case 'duck': g.fillStyle = '#F5D547'; g.beginPath(); g.ellipse(0, 4, r * 0.75, r * 0.5, 0, 0, T); fs(); g.beginPath(); g.arc(r * 0.3, -r * 0.35, r * 0.38, 0, T); fs(); g.fillStyle = '#F07F22'; g.beginPath(); g.moveTo(r * 0.62, -r * 0.4); g.lineTo(r, -r * 0.3); g.lineTo(r * 0.62, -r * 0.18); fs(); g.fillStyle = '#111'; g.fillRect(r * 0.32, -r * 0.5, 3, 3); break;
     case 'soap': g.fillStyle = '#F7B6CE'; g.beginPath(); g.roundRect(-r * 0.8, -r * 0.45, r * 1.6, r * 0.9, 6); fs(); g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(-r * 0.5, -r * 0.25, r * 0.6, 3); break;
-    case 'bomb': g.fillStyle = '#9B4DCA'; g.beginPath(); g.arc(0, 2, r * 0.75, 0, T); fs(); g.fillStyle = '#F5D547'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(Math.cos(i * 1.3) * r * 0.4, 2 + Math.sin(i * 1.3) * r * 0.4, 2.5, 0, T); g.fill(); } break;
+    case 'bomb': g.fillStyle = '#9B4DCA'; g.beginPath(); g.arc(0, 2, r * 0.75, 0, T); fs(); g.fillStyle = '#F5D547'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(cos(i * 1.3) * r * 0.4, 2 + sin(i * 1.3) * r * 0.4, 2.5, 0, T); g.fill(); } break;
     case 'loofah': {
-      const live = activeCount > 0 ? Math.min(3, activeCount) : 3;
+      const live = activeCount > 0 ? min(3, activeCount) : 3;
       for (let i = 0; i < 3; i++) {
         const a = i * 2.1 - 1.57;
-        g.beginPath(); g.arc(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, r * 0.42, 0, T);
+        g.beginPath(); g.arc(cos(a) * r * 0.45, sin(a) * r * 0.45, r * 0.42, 0, T);
         if (i < live) { g.setLineDash([]); g.fillStyle = '#D9B77A'; g.strokeStyle = '#2A1A10'; fs(); }
         else { g.setLineDash([3, 2]); g.strokeStyle = 'rgba(233,251,255,0.75)'; g.stroke(); }
       }
