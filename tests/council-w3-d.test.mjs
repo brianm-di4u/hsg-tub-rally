@@ -276,7 +276,7 @@ export const tests = [
   },
   // ---------------------------------------------------------------- S4-22
   {
-    name: 'council D S4-22: arrow keys tick, a pressed button chirps (Back falls), a locked card ticks, the trophy plays a fanfare, and Sound off silences all of it',
+    name: 'council D S4-22: arrow keys tick, a pressed button chirps (Back falls), a locked card refuses, the trophy plays a fanfare, and Sound off silences all of it',
     viewports: ['desktop'],
     async run(t) {
       await freshProfile(t);

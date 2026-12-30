@@ -212,10 +212,12 @@ export const tests = [
       await t.game('newGame', { seed: 12, paused: true });
       await t.game('act', 'skipCountdown');
       const cues = async () => (await t.state()).audio.cues;
+      const ducksBefore = (await t.state()).audio.ducks;
       let n = (await cues()).length;
       await t.game('act', 'event', { type: 'incoming', by: 'duck', side: -0.8, dist: 20 });
       let c = (await cues()).slice(n);
       t.expect(c.length === 1 && /^alert@-0\.56/.test(c[0]), 'the alert comes from the left: ' + c);
+      t.equal((await t.state()).audio.ducks, ducksBefore + 1, 'panned incoming alert ducks the music once');
       n = (await cues()).length;
       await t.game('act', 'event', { type: 'incoming', by: 'soap', side: 0.5, dist: 12 });
       c = (await cues()).slice(n);

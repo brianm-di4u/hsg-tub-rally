@@ -22,6 +22,7 @@
 const TEMPO_LIFT = 0.08;
 export function makeAudioKit(ctx, out, opt = {}) {
   const sr = ctx.sampleRate, { max: mx, min: mn, abs, floor: flr, round: rndN, sqrt, imul } = Math;
+  const SN = 'sine', TR = 'triangle', SW = 'sawtooth', SQ = 'square', LP = 'lowpass', BP = 'bandpass', HP = 'highpass';
   const sv = (p, v, t) => p.setValueAtTime(v, t), lr = (p, v, t) => p.linearRampToValueAtTime(v, t),
     er = (p, v, t) => p.exponentialRampToValueAtTime(v, t), st = (p, v, t, tc) => p.setTargetAtTime(v, t, tc),
     cs = (p, t) => p.cancelScheduledValues(t), osc = () => ctx.createOscillator(), ct = () => ctx.currentTime;
@@ -30,14 +31,15 @@ export function makeAudioKit(ctx, out, opt = {}) {
   const rr = (a, b) => a + (b - a) * rnd();
   const hz = (m) => 440 * 2 ** ((m - 69) / 12);
   const gain = (v, to) => { const n = ctx.createGain(); n.gain.value = v; if (to) n.connect(to); return n; };
-  const panTo = (p, to) => { if (!p || !ctx.createStereoPanner) return to; const n = ctx.createStereoPanner(); n.pan.value = mx(-1, mn(1, p)); n.connect(to); return n; };
-  const lowpass = (f, to, type = 'lowpass', q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; if (to) n.connect(to); return n; };
-  const noiseBuf = ctx.createBuffer(1, sr * 2, sr);
-  { const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1; }
-  const noise = (t, dur) => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(t, rr(0, 1.9)); if (dur) s.stop(t + dur); return s; };
+  const pan = (p, to) => { if (!p || !ctx.createStereoPanner) return to; const n = ctx.createStereoPanner(); n.pan.value = mx(-1, mn(1, p)); n.connect(to); return n; };
+  const flt = (f, to, type = LP, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; if (to) n.connect(to); return n; };
+  const nB = ctx.createBuffer(1, sr * 2, sr);
+  { const d = nB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1; }
+  const noise = (t, dur) => { const s = ctx.createBufferSource(); s.buffer = nB; s.loop = true; s.start(t, rr(0, 1.9)); if (dur) s.stop(t + dur); return s; };
 
-  let mLevel = opt.music ?? 0.5, aLevel = opt.ambience ?? 0.5, inten = 0, held = false, timer = 0;
-  const musicBus = gain(mLevel, out), ambBus = gain(aLevel, opt.ambOut || out);
+  let mL = opt.music ?? 0.5, aL = opt.ambience ?? 0.5, inten = 0, held = false, timer = 0, dEnd = 0, dDb = 0;
+  const mBus = gain(mL, out), aBus = gain(aL, opt.ambOut || out);
+  const rst = (g, v, t, tc) => { cs(g, t); st(g, v, t, tc); };
   // { at, nodes }: sub-buses to disconnect once their fade-out has finished
   const dead = [];
   const retire = (bus, nodes, at, fade) => {
@@ -49,24 +51,24 @@ export function makeAudioKit(ctx, out, opt = {}) {
   // sus: held for the note's length then released over r seconds. Otherwise percussive: decays over `decay`.
   // waves: one oscillator each, detuned +/- det cents. parts: extra sine partials [frequency multiple, gain].
   const INST = {
-    pad:    { waves: ['triangle', 'sine'], det: 6, sus: true, a: 0.9, r: 1.8, lp: 1500 },
-    organ:  { waves: ['sine'], parts: [[2, 0.4], [3, 0.15]], sus: true, a: 0.04, r: 0.25 },
-    flute:  { waves: ['sine'], parts: [[2, 0.07]], sus: true, a: 0.06, r: 0.3, vib: 5 },
-    brass:  { waves: ['sawtooth', 'square'], det: 5, sus: true, a: 0.03, r: 0.12, lp: 1900 },
-    mallet: { waves: ['sine'], parts: [[3, 0.16], [4.2, 0.05]], a: 0.004, decay: 1.1 },
-    piano:  { waves: ['triangle'], parts: [[2, 0.22], [3, 0.07]], a: 0.004, decay: 0.75 },
-    pluck:  { waves: ['sawtooth'], a: 0.003, decay: 0.38, lp: 3400, lpTo: 500 },
-    bass:   { waves: ['triangle'], parts: [[2, 0.12]], a: 0.008, decay: 0.55, lp: 800 },
-    tuba:   { waves: ['sawtooth'], sus: true, a: 0.02, r: 0.08, lp: 420 },
+    pad:    { waves: [TR, SN], det: 6, sus: true, a: 0.9, r: 1.8, lp: 1500 },
+    organ:  { waves: [SN], parts: [[2, 0.4], [3, 0.15]], sus: true, a: 0.04, r: 0.25 },
+    flute:  { waves: [SN], parts: [[2, 0.07]], sus: true, a: 0.06, r: 0.3, vib: 5 },
+    brass:  { waves: [SW, SQ], det: 5, sus: true, a: 0.03, r: 0.12, lp: 1900 },
+    mallet: { waves: [SN], parts: [[3, 0.16], [4.2, 0.05]], a: 0.004, decay: 1.1 },
+    piano:  { waves: [TR], parts: [[2, 0.22], [3, 0.07]], a: 0.004, decay: 0.75 },
+    pluck:  { waves: [SW], a: 0.003, decay: 0.38, lp: 3400, lpTo: 500 },
+    bass:   { waves: [TR], parts: [[2, 0.12]], a: 0.008, decay: 0.55, lp: 800 },
+    tuba:   { waves: [SW], sus: true, a: 0.02, r: 0.08, lp: 420 },
   };
   function voice(m, t, midi, dur, ins, level, pn, dry) {
     const f = hz(midi), a = ins.a, end = ins.sus ? t + mx(dur, a) + ins.r : t + mx(dur * 0.5, 0.05) + ins.decay;
-    const peak = level / sqrt(ins.waves.length), env = ctx.createGain();
+    const peak = level / sqrt(ins.waves.length), env = gain(1);
     sv(env.gain, 0.0001, t); lr(env.gain, peak, t + a);
     if (ins.sus) { sv(env.gain, peak, t + mx(dur, a)); lr(env.gain, 0.0001, end); }
     else er(env.gain, 0.0001, end);
-    let dst = panTo(pn, dry ? m.lp : m.inp);
-    if (ins.lp) { const fl = lowpass(ins.lp, dst); if (ins.lpTo) { sv(fl.frequency, ins.lp, t); er(fl.frequency, ins.lpTo, t + ins.decay); } dst = fl; }
+    let dst = pan(pn, dry ? m.lp : m.inp);
+    if (ins.lp) { const fl = flt(ins.lp, dst); if (ins.lpTo) { sv(fl.frequency, ins.lp, t); er(fl.frequency, ins.lpTo, t + ins.decay); } dst = fl; }
     env.connect(dst);
     ins.waves.forEach((w, i) => {
       const o = osc(); o.type = w; o.frequency.value = f; if (ins.det) o.detune.value = (i % 2 ? -1 : 1) * ins.det;
@@ -77,10 +79,10 @@ export function makeAudioKit(ctx, out, opt = {}) {
   }
   const DRUM = {
     k: (m, t, v) => { const o = osc(), e = gain(0.0001, m.lp); sv(o.frequency, 115, t); er(o.frequency, 45, t + 0.11); sv(e.gain, v, t); er(e.gain, 0.0001, t + 0.16); o.connect(e); o.start(t); o.stop(t + 0.2); },
-    s: (m, t, v) => { const e = gain(0.0001, lowpass(1900, m.inp, 'bandpass', 0.8)); sv(e.gain, v * 0.9, t); er(e.gain, 0.0001, t + 0.13); noise(t, 0.15).connect(e); },
-    h: (m, t, v) => { const e = gain(0.0001, lowpass(6500, m.lp, 'highpass')); sv(e.gain, v * 0.35, t); er(e.gain, 0.0001, t + 0.04); noise(t, 0.06).connect(e); },
+    s: (m, t, v) => { const e = gain(0.0001, flt(1900, m.inp, BP, 0.8)); sv(e.gain, v * 0.9, t); er(e.gain, 0.0001, t + 0.13); noise(t, 0.15).connect(e); },
+    h: (m, t, v) => { const e = gain(0.0001, flt(6500, m.lp, HP)); sv(e.gain, v * 0.35, t); er(e.gain, 0.0001, t + 0.04); noise(t, 0.06).connect(e); },
     // brush
-    b: (m, t, v) => { const e = gain(0.0001, lowpass(3200, m.inp, 'bandpass', 0.5)); sv(e.gain, 0.0001, t); lr(e.gain, v * 0.4, t + 0.03); er(e.gain, 0.0001, t + 0.2); noise(t, 0.22).connect(e); },
+    b: (m, t, v) => { const e = gain(0.0001, flt(3200, m.inp, BP, 0.5)); sv(e.gain, 0.0001, t); lr(e.gain, v * 0.4, t + 0.03); er(e.gain, 0.0001, t + 0.2); noise(t, 0.22).connect(e); },
   };
 
   // ------------------------------------------------------------------------------------------------- music
@@ -104,7 +106,7 @@ export function makeAudioKit(ctx, out, opt = {}) {
     12: [[0, 4, 8], [0, 6], [0, 3, 6, 8, 10], [4, 6, 8], [0, 4, 6, 10]],
   };
   let cur = null;
-  function buildBars(score) {
+  function mkBars(score) {
     const bars = [];
     for (const label of score.form) {
       const sec = score.sections[label], start = bars.length;
@@ -114,13 +116,13 @@ export function makeAudioKit(ctx, out, opt = {}) {
     return bars;
   }
   function mStart(score, at, fade) {
-    const bus = gain(0.0001, musicBus), lp = lowpass(score.lp || 4200, bus), inp = gain(1, lp), nodes = [bus, lp, inp];
+    const bus = gain(0.0001, mBus), lp = flt(score.lp || 4200, bus), inp = gain(1, lp), nodes = [bus, lp, inp];
     if (score.delay !== 0) {
       const d = ctx.createDelay(1.5); d.delayTime.value = mn(1.4, (60 / score.bpm) * (score.delayBeats || 0.75));
       const fb = gain(0.3, d), wet = gain(score.delay ?? 0.18, lp); inp.connect(d); d.connect(fb); d.connect(wet); nodes.push(d, fb, wet);
     }
     sv(bus.gain, 0.0001, at); lr(bus.gain, score.trim ?? 1, at + mx(fade, 0.02));
-    return { r: rngFrom(score.seed ?? 1), score, bus, lp, inp, nodes, bars: buildBars(score), t: at, bar: 0, mem: {}, rh: {}, prev: 4, dir: 1, sigs: new Set(), pitches: new Set(), notes: 0 };
+    return { r: rngFrom(score.seed ?? 1), score, bus, lp, inp, nodes, bars: mkBars(score), t: at, bar: 0, mem: {}, rh: {}, prev: 4, dir: 1, sigs: new Set(), pitches: new Set(), notes: 0 };
   }
   function genMotif(m, B, spbar, spb) {
     const s = m.score, L = s.lead, classes = L.classes || [0, 1, 2, 4, 5], lo = L.lo ?? -2, hi = L.hi ?? 9;
@@ -208,8 +210,21 @@ export function makeAudioKit(ctx, out, opt = {}) {
       cur = score ? mStart(score, at, fade) : null;
     },
     stop(fade = 1) { music.play(null, { fade }); },
-    level(v) { mLevel = v; if (!held) st(musicBus.gain, v, ct(), 0.05); },
-    duck(db = 6, ms = 400) { if (held) return; const t = ct(); cs(musicBus.gain, t); st(musicBus.gain, mLevel * 10 ** (-db / 20), t, 0.02); st(musicBus.gain, mLevel, t + ms / 1000, 0.25); },
+    level(v, reset = false) {
+      mL = v;
+      if (held) { dEnd = dDb = 0; return; }
+      const t = ct();
+      if (v > 0 && !reset && t < dEnd) { rst(mBus.gain, v * 10 ** (-dDb / 20), t, 0.02); st(mBus.gain, v, dEnd, 0.25); }
+      else { dEnd = dDb = 0; rst(mBus.gain, v, t, 0.05); }
+    },
+    duck(db = 6, ms = 400, at = null) {
+      if (held || mL <= 0 || db <= 0 || ms <= 0) return false;
+      const t = at ?? ct(), end = t + ms / 1000, on = t < dEnd;
+      if (on && end <= dEnd && db <= dDb) return false;
+      dDb = on ? mx(dDb, db) : db; dEnd = on ? mx(dEnd, end) : end;
+      rst(mBus.gain, mL * 10 ** (-dDb / 20), t, 0.02); st(mBus.gain, mL, dEnd, 0.25);
+      return true;
+    },
     intensity(x) { inten = mx(0, mn(1, x)); },
     get score() { return cur && cur.score; },
     // For tests: how much the lead has really varied so far, plus first/last scheduled bar telemetry.
@@ -227,17 +242,17 @@ export function makeAudioKit(ctx, out, opt = {}) {
   const SPOT = {
     drip: (dst, t, v) => { const f = rr(1100, 2300), o = osc(), e = gain(0.0001, dst); sv(o.frequency, f, t); er(o.frequency, f * 0.55, t + 0.03); er(o.frequency, f * 1.5, t + 0.09); sv(e.gain, v, t); er(e.gain, 0.0001, t + 0.12); o.connect(e); o.start(t); o.stop(t + 0.14); },
     bird: (dst, t, v) => { const n = 2 + ((rnd() * 3) | 0), base = rr(2600, 4200); for (let i = 0; i < n; i++) { const s = t + i * rr(0.09, 0.16), o = osc(), e = gain(0.0001, dst); sv(o.frequency, base * rr(0.9, 1.1), s); er(o.frequency, base * rr(1.15, 1.5), s + 0.06); sv(e.gain, 0.0001, s); lr(e.gain, v * 0.7, s + 0.015); er(e.gain, 0.0001, s + 0.08); o.connect(e); o.start(s); o.stop(s + 0.1); } },
-    hiss: (dst, t, v) => { const d = rr(0.7, 1.8), e = gain(0.0001, lowpass(rr(3500, 6000), dst, 'highpass')); sv(e.gain, 0.0001, t); lr(e.gain, v * 0.6, t + d * 0.3); er(e.gain, 0.0001, t + d); noise(t, d + 0.05).connect(e); },
+    hiss: (dst, t, v) => { const d = rr(0.7, 1.8), e = gain(0.0001, flt(rr(3500, 6000), dst, HP)); sv(e.gain, 0.0001, t); lr(e.gain, v * 0.6, t + d * 0.3); er(e.gain, 0.0001, t + d); noise(t, d + 0.05).connect(e); },
     bell: (dst, t, v) => { const f = rr(700, 1100); for (const [mult, pg, dec] of [[1, 1, 2.2], [2.76, 0.4, 1.3], [5.4, 0.18, 0.7]]) { const o = osc(), e = gain(0.0001, dst); o.frequency.value = f * mult; sv(e.gain, v * pg * 0.6, t); er(e.gain, 0.0001, t + dec); o.connect(e); o.start(t); o.stop(t + dec + 0.05); } },
     cricket: (dst, t, v) => { const f = rr(4200, 5200), n = 3 + ((rnd() * 4) | 0); for (let i = 0; i < n; i++) { const s = t + i * 0.055, o = osc(), e = gain(0.0001, dst); o.frequency.value = f; sv(e.gain, v * 0.35, s); er(e.gain, 0.0001, s + 0.03); o.connect(e); o.start(s); o.stop(s + 0.04); } },
-    swell: (dst, t, v) => { const d = rr(2.5, 5), e = gain(0.0001, lowpass(rr(500, 900), dst, 'bandpass', 0.6)); sv(e.gain, 0.0001, t); lr(e.gain, v, t + d * 0.45); lr(e.gain, 0.0001, t + d); noise(t, d + 0.05).connect(e); },
+    swell: (dst, t, v) => { const d = rr(2.5, 5), e = gain(0.0001, flt(rr(500, 900), dst, BP, 0.6)); sv(e.gain, 0.0001, t); lr(e.gain, v, t + d * 0.45); lr(e.gain, 0.0001, t + d); noise(t, d + 0.05).connect(e); },
   };
   let scene = null;
   const params = {};
   function aStart(def, at, fade) {
-    const bus = gain(0.0001, ambBus), nodes = [bus], beds = [];
+    const bus = gain(0.0001, aBus), nodes = [bus], beds = [];
     for (const b of def.beds || []) {
-      const g = gain(b.gain ?? 0.05, panTo(b.pan || 0, bus)), f = lowpass(b.freq || 600, g, b.type || 'lowpass', b.q ?? 0.7), src = noise(at);
+      const g = gain(b.gain ?? 0.05, pan(b.pan || 0, bus)), f = flt(b.freq || 600, g, b.type || LP, b.q ?? 0.7), src = noise(at);
       src.connect(f); nodes.push(src, g, f);
       if (b.lfo) { const l = osc(); l.frequency.value = b.lfo.rate; l.connect(gain((b.gain ?? 0.05) * b.lfo.depth * 0.5, g.gain)); l.start(at); nodes.push(l); }
       if (b.flfo) { const l = osc(); l.frequency.value = b.flfo.rate; l.connect(gain(b.flfo.depth, f.frequency)); l.start(at); nodes.push(l); }
@@ -245,10 +260,10 @@ export function makeAudioKit(ctx, out, opt = {}) {
     }
     sv(bus.gain, 0.0001, at); lr(bus.gain, def.trim ?? 1, at + mx(fade, 0.02));
     const sc = { def, bus, nodes, beds, spots: (def.spots || []).map((d) => ({ d, next: at + rr(0.3, d.every[1]) })) };
-    for (const k of Object.keys(params)) applyParam(sc, k, params[k], at, 0.01);
+    for (const k of Object.keys(params)) setP(sc, k, params[k], at, 0.01);
     return sc;
   }
-  function applyParam(sc, name, v, t, tc) { for (const b of sc.beds) if (b.def.param === name) { const r = b.def.range || [0, 1]; st(b.g.gain, (b.def.gain ?? 0.05) * (r[0] + (r[1] - r[0]) * v), t, tc); } }
+  function setP(sc, name, v, t, tc) { for (const b of sc.beds) if (b.def.param === name) { const r = b.def.range || [0, 1]; st(b.g.gain, (b.def.gain ?? 0.05) * (r[0] + (r[1] - r[0]) * v), t, tc); } }
   const amb = {
     play(def, o = {}) {
       const at = o.at ?? ct() + 0.03, fade = o.fade ?? 2;
@@ -257,8 +272,8 @@ export function makeAudioKit(ctx, out, opt = {}) {
       scene = def ? aStart(def, at, fade) : null;
     },
     stop(fade = 1.5) { amb.play(null, { fade }); },
-    level(v) { aLevel = v; if (!held) st(ambBus.gain, v, ct(), 0.05); },
-    set(name, v, tc = 0.5) { params[name] = v; if (scene) applyParam(scene, name, v, ct(), tc); },
+    level(v) { aL = v; if (!held) rst(aBus.gain, v, ct(), 0.05); },
+    set(name, v, tc = 0.5) { params[name] = v; if (scene) setP(scene, name, v, ct(), tc); },
     get scene() { return scene && scene.def; },
   };
 
@@ -267,13 +282,13 @@ export function makeAudioKit(ctx, out, opt = {}) {
     const now = ct();
     if (!held) {
       // a switched-off bus has nothing to hear: no notes and no one-shots are built for it, and it picks up again from "now" (S5-16)
-      if (cur && mLevel > 0) { if (cur.t < now - 0.05) cur.t = now + 0.05; let guard = 0; while (cur.t < T && guard++ < 400) { cur.t += playBar(cur, cur.t); cur.bar++; } }
-      if (scene && aLevel > 0) for (const sp of scene.spots) {
+      if (cur && mL > 0) { if (cur.t < now - 0.05) cur.t = now + 0.05; let guard = 0; while (cur.t < T && guard++ < 400) { cur.t += playBar(cur, cur.t); cur.bar++; } }
+      if (scene && aL > 0) for (const sp of scene.spots) {
         if (sp.next < now - 0.05) sp.next = now + rr(0.2, sp.d.every[1]);
         let guard = 0;
         while (sp.next < T && guard++ < 400) {
           const on = sp.d.param ? (params[sp.d.param] ?? 0) : 1;
-          if (on > 0 && rnd() < on) { const p = sp.d.pan || [-0.5, 0.5], dst = panTo(rr(p[0], p[1]), scene.bus), v = (sp.d.gain ?? 0.05) * rr(0.6, 1); if (typeof sp.d.make === 'function') sp.d.make(ctx, dst, sp.next, rnd, v); else SPOT[sp.d.make](dst, sp.next, v); }
+          if (on > 0 && rnd() < on) { const p = sp.d.pan || [-0.5, 0.5], dst = pan(rr(p[0], p[1]), scene.bus), v = (sp.d.gain ?? 0.05) * rr(0.6, 1); if (typeof sp.d.make === 'function') sp.d.make(ctx, dst, sp.next, rnd, v); else SPOT[sp.d.make](dst, sp.next, v); }
           sp.next += rr(sp.d.every[0], sp.d.every[1]);
         }
       }
@@ -291,22 +306,22 @@ export function makeAudioKit(ctx, out, opt = {}) {
     running() { return !!timer; },
     // Pause card, host dialog, graphics loss or hidden tab: fade both buses out and schedule nothing until release().
     hold(tc = 0.08) {
+      dEnd = dDb = 0;
       if (held && tc > 0) return;
       held = true;
       const t = ct();
-      for (const b of [musicBus, ambBus]) { cs(b.gain, t); tc <= 0 ? sv(b.gain, 0, t) : st(b.gain, 0, t, tc); }
+      for (const b of [mBus, aBus]) { cs(b.gain, t); tc <= 0 ? sv(b.gain, 0, t) : st(b.gain, 0, t, tc); }
     },
     release(tc = 0.3) {
       if (!held) return;
-      held = false;
+      held = false; dEnd = dDb = 0;
       const t = ct();
-      cs(musicBus.gain, t); st(musicBus.gain, mLevel, t, tc);
-      cs(ambBus.gain, t); st(ambBus.gain, aLevel, t, tc);
+      rst(mBus.gain, mL, t, tc); rst(aBus.gain, aL, t, tc);
       if (cur && cur.t < t + 0.02) cur.t = t + 0.05;
       if (scene) for (const sp of scene.spots) if (sp.next < t + 0.02) sp.next = t + rr(0.2, sp.d.every[1]);
     },
     get held() { return held; },
     // For tests and the settings: what each bus is set to right now.
-    levels() { return { music: +musicBus.gain.value.toFixed(3), amb: +ambBus.gain.value.toFixed(3), held }; },
+    levels() { return { music: +mBus.gain.value.toFixed(3), amb: +aBus.gain.value.toFixed(3), held, duckLeft: +mx(0, dEnd - ct()).toFixed(3) }; },
   };
 }

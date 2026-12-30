@@ -34,6 +34,9 @@ export const tests = [
         out[c].peaks = peaks;
         t.expect(peaks.every((x) => x >= lo && x <= hi), `cue ${c} peaks ${peaks.join(', ')} (want ${lo} to ${hi})`);
       }
+      const backPeaks = [];
+      for (let i = 0; i < 6; i++) backPeaks.push((await render(t, 'cue:confirm', 2, false, [true])).peak);
+      t.expect(backPeaks.every((x) => x >= 0.12 && x <= 0.3), `cue confirm:back peaks ${backPeaks.join(', ')} (want 0.12 to 0.3)`);
       fs.mkdirSync(SHOTS, { recursive: true });
       fs.writeFileSync(`${SHOTS}/cues.json`, JSON.stringify(out, null, 1));
     },
@@ -77,6 +80,19 @@ export const tests = [
       await t.game('act', 'hit');
       await t.waitFrames(2);
       t.equal((await t.state()).audio.ducks, before + 1, 'a hit ducks the music once');
+      // Wait past the 300 ms hit duck, then confirm panned local alert ducks once while a nearby rival hit does not
+      await t.page.waitForTimeout(360);
+      const afterAlert = await t.page.evaluate(() => {
+        window.__game.act('event', { type: 'incoming', by: 'duck', side: -0.6, dist: 16 });
+        return window.__game.getState().audio;
+      });
+      t.equal(afterAlert.ducks, before + 2, 'a panned local alert ducks the music once');
+      t.expect(afterAlert.kit.duckLeft > 0.2 && afterAlert.kit.duckLeft <= 0.31, 'alert duck uses 300 ms window: ' + afterAlert.kit.duckLeft);
+      await t.page.waitForTimeout(360);
+      const st = await t.state(), me = st.race.karts[st.race.player], rival = st.race.karts.find((k) => k.id !== me.id);
+      await t.game('setState', { kart: { id: rival.id, s: me.s + 6, d: 2 } });
+      await t.game('act', 'event', { type: 'fumble' }, rival.id);
+      t.equal((await t.state()).audio.ducks, before + 2, 'a nearby rival hit does not steal music ducking');
     },
   },
   {
