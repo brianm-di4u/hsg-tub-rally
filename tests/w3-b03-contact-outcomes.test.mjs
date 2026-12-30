@@ -259,15 +259,15 @@ export const tests = [{
 
     t.log('tr_audio_protected', JSON.stringify(audioRes));
     t.equal([audioRes.b1.shield, audioRes.b1.heldN, audioRes.b1.gal, audioRes.b1.shake], [2, 2, 30, 0], 'block 1: 3->2, 0 gal, 0 shake');
-    t.expect(audioRes.b1.cues.includes('snap') && !audioRes.b1.cues.includes('hit'), 'block 1 cues: snap without hit: ' + JSON.stringify(audioRes.b1.cues));
+    t.expect(audioRes.b1.cues.includes('block') && !audioRes.b1.cues.includes('hit') && !audioRes.b1.cues.includes('snap'), 'block 1 cues: block without hit/snap: ' + JSON.stringify(audioRes.b1.cues));
     t.equal([audioRes.b2.shield, audioRes.b2.heldN, audioRes.b2.gal, audioRes.b2.shake], [1, 1, 30, 0], 'block 2: 2->1, 0 gal, 0 shake');
-    t.expect(audioRes.b2.cues.includes('snap') && !audioRes.b2.cues.includes('hit'), 'block 2 cues: snap without hit: ' + JSON.stringify(audioRes.b2.cues));
+    t.expect(audioRes.b2.cues.includes('block') && !audioRes.b2.cues.includes('hit') && !audioRes.b2.cues.includes('snap'), 'block 2 cues: block without hit/snap: ' + JSON.stringify(audioRes.b2.cues));
     t.equal([audioRes.thr.shield, audioRes.thr.heldN, audioRes.thr.held], [0, 0, null], 'throw last layer: 1->empty');
     t.equal(audioRes.unguarded.gal, 26, 'unguarded duck loses 4 gal');
     t.equal(audioRes.unguarded.state, 'circle', 'unguarded duck enters circle');
     t.expect(audioRes.unguarded.shake >= 0.7 && audioRes.unguarded.punch >= 3, 'unguarded hit delivers coordinated camera kick');
     t.equal(audioRes.unguarded.cues.filter((c) => c === 'hit').length, 1, 'unguarded hit plays exactly one hit cue: ' + JSON.stringify(audioRes.unguarded.cues));
     t.equal([audioRes.immSlick.gal, audioRes.immSlick.yawRate, audioRes.immSlick.shake], [30, 0, 0], 'immune slick: 0 gal, 0 yaw, 0 shake');
-    t.expect(!audioRes.immSlick.cues.includes('hit') && !audioRes.immSlick.cues.includes('snap'), 'immune slick plays zero damage/block cues');
+    t.expect(!audioRes.immSlick.cues.includes('hit') && !audioRes.immSlick.cues.includes('block') && !audioRes.immSlick.cues.includes('snap'), 'immune slick plays zero damage/block cues');
   },
 }];
