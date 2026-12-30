@@ -251,12 +251,13 @@ export function stepItems(race, track, inputs, dt) {
 function spawn(S, o) { o.id = S.nextId++; o.t = 0; S.live.push(o); return o; }
 
 export function useItem(race, track, k, back = false) {
-  if (retired(k)) return;
+  if (retired(k) || !k.held) return false;
   const S = race.items, item = k.held;
   const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
-  const ev = { type: 'use', item };
+  const ev = { type: 'use', item, action: item };
   switch (item) {
     case 'duck': {
+      ev.action = 'throw';
       // paddles along the racing line to the next racer ahead (never the leader specifically)
       const ahead = race.karts.filter((o) => o !== k && !retired(o) && o.place === k.place - 1)[0] || null;
       spawn(S, { type: 'duck', owner: k.id, target: ahead ? ahead.id : -1, s: k.s + 2.5, d: k.d, x: k.x + fx * 2.5, z: k.z + fz * 2.5, y: k.y + 0.4, v: Math.max(30, k.vf + 12), ttl: 12 });
@@ -264,10 +265,12 @@ export function useItem(race, track, k, back = false) {
     }
     case 'soap': {
       const dir = back ? -1 : 1, v = back ? 6 : Math.max(28, k.vf + 12);
+      ev.action = back ? 'drop' : 'throw'; ev.back = !!back;
       spawn(S, { type: 'soap', owner: k.id, x: k.x + fx * 2.4 * dir, z: k.z + fz * 2.4 * dir, y: k.y + 0.3, vx: fx * v * dir, vz: fz * v * dir, s: k.s, bounces: 0, ttl: back ? 25 : 7 });
       break;
     }
     case 'bomb': {
+      ev.action = back ? 'drop' : 'throw'; ev.back = !!back;
       if (back) {
         const sx = k.x - fx * 2.6, sz = k.z - fz * 2.6;
         const sf = track ? track.surface(sx, sz, k.s) : { h: k.y, s: k.s, d: k.d || 0 };
@@ -276,15 +279,17 @@ export function useItem(race, track, k, back = false) {
       break;
     }
     case 'loofah':
-      // fling one loofah forward
+      // fling one loofah forward when active, otherwise deploy 3 orbiting guard layers
       if (k.shield > 0) {
+        ev.action = 'throw';
         k.shield--;
         k.heldN = k.shield;
         spawn(S, { type: 'soap', owner: k.id, x: k.x + fx * 2.4, z: k.z + fz * 2.4, y: k.y + 0.4, vx: fx * (k.vf + 10), vz: fz * (k.vf + 10), s: k.s, bounces: 2, ttl: 4, loofah: true });
         if (k.shield > 0) { ev.keep = true; }
-      } else { k.shield = 3; ev.keep = true; k.heldN = 3; }
+      } else { ev.action = 'deploy'; k.shield = 3; ev.keep = true; k.heldN = 3; }
       break;
     case 'towel': {
+      ev.action = 'snap';
       for (const o of race.karts) {
         if (o === k || retired(o) || !near(k, o, TOWEL_TUB_R)) continue;
         const did = fumble(o, race.rng.items, 2 * (race.hitMul || 1));
@@ -311,18 +316,20 @@ export function useItem(race, track, k, back = false) {
       break;
     }
     case 'jet': case 'jet3':
+      ev.action = 'boost';
       k.boostT = Math.max(k.boostT, 1.5); k.boostKind = 'jet'; k.boostSeq = (k.boostSeq || 0) + 1;
       break;
-    case 'blaster': k.sprayT = 1.6; break;
-    case 'bubble': k.bubbleT = 3.2; break;
-    case 'hose': k.hoseT = 3.6; k.boostSeq = (k.boostSeq || 0) + 1; addWater(k.water, 12, 'item'); break;
-    default: break;
+    case 'blaster': ev.action = 'spray'; k.sprayT = 1.6; break;
+    case 'bubble': ev.action = 'guard'; k.bubbleT = 3.2; break;
+    case 'hose': ev.action = 'boost'; k.hoseT = 3.6; k.boostSeq = (k.boostSeq || 0) + 1; addWater(k.water, 12, 'item'); break;
+    default: return false;
   }
   k.events.push(ev);
   if (ev.parried) k.events.push({ type: 'parry', count: ev.parried });
-  if (item === 'loofah') { if (!ev.keep) { k.held = null; k.heldN = 0; } return; }
+  if (item === 'loofah') { if (!ev.keep) { k.held = null; k.heldN = 0; } return true; }
   k.heldN = Math.max(0, (k.heldN || 1) - 1);
   if (k.heldN <= 0) k.held = null;
+  return true;
 }
 
 function hitKart(race, o, k, gal) {

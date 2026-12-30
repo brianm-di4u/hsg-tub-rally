@@ -37,7 +37,7 @@ import { IS_ANDROID, initBackGuard } from './ui/backguard.js';
 import { Hud, fmtTime, threatText, pauseSnapshot } from './ui/hud.js';
 import { Screens, armSpec } from './ui/screens.js';
 import { availableTeam, loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
-import { initAudio, setAudio, wakeAudio, sfx, sfxPan, stopCeremonyAudio, tubLoop, rivalLoop, rivalEvent, setListener, USE_CUE, playTheme, playScene, setIntensity, setMusicPhase, setResolution, startIntensity, arenaPressure, raceOutcome, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
+import { initAudio, setAudio, wakeAudio, sfx, sfxPan, stopCeremonyAudio, tubLoop, rivalLoop, rivalEvent, setListener, useCue, playTheme, playScene, setIntensity, setMusicPhase, setResolution, startIntensity, arenaPressure, raceOutcome, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
 import { factAt, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
 import { installHooks } from './hooks.js';
@@ -1370,10 +1370,10 @@ function playerFeedback(me, events = me.events) {
     if (me.out && e.type !== 'drained') continue;
     if (e.type === 'drained') { releaseTouch(); $('#touch').style.display = 'none'; }
     if (e.type === 'jug') { sfx('splash'); fl('Fountain +' + e.gain.toFixed(1) + ' gal', 'lap'); }
-    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', taskMiss: 'bump', blocked: 'snap', drained: 'splash', sprayed: 'splash', hosed: 'bump', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
+    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', taskMiss: 'bump', blocked: 'block', drained: 'splash', sprayed: 'splash', hosed: 'bump', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
     // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage)
     if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'sprayed' ? false : e.type === 'hosed' ? 7 : e.type === 'taskMiss' ? 5 : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
-    if (e.type === 'use') sfx(USE_CUE[e.item] || 'menu');
+    if (e.type === 'use') { const c = useCue(e); if (c) sfx(c); }
     // S1-14, S5-21, W2-P-N04: project alert through the same active damped camera bearing and Mirror as HUD
     if (e.type === 'incoming') {
       if (App._inFrame) App._pendingAlerts.push(e);
