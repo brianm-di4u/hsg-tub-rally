@@ -55,6 +55,7 @@ export const App = {
 };
 
 const A = App, { max, min, abs, hypot, sin, cos, atan2, floor } = Math;
+const cfg = () => A.save.settings, rCam = () => A.renderer.camera;
 const clrBuf = () => { if (A.race) for (const k of A.race.karts) k.hopBuf = 0; };
 const dropAll = () => { clrBuf(); releaseAllInputs(); };
 const dropDrive = () => { clrBuf(); neutralizeDrive(); };
@@ -127,7 +128,7 @@ export function loadScript(src) {
 
 const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 function applyMotion() {
-  const s = A.save.settings, reduced = s.reducedMotion ?? !!motionQuery?.matches;
+  const s = cfg(), reduced = s.reducedMotion ?? !!motionQuery?.matches;
   if (reduced && !A.reducedMotion) {
     A.fx.clear();
     A.frameEvents.length = 0;
@@ -164,27 +165,27 @@ async function boot() {
   refreshCup();
   A.loading--;
   const T = window.THREE;
-  applyInputSettings(A.save.settings);
+  applyInputSettings(cfg());
   // tips name buttons, not keys
   if (window.matchMedia?.('(pointer: coarse)').matches) INPUT.last = 'touch';
   A.loading++;
   await loadPackTextures();
   // the Blender crews: optional (a missing pack or an old browser keeps the crews built in code)
   try { await loadScript('assets/crew.js'); await loadScript('assets/crew-prints.js'); await loadCrew(T); } catch (e) { console.warn(e.message); }
-  A.tier = pickTier(A.save.settings.quality);
-  A.governor = new Governor(A.tier, (A.save.settings.quality || 'auto') === 'auto');
+  A.tier = pickTier(cfg().quality);
+  A.governor = new Governor(A.tier, (cfg().quality || 'auto') === 'auto');
   const TT = TIERS[A.tier];
-  A.renderer = new Renderer($('#gl'), { mode: A.save.settings.res, antialias: TT.aa, dprCap: TT.dprCap, sceneScale: TT.sceneScale, ao: !!TT.ao });
+  A.renderer = new Renderer($('#gl'), { mode: cfg().res, antialias: TT.aa, dprCap: TT.dprCap, sceneScale: TT.sceneScale, ao: !!TT.ao });
   if (TT.shadow) A.renderer.shadow = A.shadow = new SunShadow(T, TT.shadow, TT.shadowR);
   // Set effective tier, context capabilities, material flags, shadow state and sizing before constructing views, FX or world.
   applyTier(A.tier, true);
-  A.cam = new ChaseCam(A.renderer.camera);
+  A.cam = new ChaseCam(rCam());
   A.footBlobs = new FootBlobs(T);
   A.renderer.scene.add(A.footBlobs.mesh);
   SHADOW_DIR = new T.Vector3();
   A.fx = new Fx(T, A.renderer.scene); A.fx.syncTier(A.tier);
   A.frameEvents = []; A.hud = new Hud($('#hud'));
-  initInput(onKey); initAudio(A.save.settings); applyMotion();
+  initInput(onKey); initAudio(cfg()); applyMotion();
   motionQuery?.addEventListener ? motionQuery.addEventListener('change', applyMotion) : motionQuery?.addListener?.(applyMotion);
   A.audioState = audioState;
   initTouch($('#touch-steer'), { push: $('#t-push'), brake: $('#t-brake'), hop: $('#t-hop'), item: $('#t-item') });
@@ -444,7 +445,7 @@ export function loadCourse(id) {
   }
   A.sky = buildSky(T, env);
   // keep the sky inside the far plane (Low's shorter fog pulls the far plane in; a clipped dome shows as a disc)
-  A.sky.scale.setScalar(min(1, (A.renderer.camera.far - 15) / 400));
+  A.sky.scale.setScalar(min(1, (rCam().far - 15) / 400));
   sc.add(A.sky); sc.add(A.world); A.hud.setTrack(A.track); placeLandmarks(A.track, A.world);
   return A.track;
 }
@@ -486,7 +487,7 @@ const dailyToday = () => dailyPlan(today(), builtCourses().map((c) => c.id));
 
 // Mirror: a course raced flipped left for right. The sim is untouched (so every time and ghost still counts); the picture is
 // flipped, and the steering, sound panning and minimap are flipped with it. Only when the mirror unlock is earned.
-const mirrorOn = () => A.save.unlocked.mirror === true && A.save.settings.mirror === true;
+const mirrorOn = () => A.save.unlocked.mirror === true && cfg().mirror === true;
 function setMirror(on) {
   A.mirror = !!on;
   $('#gl').style.transform = on ? 'scaleX(-1)' : '';
@@ -517,14 +518,14 @@ function applyTier(tier, forceResize = false) {
     A.shadow.setEnabled(on);
     A.shadow.skip = TT.shadowCrowd ? null : /^crowd$/;
   }
-  if (A.renderer) setCrewDetail(A.tier, A.renderer.camera);
+  if (A.renderer) setCrewDetail(A.tier, rCam());
   if (A.fx && A.fx.syncTier) A.fx.syncTier(A.tier);
 }
 
 function stepTierDown(down) {
   applyTier(down);
   A.renderer.setEnv(courseEnv(A.track?.json, A.tier));
-  if (A.sky) A.sky.scale.setScalar(min(1, (A.renderer.camera.far - 15) / 400));
+  if (A.sky) A.sky.scale.setScalar(min(1, (rCam().far - 15) / 400));
 }
 
 // The governor stepped down in a race; the scene about to be built goes back up to a tier this visit already had.
@@ -540,7 +541,7 @@ export async function startRace(opts = {}, tx) {
   if (window.__TEST__ && opts.seed == null) o.seed = 7;
   o.mirror = opts.mirror ?? (o.daily ? false : mirrorOn() && o.mode !== 'battle' && o.mode !== 'row');
   // S2-01: first-run tips (not Row, Water Fight or autoplay)
-  const tips = !A.save.settings.seenIntro && !o.autoplay && o.mode !== 'row' && o.mode !== 'battle';
+  const tips = !cfg().seenIntro && !o.autoplay && o.mode !== 'row' && o.mode !== 'battle';
   try {
     await ensureTrack(o.track);
     if (live(tx.id) && o.mode === 'timetrial') await ensurePar(o.track);
@@ -555,7 +556,7 @@ export async function startRace(opts = {}, tx) {
   }
   end(tx); clrErr(); disarmAll(); tx.commit?.(o); A.raceOpts = o; A.pendingFocus = null; A.scores?.clear(); setPreview(null);
   // C4-03: a race that held its frame rate with room to spare lets this scene be built one tier higher
-  const up = A.governor.climb((A.save.settings.quality || 'auto') === 'auto');
+  const up = A.governor.climb((cfg().quality || 'auto') === 'auto');
   if (up) climbTier(up);
   A.governor.beginRace();
   // Apply the effective tier before building the world and crews so a mid-race step-down takes full effect.
@@ -613,7 +614,7 @@ export async function startRace(opts = {}, tx) {
   A.hud.last = {}; A.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
   A.hud.lmT = 0; A.hud.el.lm.classList.remove('show'); A.lmSeen = new Set(); A.lmS = null;
   if (tch()) {
-    if (tips && tch().api) tch().tipStart(A.hud, () => setPreferences({ seenIntro: true }), { seen: A.save.settings.seenTips || [], onProgress: (seenTips) => setPreferences({ seenTips }) });
+    if (tips && tch().api) tch().tipStart(A.hud, () => setPreferences({ seenIntro: true }), { seen: cfg().seenTips || [], onProgress: (seenTips) => setPreferences({ seenTips }) });
     else tch().tipStop();
   }
   return A.race;
@@ -692,7 +693,7 @@ function sceneFor(o) {
 function audioFrame(r, dt, live) {
   const me = r.player >= 0 ? r.karts[r.player] : null;
   tubLoop(me, dt, live && !me?.out && !me?.finished && r.phase !== 'done');
-  syncListener(cameraBearing(A.renderer.camera, A.cam?.yaw || 0));
+  syncListener(cameraBearing(rCam(), A.cam?.yaw || 0));
   rivalLoop(me, r.battle ? r.karts.filter(k => !k.out) : r.karts, live && r.phase === 'race', dt);
 }
 
@@ -824,7 +825,7 @@ function builtCourses() {
 // Adopt preferences from the same fresh merge that will be stored. Quality keeps
 // its existing boot/reload semantics; do not rebuild the active race or tier here.
 function applyPreferences() {
-  const s = A.save.settings;
+  const s = cfg();
   pendingSettings(s);
   if (A.renderer && A.renderer.mode !== s.res) A.renderer.setMode(s.res);
   applyInputSettings(s);
@@ -955,7 +956,7 @@ function persistSave(intent) {
 const showSaveStatus = () => { if (curS() && !qs('[data-save-status]') && (A.saveError || sn?.s === curS())) renderSaveStatus(); };
 
 function activeFlow(F = A.flow || {}, trial = F.mode === 'timetrial', pin = false) {
-  const st = A.save.settings, o = {
+  const st = cfg(), o = {
     classId: trial ? 'scald' : (CLASSES[F.classId] ? F.classId : lastClass()),
     team: availableTeam(A.save, F.team || A.save.lastTeam),
     laps: F.laps ?? st.raceLaps, items: F.items ?? (st.raceItems !== false), rivals: F.rivals ?? st.raceRivals,
@@ -1382,14 +1383,15 @@ function playerFeedback(me, events = me.events) {
     if (e.type === 'drained') { releaseTouch(); $('#touch').style.display = 'none'; }
     if (e.type === 'jug') fl('Fountain +' + e.gain.toFixed(1) + ' gal', 'lap');
     if ((e.type === 'jug' || e.type === 'refill') && !A._inStep) sfx('fill');
-    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskDone: 'cheer', taskMiss: 'bump', blocked: 'block', drained: 'splash', sprayed: 'splash', hosed: 'bump', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
-    // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage)
-    if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'sprayed' ? false : e.type === 'hosed' ? 7 : e.type === 'taskMiss' ? 5 : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
+    const snd = { boost: 'boost', falsestart: 'bump', fumble: 'hit', regrip: 'regrip', wall: 'bump', bump: 'bump', pickup: 'pickup', ticket: 'ticket', bribe: 'whistle', judge: 'whistle', taskStep: 'tap', taskDone: 'cheer', taskMiss: 'miss', blocked: 'block', drained: 'splash', sprayed: 'splash', hosed: 'bump', charge: 'charge', land: 'land', fall: 'fall' }[e.type];
+    // the one argument a cue takes: splash(big), bump, land(speed), boost(kind), charge(stage), tap(n)
+    if (snd) sfx(snd, e.type === 'drained' ? true : e.type === 'sprayed' ? false : e.type === 'hosed' ? 7 : e.type === 'taskStep' ? (e.n || 1) : e.type === 'wall' || e.type === 'bump' || e.type === 'land' ? e.v : e.type === 'boost' ? e.kind : e.type === 'charge' ? e.stage : undefined);
+    if (e.type === 'taskFail' && !events.some((x) => x.type === 'fumble')) sfx('miss');
     if (e.type === 'use') { const c = useCue(e); if (c) sfx(c); }
     // S1-14, S5-21, W2-P-N04: project alert through the same active damped camera bearing and Mirror as HUD
     if (e.type === 'incoming') {
       if (A._inFrame) A._pendingAlerts.push(e);
-      else emitIncomingAlert(e, A.race, me, A.camBearing || (A.cam?.init ? cameraBearing(A.renderer.camera, A.cam.yaw) : null));
+      else emitIncomingAlert(e, A.race, me, A.camBearing || (A.cam?.init ? cameraBearing(rCam(), A.cam.yaw) : null));
     }
     // S5-19: wall, bump, land, boost, fumble; the rest are not felt
     haptic(e.type === 'wall' ? (e.v > 3 ? 'wall' : '') : e.type === 'charge' ? (e.stage >= 2 ? 'hot' : 'warm') : e.type);
@@ -1483,7 +1485,7 @@ function stepOnce() {
   }
   if (me) { A._inStep = true; try { playerFeedback(me); } finally { A._inStep = false; } }
   if (me && !me.out && !me.finished && !A.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
-  if (me && !me.finished && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: A.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!A.save.settings.lefty, wrongWay: !!A.hud.wrongWay, warn: !!A.hud.lastWarnId, daily: !!A.raceOpts?.daily }); }
+  if (me && !me.finished && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: A.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!cfg().lefty, wrongWay: !!A.hud.wrongWay, warn: !!A.hud.lastWarnId, daily: !!A.raceOpts?.daily }); }
   for (const e of r.events) {
     if (me && e.kart === me.id && e.type === 'lap') {
       if (e.lap === r.laps) {
@@ -1496,7 +1498,7 @@ function stepOnce() {
       }
     } else if (r.row && me && e.kart === me.id && e.type === 'finish') {
       const out = applyOutcome(r, me, true);
-      if (out) fl(out.kind === 'dq' ? 'DISQUALIFIED!' : 'FINISH!', out.kind === 'dq' ? 'bad' : 'lap', out.kind === 'dq' ? 1.8 : 1.4);
+      if (out) fl(out.kind === 'dq' ? (r.row.dq[me.id] ? 'DISQUALIFIED: ' + r.row.dq[me.id] : 'DISQUALIFIED!') : 'FINISH!', out.kind === 'dq' ? 'bad' : 'lap', out.kind === 'dq' ? 1.8 : 1.4);
     }
   }
   if (r.phase === 'race') {
@@ -1675,7 +1677,7 @@ function frameStep(t) {
   A.lastDraw = now; A.drawn++;
   // the shadow map follows the action: a little ahead of the chased tub, or ahead of the attract camera
   if (A.shadow) {
-    const cam = A.renderer.camera, p = A.scene === 'race' && A.camPose && !A.camOverride ? A.camPose.pose : null;
+    const cam = rCam(), p = A.scene === 'race' && A.camPose && !A.camOverride ? A.camPose.pose : null;
     if (p) A.renderer.shadowFocus = [p.x + sin(p.yaw) * 12, p.y, p.z + cos(p.yaw) * 12];
     else { cam.getWorldDirection(SHADOW_DIR); A.renderer.shadowFocus = [cam.position.x + SHADOW_DIR.x * 22, cam.position.y - 4, cam.position.z + SHADOW_DIR.z * 22]; }
   }
@@ -1726,7 +1728,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
     // a rival tub in the sightline from the chase camera to the player's tub steps aside (fades out over a short band,
     // since a half-faded tub that close reads as a ghost) so the player's own tub stays in view; never in close-ups
     if (i !== follow && follow >= 0) {
-      const cam = A.renderer.camera.position, pp = r.karts[follow], ax = pp.x - cam.x, az = pp.z - cam.z, l2 = ax * ax + az * az || 1;
+      const cam = rCam().position, pp = r.karts[follow], ax = pp.x - cam.x, az = pp.z - cam.z, l2 = ax * ax + az * az || 1;
       const t = max(0, min(1, ((pose.x - cam.x) * ax + (pose.z - cam.z) * az) / l2)), off = hypot(pose.x - cam.x - ax * t, pose.z - cam.z - az * t);
       const fade = !A.camOverride && t > 0.02 && t < 0.9 && off < 2.4 ? min(1, (2.4 - off) / 0.5) : 0;
       view.mat.uniforms.uFade.value = fade; view.shadow.visible = fade < 0.5;
@@ -1760,7 +1762,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   if (r.phase === 'countdown' && A.camPose && !A.reducedMotion && !window.__TEST__) {
     const t = r.time + 3.2, f = min(1, t / 1.8), e = f * f * (3 - 2 * f);
     if (f < 1) {
-      const k = A.camPose.k, c = tr.at(k.s + 22), cam = A.renderer.camera;
+      const k = A.camPose.k, c = tr.at(k.s + 22), cam = rCam();
       const ix = c.x - c.tz * 9, iz = c.z + c.tx * 9, iy = c.y + 6;
       cam.position.set(ix + (cam.position.x - ix) * e, iy + (cam.position.y - iy) * e, iz + (cam.position.z - iz) * e);
       const lx = k.x + (sin(k.yaw) * 6) * e, lz = k.z + (cos(k.yaw) * 6) * e;
@@ -1768,16 +1770,16 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
     }
   }
   if (A.camOverride) {
-    const o = A.camOverride, cam = A.renderer.camera;
+    const o = A.camOverride, cam = rCam();
     cam.position.set(o.pos[0], o.pos[1], o.pos[2]); cam.lookAt(o.target[0], o.target[1], o.target[2]);
   }
   A.fx.setScale(A.renderer.sceneSize.h || A.renderer.size.h);
   // effects hold still while paused, except when a review capture steps the frozen clock (motion strips)
-  A.fx.update(r, tr, dt, A.motionTime, A.reducedMotion, held || done ? [] : A.frameEvents, A.renderer.camera);
+  A.fx.update(r, tr, dt, A.motionTime, A.reducedMotion, held || done ? [] : A.frameEvents, rCam());
   if (!held || done) A.frameEvents.length = 0;
-  if (A.sky) A.sky.position.copy(A.renderer.camera.position).setY(0);
+  if (A.sky) A.sky.position.copy(rCam().position).setY(0);
   const me = r.player >= 0 ? r.karts[r.player] : null;
-  const view = A.camPose ? cameraBearing(A.renderer.camera, A.cam.yaw) : null;
+  const view = A.camPose ? cameraBearing(rCam(), A.cam.yaw) : null;
   A.camBearing = view;
   syncListener(view);
   A.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !A.raceOpts.autoplay ? startHint(r) : '';
@@ -1816,7 +1818,7 @@ function drawAttract(dt) {
   const reduce = A.reducedMotion || window.__TEST__;
   const s = ((reduce ? 40 : A.decoTime * 9) + 30) % tr.length;
   const c = tr.at(s), ahead = tr.at(s + 28);
-  const cam = A.renderer.camera;
+  const cam = rCam();
   cam.position.set(c.x - c.tz * 6, c.y + 7, c.z + c.tx * 6);
   cam.lookAt(ahead.x, ahead.y + 2, ahead.z);
   const stage = A.screens.root.querySelector('.crew-stage')?.getBoundingClientRect();

@@ -11,7 +11,7 @@ import { SCORES, SCENES } from './scores.js';
 
 const M = Math, { max: mx, min: mn, abs, sqrt, hypot, round: rndN, random: rnd } = M;
 let ctx = null, rev = null, comp = null, master = null, sfxBus = null, ambBus = null, musicLP = null, noiseBuf = null, kit = null;
-const ct = () => ctx.currentTime, gn = (c = ctx) => c.createGain(), bf = (c = ctx) => c.createBiquadFilter(), bs = (c = ctx) => c.createBufferSource(), os = (c = ctx) => c.createOscillator();
+const ct = () => ctx.currentTime, gn = (c = ctx) => c.createGain(), bf = (c = ctx) => c.createBiquadFilter(), bs = (c = ctx) => c.createBufferSource(), os = (c = ctx) => c.createOscillator(), spn = (c = ctx) => c.createStereoPanner();
 const sv = (p, v, t) => p.setValueAtTime(v, t), er = (p, v, t) => p.exponentialRampToValueAtTime(v, t), st = (p, v, t, tc) => p.setTargetAtTime(v, t, tc);
 // bus levels (the mix the game ships; audioRender measures them at SHIP_VOL, the default volume setting)
 const SHIP_VOL = 0.6;
@@ -39,7 +39,7 @@ const SOFT_CLIP = (() => {
 // music dips this much under the big cues
 const DUCK_DB = 6, DUCK_MS = 300;
 // Per-cue output trim, found with audioRender so every gameplay cue peaks 0.25 to 0.45 at the shipped volume.
-const CUE_TRIM = { quack: 3.48, splash: 13.2, steam: 7.8, snap: 4.727, whistle: 2.303, cheer: 7.3, bump: 6.03, pickup: 3.096, regrip: 3.096, ticket: 4.856, boost: 6.7, hit: 4.2, ready: 6.581, go: 4.4, menu: 16.265, tick: 11, refuse: 4.8, confirm: 3.6, trophy: 2.2, lap: 2.55, finish: 2.2, finalLap: 3.66, charge: 8.188, land: 6.03, swish: 10.293, record: 2.35, unlock: 3.0, alert: 2.91, low: 3.42, dry: 5.42, dip: 2.2, fill: 3.2, fall: 10.3, soap: 8.6, bomb: 5.0, loofah: 2.1, fling: 7.3, block: 5.0, blaster: 6.5, bubble: 8.5, hose: 7.1 };
+const CUE_TRIM = { quack: 3.48, splash: 13.2, steam: 7.8, snap: 4.727, whistle: 2.303, cheer: 7.3, bump: 6.03, pickup: 3.096, regrip: 3.096, ticket: 4.856, boost: 6.7, hit: 4.2, ready: 6.581, go: 4.4, menu: 16.265, tick: 11, refuse: 4.8, confirm: 3.6, trophy: 2.2, lap: 2.55, finish: 2.2, finalLap: 3.66, charge: 8.188, land: 6.03, swish: 10.293, record: 2.35, unlock: 3.0, alert: 2.91, low: 3.42, dry: 5.42, dip: 2.2, fill: 3.2, tap: 6.8, miss: 2.3, fall: 10.3, soap: 8.6, bomb: 5.0, loofah: 2.1, fling: 7.3, block: 5.0, blaster: 6.5, bubble: 8.5, hose: 7.1 };
 const DUCKS = { boost: 1, hit: 1, finish: 1.9, trophy: 1.9, record: 1 };
 // the crowd roars on a lap, the last lap and the finish
 const SWELLS = { lap: 0.5, finalLap: 0.8, finish: 1 };
@@ -55,7 +55,7 @@ const OPEN_HZ = 5200, GRID_HZ = 2800, lpHz = () => (S.phase === 'grid' ? GRID_HZ
 const FADE_MUSIC = 1.6, FADE_AMB = 2.5;
 
 // The bus tree is built by one function so a test can build the same tree on an OfflineAudioContext.
-function makeBuses(c, vol) {
+function mkBus(c, vol) {
   const b = {};
   b.comp = c.createDynamicsCompressor();
   for (const k of Object.keys(COMP)) b.comp[k].value = COMP[k];
@@ -77,14 +77,14 @@ function makeBuses(c, vol) {
   const d = b.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1;
   return b;
 }
-function bindBuses(b) { rev = b.rev; comp = b.comp; master = b.master; sfxBus = b.sfx; musicLP = b.lp; ambBus = b.amb; noiseBuf = b.noise; }
+function bBus(b) { rev = b.rev; comp = b.comp; master = b.master; sfxBus = b.sfx; musicLP = b.lp; ambBus = b.amb; noiseBuf = b.noise; }
 // o: the levels the two buses start at (the live kit starts at what the settings say; a test render at full level)
 const newKit = (c, o = {}) => makeAudioKit(c, musicLP, { seed: KIT_SEED, ambOut: ambBus, music: o.music ?? MUSIC_BUS, ambience: o.ambience ?? AMBIENCE_BUS });
 // Run fn with the module's audio graph pointed at another context (an offline one), then restore the live one.
 // Everything inside fn is synchronous, so the live timers cannot interleave.
 function withContext(c, vol, fn) {
   const saved = { rVoices, slide, rumble, tub, ctx, rev, comp, master, sfxBus, ambBus, musicLP, noiseBuf, stN };
-  ctx = c; slide = null; rumble = null; tub = null; rVoices = null; stN = new Set(); offline = true; bindBuses(makeBuses(c, vol));
+  ctx = c; slide = null; rumble = null; tub = null; rVoices = null; stN = new Set(); offline = true; bBus(mkBus(c, vol));
   try { return fn(); } finally { offline = false; ({ rVoices, slide, rumble, tub, ctx, rev, comp, master, sfxBus, ambBus, musicLP, noiseBuf, stN } = saved); }
 }
 
@@ -127,7 +127,7 @@ function unlock() {
     // one attempt only: a failed build must not leave every later gesture making another context
     S.started = true;
     ctx = new AC();
-    bindBuses(makeBuses(ctx, S.vol));
+    bBus(mkBus(ctx, S.vol));
     musicLP.frequency.value = lpHz();
     master.gain.value = S.on ? S.vol * MASTER_K : 0;
     kit = newKit(ctx, { music: S.music ? MUSIC_BUS * S.musicVol : 0, ambience: S.ambience ? AMBIENCE_BUS : 0 });
@@ -204,14 +204,14 @@ let cueG = 1, cueAt = 0, cuePan = 0, cueF = 1;
 const CENTS = 20, SPREAD_DB = 2;
 const jitterF = () => 2 ** (((rnd() * 2 - 1) * CENTS) / 1200), jitterG = () => 10 ** ((-rnd() * SPREAD_DB) / 20);
 const clamp01 = (x) => mx(0, mn(1, x));
-const trackCue = (src, g, end) => {
+const tCue = (src, g, end) => {
   if (cereRec) { const e = { src, g, end }; crN.add(e); src.onended = () => crN.delete(e); }
   else if (steamRec) { const e = { src, g, end }; stN.add(e); src.onended = () => stN.delete(e); }
 };
 // Where a cue's gain node goes: sfxBus, through a panner when the cue has a position, plus an optional reverb send.
 function route(g, send) {
   let out = sfxBus;
-  if (cuePan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = mx(-0.7, mn(0.7, cuePan)); p.connect(sfxBus); out = p; }
+  if (cuePan && ctx.createStereoPanner) { const p = spn(); p.pan.value = mx(-0.7, mn(0.7, cuePan)); p.connect(sfxBus); out = p; }
   g.connect(out);
   if (send && rev) { const s = gn(); s.gain.value = send; g.connect(s); s.connect(rev); }
 }
@@ -232,7 +232,7 @@ function T(freq, dur, vol = 0.2, type = SQ, at = 0, slide = 0, filter = 0, det =
     const o = os();
     o.type = type; sv(o.frequency, freq, t); if (det) o.detune.value = [0, -det, det][i];
     if (slide) er(o.frequency, mx(30, freq * slide), t + dur);
-    o.connect(sink); o.start(t); o.stop(t + dur + 0.02); trackCue(o, g, t + dur + 0.02);
+    o.connect(sink); o.start(t); o.stop(t + dur + 0.02); tCue(o, g, t + dur + 0.02);
   }
   route(g, send);
 }
@@ -247,7 +247,7 @@ function N(dur, vol = 0.2, freq = 1200, q = 1, sweep = 0, at = 0, type = BP, sen
   if (sweep) er(f.frequency, mx(40, freq * sweep), t + dur);
   sv(g.gain, 0.0001, t); er(g.gain, vol, t + 0.01); er(g.gain, 0.0001, t + dur);
   s.connect(f); f.connect(g); route(g, send);
-  s.start(t, rnd()); s.stop(t + dur + 0.02); trackCue(s, g, t + dur + 0.02);
+  s.start(t, rnd()); s.stop(t + dur + 0.02); tCue(s, g, t + dur + 0.02);
 }
 
 // Cues are layers: a transient (noise or a short click), a body (detuned tones) and, where it suits, a low thump
@@ -351,6 +351,8 @@ export const SFX = {
   dry() { T(150, 0.3, 0.22, SN, 0, 0.45); T(300, 0.14, 0.08, TR, 0, 0.6, 700, 8); N(0.1, 0.07, 500, 1, 0, 0, LP); },
   dip() { T(620, 0.085, 0.14, TR, 0, 0.88, 1600, 6, 0.1, 0.004); T(440, 0.12, 0.15, TR, 0.085, 0.84, 1400, 6, 0.12, 0.004); N(0.04, 0.08, 1900, 1.8, 0.65); },
   fill() { T(420, 0.08, 0.14, SN, 0, 1.32, 0, 0, 0.12, 0.004); T(630, 0.11, 0.15, TR, 0.065, 1.24, 2200, 6, 0.14, 0.004); N(0.08, 0.09, 2400, 1.4, 1.45, 0.01); },
+  tap(n = 1) { const f = 520 + mn(5, mx(0, n - 1)) * 56; T(f, 0.055, 0.16, TR, 0, 0.9, 1600, 5, 0, 0.004); N(0.025, 0.11, 2400, 2.2, 0.8); },
+  miss() { T(480, 0.09, 0.16, SW, 0, 0.68, 1200, 6, 0.08, 0.004); T(290, 0.13, 0.16, TR, 0.075, 0.65, 900, 6, 0.1, 0.004); N(0.045, 0.09, 1300, 1.8, 0.55); },
   // over the edge: a falling whistle and a small splash
   fall() { T(760, 0.55, 0.1, TR, 0, 0.3, 0, 8, 0.15); N(0.22, 0.06, 1500, 0.8, 0.4, 0.45, BP, 0.2); },
 };
@@ -495,9 +497,9 @@ function spatial(me, k, range) {
   const dx = k.x - me.x, dz = k.z - me.z, dist = hypot(dx, dz);
   return { dx, dz, dist, pan: dist < 0.01 ? 0 : mx(-MAX_PAN, mn(MAX_PAN, MAX_PAN * ((dx * listener.rx + dz * listener.rz) / dist))), gain: falloff(dist, range) };
 }
-function makeRivalVoices() {
+function mkRV() {
   return Array.from({ length: RIVAL_VOICES }, () => {
-    const n = bs(), f = bf(), amp = gn(), lfo = os(), lg = gn(), pan = ctx.createStereoPanner();
+    const n = bs(), f = bf(), amp = gn(), lfo = os(), lg = gn(), pan = spn();
     n.buffer = noiseBuf; n.loop = true; f.type = LP; f.frequency.value = 520; f.Q.value = 0.9; amp.gain.value = 0; lfo.frequency.value = 4; lg.gain.value = 0;
     n.connect(f); f.connect(amp); lfo.connect(lg); lg.connect(amp.gain); amp.connect(pan); pan.connect(sfxBus); n.start(0, rnd()); lfo.start();
     return { id: -1, amp, lfo, lg, pan, hz: 0 };
@@ -505,7 +507,7 @@ function makeRivalVoices() {
 }
 // list: [{ id, dist, pan, speed }] nearest first. Each voice keeps following the rival it started with.
 function rUpd(list, when, record) {
-  if (!rVoices) rVoices = makeRivalVoices();
+  if (!rVoices) rVoices = mkRV();
   const take = list.slice(0, RIVAL_VOICES), free = rVoices.filter((v) => !take.some((r) => r.id === v.id));
   for (const v of rVoices) if (!take.some((r) => r.id === v.id)) v.id = -1;
   for (const r of take) { let v = rVoices.find((x) => x.id === r.id); if (!v) { v = free.shift(); v.id = r.id; sv(v.pan.pan, r.pan, when); } r.v = v; }
@@ -606,7 +608,7 @@ export function stopTheme() { S.theme = null; if (kit) kit.music.stop(); }
 // Never touches the live context or the settings: it builds the same bus tree on an OfflineAudioContext.
 // peak, rms: linear 0..1 (peakDb, rmsDb in dBFS). longestSilence: seconds in a row below -60 dBFS. stereo: side
 // level over mid level. balance: -1 all left to +1 all right. secs: RMS of each second. wav: base64 16-bit WAV when asked. (After hsg audio kit.)
-async function measureAudio(build, seconds, o = {}) {
+async function mAud(build, seconds, o = {}) {
   const rate = o.rate || 22050, OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const oc = new OC(2, M.ceil(rate * seconds), rate), made = build(oc, oc.destination);
   const buf = await oc.startRendering(), L = buf.getChannelData(0), R = buf.getChannelData(1), n = L.length;
@@ -675,5 +677,5 @@ export function audioRender(name, seconds = 10, wantWav = false, args = [], vol 
     }
     throw new Error('no such piece or scene: ' + name);
   });
-  return measureAudio(build, seconds, { wav: wantWav });
+  return mAud(build, seconds, { wav: wantWav });
 }

@@ -12,6 +12,7 @@ import { makeRace, finishLoad } from './race.js';
 import { fumble } from './kart.js';
 import { TEAMS } from '../data/teams.js';
 
+const { max, min, abs, sin, floor } = Math;
 export const TASKS = {
   ring: { name: 'Ring Around the Tub', how: 'Hold on while the team circles the tub', kind: 'auto', secs: 1.6 },
   toss: { name: 'Bath Toss', how: 'Press ITEM when the soap is over the tub', kind: 'timing' },
@@ -105,7 +106,7 @@ export function stepRow(race, track, inputs, dt) {
     for (const [j, st] of R.stops.entries()) {
       if (k.stopDone[j]) continue;
       const ds = k.rowDist - track.ds(R.s0, st.s);
-      if (k.rowStarted && Math.abs(ds) <= st.len / 2 && !k.task) {
+      if (k.rowStarted && abs(ds) <= st.len / 2 && !k.task) {
         const prev = k.prevInput || {};
         const cur = inputs[i] || {};
         const prevSteer = prev.steer < -0.5 ? -1 : prev.steer > 0.5 ? 1 : 0;
@@ -120,7 +121,7 @@ export function stepRow(race, track, inputs, dt) {
           waitSteer: heldSteer,
           waitHop: heldHop,
           hold: 0, ok: false,
-          marker: (Math.sin(0) + 1) / 2,
+          marker: (sin(0) + 1) / 2,
           shownMarker: null,
           misses: 0, missFx: 0, actT: 99,
           flub: !!race.drivers[i] && TASKS[st.task].kind !== 'auto' && race.rng.race.chance(TASK_FLUB[race.drivers[i].cls.id] ?? 0),
@@ -151,17 +152,17 @@ function stepTask(race, k, inp, drv, dt) {
   const T = k.task, def = TASKS[T.id];
   T.t += dt;
   T.actT = (T.actT ?? 99) + dt;
-  if (T.missFx > 0) T.missFx = Math.max(0, T.missFx - dt);
-  k.vf *= Math.max(0, 1 - 6 * dt);
+  if (T.missFx > 0) T.missFx = max(0, T.missFx - dt);
+  k.vf *= max(0, 1 - 6 * dt);
   // AI does the task in a time set by difficulty
   if (drv) {
     const need = { auto: def.secs || 1.6, timing: 1.4, mash: 2.0, alt: 2.4, hold: 1.8 }[def.kind] * (1.25 - drv.cls.aggro * 0.4);
     if (def.kind === 'auto') T.duration = need;
-    else if (def.kind === 'timing') { T.phase += dt; T.marker = (Math.sin(T.phase * 3.2) + 1) / 2; }
+    else if (def.kind === 'timing') { T.phase += dt; T.marker = (sin(T.phase * 3.2) + 1) / 2; }
     else if (def.kind === 'mash' || def.kind === 'alt') {
-      const nextN = Math.min(def.need, Math.floor((T.t / need) * def.need));
+      const nextN = min(def.need, floor((T.t / need) * def.need));
       if (nextN > T.n) { T.n = nextN; T.actT = 0; T.last = T.n % 2 ? -1 : 1; }
-    } else if (def.kind === 'hold') T.hold = Math.min(def.secs, (T.t / need) * def.secs);
+    } else if (def.kind === 'hold') T.hold = min(def.secs, (T.t / need) * def.secs);
     if (T.t >= need) { if (T.flub) T.failed = true; else T.ok = true; }
   } else {
     inp = inp || {};
@@ -170,7 +171,7 @@ function stepTask(race, k, inp, drv, dt) {
     if (def.kind === 'auto') {
       if (T.t >= def.secs) T.ok = true;
     } else if (expired) {
-      if (def.kind === 'timing') { T.phase += dt; T.marker = (Math.sin(T.phase * 3.2) + 1) / 2; }
+      if (def.kind === 'timing') { T.phase += dt; T.marker = (sin(T.phase * 3.2) + 1) / 2; }
       T.failed = true;
     } else if (def.kind === 'mash') {
       const p = (inp.rawPush ?? inp.push ?? 0) > 0.5;
@@ -214,10 +215,10 @@ function stepTask(race, k, inp, drv, dt) {
           T.misses = (T.misses || 0) + 1;
           T.missFx = 0.45;
           if (T.t >= limit - 1e-9) T.failed = true;
-          else k.events.push({ type: 'taskMiss', task: T.id, marker: m, left: Math.max(0, limit - T.t) });
+          else k.events.push({ type: 'taskMiss', task: T.id, marker: m, left: max(0, limit - T.t) });
         }
       }
-      T.marker = (Math.sin(T.phase * 3.2) + 1) / 2;
+      T.marker = (sin(T.phase * 3.2) + 1) / 2;
     }
     // the judges run out of patience
     if (def.kind !== 'auto' && T.t >= limit - 1e-9 && !T.ok) T.failed = true;
@@ -268,7 +269,7 @@ export function awards(heats, rng, vote) {
   const all = {};
   for (const h of heats) for (const r of h.results) {
     const a = all[r.team] || (all[r.team] = { team: r.team, best: Infinity, tickets: 0, refilled: 0, gal: 0, items: 0, heats: 0, human: r.human });
-    if (r.time != null && !r.dq) a.best = Math.min(a.best, r.time);
+    if (r.time != null && !r.dq) a.best = min(a.best, r.time);
     a.tasks = (a.tasks || 0) + (r.tasksWon || 0);
     a.tickets += r.tickets || 0; a.refilled += r.rawRefilled ?? r.refilled ?? 0;
     a.gal += r.rawGal ?? r.gal ?? 0; a.items += r.items || 0; a.heats++;
