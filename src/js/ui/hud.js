@@ -219,8 +219,8 @@ export class Hud {
       L.warn = edge; el.warn.dataset.edge = edge; el.warn.hidden = !edge;
       if (!edge) { L.warnId = null; if (prev && this.lastSr === threatText(prev)) this.lastSr = ''; }
     }
-    const inCircle = !!(me && me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped]);
-    if (edge && th.id !== L.warnId && !inCircle) {
+    const urgent = !!(me && ((me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped]) || me.task || (this.wrongWay && !race.row && !race.battle)));
+    if (edge && th.id !== L.warnId && !urgent) {
       L.warnId = th.id;
       this.say(threatText(edge));
     }

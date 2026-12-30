@@ -21,7 +21,7 @@ import { OWNERS, tagOwner, disposeOnce, disposeTree } from './gfx/dispose.js';
 import { Track } from './sim/track.js';
 import { landmarkPose } from './sim/landmarks.js';
 import { makeRace, stepRace, finishRace, advanceFinish, humanWin, makeWrongWay, stepWrongWay, DT, COUNTDOWN } from './sim/race.js';
-import { ITEMS, projectThreat } from './sim/items.js';
+import { ITEMS, incoming, projectThreat, INCOMING_GAP } from './sim/items.js';
 import { assistSteer } from './sim/ai.js';
 import { makeRecorder, record, packGhost, unpackGhost, unpackPar, ghostPose } from './sim/ghost.js';
 import { parOf, medalTargets, medalOutcome, PAR_LAPS } from './sim/medals.js';
@@ -48,21 +48,32 @@ export const App = {
   track: null, world: null, sky: null, views: [], race: null, raceOpts: null,
   paused: false, testPaused: false, glLost: false, hostHold: false, hostFocus: null, pendingFocus: null,
   acc: 0, time: 0, decoTime: 0, last: 0, loading: 0, prev: [], held: null,
-  wrongWay: makeWrongWay(), navStack: [], camBearing: null, _pendingAlerts: [], _inFrame: false,
+  wrongWay: makeWrongWay(), navStack: [], camBearing: null, _pendingAlerts: [], _pendingRivals: [], _inFrame: false,
   reducedMotion: false, lastDraw: -1, drawn: 0, throttled: 0, steps: 0, ready: false, lookBack: false,
   get motionTime() { return this.reducedMotion ? 0 : this.decoTime; },
 };
 
-const clrBuf = () => { if (App.race) for (const k of App.race.karts) k.hopBuf = 0; };
+const A = App, { max, min, abs, hypot, sin, cos, atan2, floor } = Math;
+const clrBuf = () => { if (A.race) for (const k of A.race.karts) k.hopBuf = 0; };
 const dropAll = () => { clrBuf(); releaseAllInputs(); };
 const dropDrive = () => { clrBuf(); neutralizeDrive(); };
+const syncListener = (v) => { if (v) setListener(A.mirror ? v.fz : -v.fz, A.mirror ? -v.fx : v.fx); };
 
+function rollbackAlert(e, r, me) {
+  if (e.id == null || !r?.items) return;
+  const o = r.items.live.find((x) => x.id === e.id && !x.dead);
+  if (o) o.warned = false;
+  if (me && e.warnAt != null && me.warnT === e.warnAt) me.warnT = e.prevWarnT ?? -9;
+}
 function resetWrongWay() {
-  App.wrongWay = makeWrongWay();
-  App._pendingAlerts.length = 0;
-  if (App.hud) {
-    App.hud.wrongWay = false;
-    if (App.hud.el.call.classList.contains('wrongway')) App.hud.clearCall();
+  A.wrongWay = makeWrongWay();
+  const r = A.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
+  for (let i = A._pendingAlerts.length - 1; i >= 0; i--) rollbackAlert(A._pendingAlerts[i], r, me);
+  A._pendingAlerts.length = 0;
+  A._pendingRivals.length = 0;
+  if (A.hud) {
+    A.hud.wrongWay = false;
+    if (A.hud.el.call.classList.contains('wrongway')) A.hud.clearCall();
   }
 }
 
@@ -90,10 +101,10 @@ function activeFocusSel() {
 function makeBookmark(focus) {
   const screen = curS();
   if (!screen) return null;
-  return { screen, focus: focus || activeFocusSel(), scroll: captureScroll(), team: App.flow?.team, fact: App.pauseFact };
+  return { screen, focus: focus || activeFocusSel(), scroll: captureScroll(), team: A.flow?.team, fact: A.pauseFact };
 }
 function pushBookmark(bm) {
-  if (bm && bm.screen) App.navStack.push(bm);
+  if (bm && bm.screen) A.navStack.push(bm);
 }
 
 const $ = (s) => document.querySelector(s);
@@ -115,23 +126,22 @@ export function loadScript(src) {
 
 const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 function applyMotion() {
-  const s = App.save.settings, reduced = s.reducedMotion ?? !!motionQuery?.matches;
-  if (reduced && !App.reducedMotion) {
-    App.fx.clear();
-    App.frameEvents.length = 0;
-    App.hud.el.item.classList.remove('pop');
+  const s = A.save.settings, reduced = s.reducedMotion ?? !!motionQuery?.matches;
+  if (reduced && !A.reducedMotion) {
+    A.fx.clear();
+    A.frameEvents.length = 0;
+    A.hud.el.item.classList.remove('pop');
     // A retained title tub's previous pose isn't a reduced-motion frame.
-    if (App.preview) App.preview.pose = null;
+    if (A.preview) A.preview.pose = null;
   }
-  App.reducedMotion = App.hud.still = reduced;
+  A.reducedMotion = A.hud.still = reduced;
   document.body.classList.toggle('reduced-motion', reduced);
   setHaptics(s.vibration, reduced);
-  App.screens.setMotion(reduced);
+  A.screens.setMotion(reduced);
 }
 
 async function boot() {
-  const A = App;
-  // keeps the touch buttons and the steering pad out of Android's Back-gesture edge strips (CSS --edge-guard)
+    // keeps the touch buttons and the steering pad out of Android's Back-gesture edge strips (CSS --edge-guard)
   document.documentElement.classList.toggle('android', IS_ANDROID);
   await resumeSaves();
   A.save = loadSave(); A.saveProblem = saveProblem(); A.saveError = saveMessage(A.saveProblem);
@@ -239,11 +249,11 @@ function applyInputSettings(s) {
 function cachedLoad(src, ok, init) {
   let d, q;
   const chk = (a) => { if (!ok(a)) throw Error(src); init?.(); return true; };
-  return (a) => d && ok(a) ? (init?.(), Promise.resolve(true)) : (d = 0, q ? q.then(() => chk(a)) : (App.loading++, q = loadScript(src).then(() => (d = 1, chk(a))).catch((e) => { d = 0; console.warn(e.message); throw e; }).finally(() => { q = 0; App.loading--; })));
+  return (a) => d && ok(a) ? (init?.(), Promise.resolve(true)) : (d = 0, q ? q.then(() => chk(a)) : (A.loading++, q = loadScript(src).then(() => (d = 1, chk(a))).catch((e) => { d = 0; console.warn(e.message); throw e; }).finally(() => { q = 0; A.loading--; })));
 }
 export const ensureTeach = cachedLoad('assets/teach.js', () => !!(tch()?.controlsHtml && tch()?.capture && tch()?.tipStart),
   () => { tch().api ||= { get: getBindings, set: setBindings, save: k => setPreferences({ keys: k }), keyName, formatKeys, canSkipTipCode, tipSkipHint, skipCode: TIP_SKIP_CODE }; });
-const controlsScreen = (d = {}) => { App.capture = d.capture || null; show('controls', d); };
+const controlsScreen = (d = {}) => { A.capture = d.capture || null; show('controls', d); };
 
 function showGlNotice(text) {
   const e = $('#boot-error'), m = $('#boot-error-msg'), b = $('#boot-error-reload');
@@ -251,8 +261,8 @@ function showGlNotice(text) {
   if (m) m.textContent = text; else e.textContent = text;
   if (b) b.onclick = () => location.reload();
   e.hidden = !text;
-  if (text && b && !App.hostHold) {
-    if (!App.pendingFocus && document.activeElement && document.activeElement !== b && sr()?.contains(document.activeElement)) App.pendingFocus = document.activeElement;
+  if (text && b && !A.hostHold) {
+    if (!A.pendingFocus && document.activeElement && document.activeElement !== b && sr()?.contains(document.activeElement)) A.pendingFocus = document.activeElement;
     foc(b);
   }
 }
@@ -268,23 +278,23 @@ function saveMessage(problem) {
 
 // S2-29: Esc and P pause or resume a race that is running or paused. On results, standings, Settings or Help they are
 // not the race's: Esc reaches the menu's Back, as Backspace and the pad's B do.
-const pauseKeyLive = () => App.scene === 'race' && !!App.race && App.race.phase !== 'done' && (!curS() || curS() === 'pause');
+const pauseKeyLive = () => A.scene === 'race' && !!A.race && A.race.phase !== 'done' && (!curS() || curS() === 'pause');
 
 function onKey(e) {
-  if (App.glLost || App.hostHold) return true;
+  if (A.glLost || A.hostHold) return true;
   const c = curS();
   if (e.repeat && (e.code === 'Escape' || e.code === 'Backspace' || (c && /^(Enter|NumpadEnter|Space)$/.test(e.code)))) return true;
   if ((e.code === 'Escape' || e.code === 'Backspace') && !e.repeat) {
-    if (arm) { App.screens.intent('back'); disarmResetSave(true); return true; }
+    if (arm) { A.screens.intent('back'); disarmResetSave(true); return true; }
     const armedBtn = actArm?.btn;
-    if (disarmAction(true)) { App.screens.intent('back', armedBtn); return true; }
+    if (disarmAction(true)) { A.screens.intent('back', armedBtn); return true; }
   }
-  if (App.capture && c === 'controls' && tch()) {
-    const cap = App.capture;
+  if (A.capture && c === 'controls' && tch()) {
+    const cap = A.capture;
     return tch().capture(e, cap, (d = {}) => {
       controlsScreen(d);
       const btn = qs(`[data-a="${d.capture || d.focus || cap}"]`);
-      App.screens.intent(d.capture ? 'refuse' : e.code === 'Escape' ? 'back' : 'accept', btn);
+      A.screens.intent(d.capture ? 'refuse' : e.code === 'Escape' ? 'back' : 'accept', btn);
     });
   }
   if (c && !e.altKey && !e.metaKey && !e.ctrlKey) {
@@ -299,13 +309,13 @@ function onKey(e) {
       const box = qs('.sheet,.team-info'), pane = box?.clientHeight ? box : qs('.panel');
       if (pane && pane.scrollHeight > pane.clientHeight) {
         if (endKey) pane.scrollTop = e.code === 'Home' ? 0 : pane.scrollHeight;
-        else pane.scrollBy(0, (e.code.endsWith('Up') ? -1 : 1) * (page ? Math.max(48, Math.round(0.85 * pane.clientHeight)) : 56));
+        else pane.scrollBy(0, (e.code.endsWith('Up') ? -1 : 1) * (page ? max(48, Math.round(0.85 * pane.clientHeight)) : 56));
         return true;
       }
       if (readArrow) return false;
     }
   }
-  if (App.scene === 'race' && !c && !App.paused && !(App.resumeT > 0) && !e.repeat && canSkipTipCode(e.code) && tch()?.tipVisible?.()) {
+  if (A.scene === 'race' && !c && !A.paused && !(A.resumeT > 0) && !e.repeat && canSkipTipCode(e.code) && tch()?.tipVisible?.()) {
     tch().tipSkip();
     return true;
   }
@@ -319,19 +329,19 @@ function onKey(e) {
 // crosses cannot skip the finish, and the prompt only shows when the wait is a real one (the field is usually in within two seconds).
 const SKIP_GRACE = 2;
 function skipReady() {
-  const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
-  return !!me && !App.skipped && App.scene === 'race' && r.phase === 'race' && me.finished && !r.stepExtra && !App.raceOpts.autoplay && !App.paused && !App.screens.cur && r.time - me.finishT >= SKIP_GRACE;
+  const r = A.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
+  return !!me && !A.skipped && A.scene === 'race' && r.phase === 'race' && me.finished && !r.stepExtra && !A.raceOpts.autoplay && !A.paused && !A.screens.cur && r.time - me.finishT >= SKIP_GRACE;
 }
 function skipToResults() {
-  App.skipped = true;
-  if (App.race.mode === 'gp') return;
-  finishRace(App.race, App.track);
-  settleRace(App.race);
+  A.skipped = true;
+  if (A.race.mode === 'gp') return;
+  finishRace(A.race, A.track);
+  settleRace(A.race);
 }
 // the prompt names the key of the device in use
 function skipPrompt() {
   const on = skipReady();
-  App.hud.skip(on ? (INPUT.last === 'touch' ? 'Tap for results' : INPUT.last === 'gamepad' ? 'A: results' : 'Enter: results') : '');
+  A.hud.skip(on ? (INPUT.last === 'touch' ? 'Tap for results' : INPUT.last === 'gamepad' ? 'A: results' : 'Enter: results') : '');
 }
 
 // S2-08 / W5-S4-02: a locked card answers right beside the chosen control; role=status has it announced
@@ -365,34 +375,34 @@ function ensurePack(n, ok, after) {
 const parOk = (id) => { const p = parOf(id); return !!(p && p.total > 0 && p.lap > 0); };
 export const ensurePar = cachedLoad('assets/par-ghosts.js', (id) => id ? parOk(id) : builtCourses().length > 0 && builtCourses().every((c) => parOk(c.id)));
 export async function ensureTrack(id) {
-  App.loading++;
+  A.loading++;
   try {
     if (!trackData(id)) await ensurePack('track-' + id, () => !!trackData(id));
     const t = TRACK_BY_ID[id] || {};
     for (const k of [t.tex, t.tex2]) if (k) await ensurePack('pack-' + k, () => !!window.TR_PACKS?.[k]);
     for (const m of [].concat(t.models || [])) await ensurePack('models-' + m, MKEY[m] ? () => hasModel(MKEY[m]) : () => !!Object.keys(window.TR_MODELS2 || {}).length, () => decodeModelPack(m));
     await loadPackTextures();
-  } finally { App.loading--; }
+  } finally { A.loading--; }
 }
 
 let txQ = 0, txA = null, arm = null, sn = null, fail = null;
-const live = (id) => id === txQ, foc = (e) => e?.focus({ preventScroll: true }), sr = () => App.screens?.root, qs = (s) => sr()?.querySelector(s), curS = () => App.screens?.cur, show = (n, d) => App.screens.show(n, d), fl = (...a) => App.hud.flash(...a), tch = () => window.TR_TEACH;
+const live = (id) => id === txQ, foc = (e) => e?.focus({ preventScroll: true }), sr = () => A.screens?.root, qs = (s) => sr()?.querySelector(s), curS = () => A.screens?.cur, show = (n, d) => A.screens.show(n, d), fl = (...a) => A.hud.flash(...a), tch = () => window.TR_TEACH;
 const host = () => qs('.sheet,.team-grid,.title-wrap .menu') || sr()?.firstElementChild || sr();
 const el = (t, c, txt, a, fn) => { const e = document.createElement(t); if (c) e.className = c; if (txt) e.textContent = txt; for (const k in a) e.setAttribute(k, a[k]); if (fn) { e.type = 'button'; e.onclick = fn; } return e; };
 const mk = (t, a, fn, c = '') => el('button', c ? 'mbtn ' + c : 'mbtn', t, a, fn);
-const beg = () => { const tx = { id: ++txQ, d: 0, localOnly: !!App.debugAction }; txA = tx; App.loading++; sr()?.firstElementChild?.setAttribute('aria-busy', 'true'); return tx; };
-const end = (tx) => { if (!tx || tx.d) return; tx.d = 1; App.loading = Math.max(0, App.loading - 1); if (txA === tx) { txA = null; sr()?.firstElementChild?.removeAttribute('aria-busy'); } };
-const cancelTx = () => { txQ++; end(txA); App.transition = null; };
+const beg = () => { const tx = { id: ++txQ, d: 0, localOnly: !!A.debugAction }; txA = tx; A.loading++; sr()?.firstElementChild?.setAttribute('aria-busy', 'true'); return tx; };
+const end = (tx) => { if (!tx || tx.d) return; tx.d = 1; A.loading = max(0, A.loading - 1); if (txA === tx) { txA = null; sr()?.firstElementChild?.removeAttribute('aria-busy'); } };
+const cancelTx = () => { txQ++; end(txA); A.transition = null; };
 const clrErr = () => { fail = null; qs('[data-load-error]')?.remove(); };
 function errUI(f, d, retry) {
   fail = retry;
   if (!sr() || !curS()) return;
   qs('[data-load-error]')?.remove();
   const b = el('div', 'sub long ui-status ui-danger', '', { 'data-load-error': '', role: 'alert' }), a = el('div', 'status-actions');
-  const r = mk('Retry', { 'data-act': 'retryLoad', 'data-load-retry': '' }, () => (App.screens.intent('accept', r), onMenu('retryLoad')));
+  const r = mk('Retry', { 'data-act': 'retryLoad', 'data-load-retry': '' }, () => (A.screens.intent('accept', r), onMenu('retryLoad')));
   a.append(r);
   if (!qs('[data-back],[data-act="quitCup"],[data-act="quit"]')) {
-    const bk = mk('Back', { 'data-act': 'back', 'data-back': '' }, () => (App.screens.intent('back', bk), onMenu('back')), 'ui-util');
+    const bk = mk('Back', { 'data-act': 'back', 'data-back': '' }, () => (A.screens.intent('back', bk), onMenu('back')), 'ui-util');
     a.append(bk);
   }
   b.append(el('span', '', `${f} could not be loaded. ${d}`, { 'data-load-msg': '' }), a);
@@ -402,13 +412,12 @@ function errUI(f, d, retry) {
 function courseEnv(json, tier) {
   const tr = TIERS[tier] || TIERS.medium, env = { ...(json?.env || {}), boards: tr.boards, kit: tier !== 'low' };
   const f = env.fog || [90, 330];
-  env.fog = [Math.min(f[0], tr.fogFar * 0.4), Math.min(f[1], tr.fogFar)];
+  env.fog = [min(f[0], tr.fogFar * 0.4), min(f[1], tr.fogFar)];
   return env;
 }
 
 export function loadCourse(id) {
-  const A = App;
-  applyTier(A.tier);
+    applyTier(A.tier);
   const variant = matVariantKey();
   if (A.track && A.track.id === id && A.worldTier === A.tier && A.world?.userData?.variant === variant) {
     A.renderer.setEnv(courseEnv(A.track.json, A.tier));
@@ -428,13 +437,13 @@ export function loadCourse(id) {
   if (row.length >= 3) {
     // the mountain lies behind the Row: the mean direction from the road out to each bathhouse
     let dx = 0, dz = 0;
-    for (const l of row) { const ls = l.s ?? l.at * A.track.length, q = A.track.point(ls, l.d || 0), o = A.track.point(ls, 0), m = Math.hypot(q.x - o.x, q.z - o.z) || 1; dx += (q.x - o.x) / m; dz += (q.z - o.z) / m; }
+    for (const l of row) { const ls = l.s ?? l.at * A.track.length, q = A.track.point(ls, l.d || 0), o = A.track.point(ls, 0), m = hypot(q.x - o.x, q.z - o.z) || 1; dx += (q.x - o.x) / m; dz += (q.z - o.z) / m; }
     // a broad summit with two shoulders, so it reads as a mountain behind the Row rather than one wall
-    const az = Math.atan2(dx, dz); env.peaks = [[az, 0.55, 70], [az - 0.7, 0.4, 38], [az + 0.75, 0.45, 44]];
+    const az = atan2(dx, dz); env.peaks = [[az, 0.55, 70], [az - 0.7, 0.4, 38], [az + 0.75, 0.45, 44]];
   }
   A.sky = buildSky(T, env);
   // keep the sky inside the far plane (Low's shorter fog pulls the far plane in; a clipped dome shows as a disc)
-  A.sky.scale.setScalar(Math.min(1, (A.renderer.camera.far - 15) / 400));
+  A.sky.scale.setScalar(min(1, (A.renderer.camera.far - 15) / 400));
   sc.add(A.sky); sc.add(A.world); A.hud.setTrack(A.track); placeLandmarks(A.track, A.world);
   return A.track;
 }
@@ -445,51 +454,50 @@ const MODELLED_WINDOWS = new Set(['arlington']);
 function placeLandmarks(track, world) {
   for (const lm of track.json.landmarks || []) {
     if (!hasModel(lm.model)) continue;
-    App.loading++;
+    A.loading++;
     loadModel(lm.model, { facades: MODELLED_WINDOWS.has(lm.model) ? null : lm.facades, wallTint: lm.wallTint }).then((tpl) => {
-      if (App.world !== world) return;
+      if (A.world !== world) return;
       // how far the model reaches behind its front wall and in front of it (stairs, an arcaded base)
-      if (tpl.userData.depth == null) { const bb = new window.THREE.Box3().setFromObject(tpl); tpl.userData.depth = Math.max(0, -bb.min.z); tpl.userData.fwd = Math.max(0, bb.max.z); }
+      if (tpl.userData.depth == null) { const bb = new window.THREE.Box3().setFromObject(tpl); tpl.userData.depth = max(0, -bb.min.z); tpl.userData.fwd = max(0, bb.max.z); }
       const q = landmarkPose(track, lm, tpl.userData), g = cloneModel(tpl, q.x, q.y, q.z, q.yaw, q.scale);
       g.name = 'landmark:' + lm.id; world.add(g);
-    }).catch((e) => console.warn(e.message)).finally(() => { App.loading--; });
+    }).catch((e) => console.warn(e.message)).finally(() => { A.loading--; });
   }
 }
 
 function clearKarts() {
-  const sc = App.renderer.scene;
-  for (const v of App.views) { sc.remove(v.mesh); sc.remove(v.shadow); v.dispose(); }
-  App.views = [];
-  if (App.footBlobs) App.footBlobs.set([]);
+  const sc = A.renderer.scene;
+  for (const v of A.views) { sc.remove(v.mesh); sc.remove(v.shadow); v.dispose(); }
+  A.views = [];
+  if (A.footBlobs) A.footBlobs.set([]);
 }
 
 function clearGhosts() {
-  const sc = App.renderer.scene;
-  if (App.ghostView) { sc.remove(App.ghostView.mesh); App.ghostView.dispose(); App.ghostView = null; }
-  if (App.parView) { sc.remove(App.parView.mesh); App.parView.dispose(); App.parView = null; }
-  App.ghost = App.par = null;
+  const sc = A.renderer.scene;
+  if (A.ghostView) { sc.remove(A.ghostView.mesh); A.ghostView.dispose(); A.ghostView = null; }
+  if (A.parView) { sc.remove(A.parView.mesh); A.parView.dispose(); A.parView = null; }
+  A.ghost = A.par = null;
 }
 
 // Today's date key (local), or the one a test set; and the Daily Race for it
-const today = () => App.dateOverride || dateKey();
+const today = () => A.dateOverride || dateKey();
 const dailyToday = () => dailyPlan(today(), builtCourses().map((c) => c.id));
 
 // Mirror: a course raced flipped left for right. The sim is untouched (so every time and ghost still counts); the picture is
 // flipped, and the steering, sound panning and minimap are flipped with it. Only when the mirror unlock is earned.
-const mirrorOn = () => App.save.unlocked.mirror === true && App.save.settings.mirror === true;
+const mirrorOn = () => A.save.unlocked.mirror === true && A.save.settings.mirror === true;
 function setMirror(on) {
-  App.mirror = !!on;
+  A.mirror = !!on;
   $('#gl').style.transform = on ? 'scaleX(-1)' : '';
-  App.hud.setMirror(!!on);
+  A.hud.setMirror(!!on);
 }
 
 // The class the player last chose, or Soak when that class is not open to them (a hand-edited save, say).
-const lastClass = () => (CLASSES[App.save.lastClass] && App.save.unlocked.classes.includes(App.save.lastClass) ? App.save.lastClass : 'soak');
+const lastClass = () => (CLASSES[A.save.lastClass] && A.save.unlocked.classes.includes(A.save.lastClass) ? A.save.lastClass : 'soak');
 // opts: { track, team, classId, laps, seed, mode, noItems, paused, autoplay }
 // The governor found the frames slow: what a lower tier takes away goes at once, the rest from the next race.
 function applyTier(tier, forceResize = false) {
-  const A = App;
-  A.tier = TIERS[tier] ? tier : 'medium';
+    A.tier = TIERS[tier] ? tier : 'medium';
   const TT = TIERS[A.tier];
   if (!TT.ao && A.renderer?.ssao) { A.renderer.ssao.dispose(); A.renderer.ssao = null; }
   if (A.renderer) {
@@ -514,8 +522,8 @@ function applyTier(tier, forceResize = false) {
 
 function stepTierDown(down) {
   applyTier(down);
-  App.renderer.setEnv(courseEnv(App.track?.json, App.tier));
-  if (App.sky) App.sky.scale.setScalar(Math.min(1, (App.renderer.camera.far - 15) / 400));
+  A.renderer.setEnv(courseEnv(A.track?.json, A.tier));
+  if (A.sky) A.sky.scale.setScalar(min(1, (A.renderer.camera.far - 15) / 400));
 }
 
 // The governor stepped down in a race; the scene about to be built goes back up to a tier this visit already had.
@@ -526,7 +534,7 @@ function climbTier(tier) {
 export async function startRace(opts = {}, tx) {
   tx ||= beg();
   stopCeremonyAudio(); window.TR_FINALE?.endCeremony?.(true);
-  const A = App, o = { track: 'bathhouse-row', team: availableTeam(A.save, A.save.lastTeam), classId: lastClass(), laps: 3, seed: (Math.random() * 1e9) | 0, mode: 'quick', ...opts };
+  const o = { track: 'bathhouse-row', team: availableTeam(A.save, A.save.lastTeam), classId: lastClass(), laps: 3, seed: (Math.random() * 1e9) | 0, mode: 'quick', ...opts };
   if (A.debugAction || tx.localOnly || A.held || (o.daily && A.dateOverride)) o.localOnly = true;
   if (window.__TEST__ && opts.seed == null) o.seed = 7;
   o.mirror = opts.mirror ?? (o.daily ? false : mirrorOn() && o.mode !== 'battle' && o.mode !== 'row');
@@ -617,43 +625,43 @@ async function perfLab(o = {}) {
   const THREE = window.THREE, out = { tubTris: null, crowdTris: 0 };
   if (o.lod != null) {
     const geo = tagOwner(labKartGeo(THREE, o.lod), OWNERS.VIEW);
-    for (const v of App.views) {
+    for (const v of A.views) {
       disposeOnce(v.near); disposeOnce(v.farGeo);
       v.near = v.farGeo = v.mesh.geometry = geo;
       if (v.mesh.userData) v.mesh.userData.depthGeo = geo;
     }
     out.tubTris = geo.attributes.position.count / 3;
   }
-  if (o.crowd) { const c = labCrowd(THREE, App.track, o.crowd, o.crowdLod ?? 1); tagOwner(c.mesh.geometry, OWNERS.SCENE); tagOwner(c.mesh.material, OWNERS.SCENE); App.world.add(c.mesh); out.crowdTris = c.tris; }
-  if (o.boards === false) App.world.children.forEach((m) => { if (m.name.startsWith('boards:')) m.visible = false; });
+  if (o.crowd) { const c = labCrowd(THREE, A.track, o.crowd, o.crowdLod ?? 1); tagOwner(c.mesh.geometry, OWNERS.SCENE); tagOwner(c.mesh.material, OWNERS.SCENE); A.world.add(c.mesh); out.crowdTris = c.tris; }
+  if (o.boards === false) A.world.children.forEach((m) => { if (m.name.startsWith('boards:')) m.visible = false; });
   return out;
 }
 
 function poseOf(k) { return { x: k.x, y: k.y, z: k.z, yaw: k.yaw }; }
 
-function setScene(name) { App.scene = name; document.body.dataset.scene = name; }
+function setScene(name) { A.scene = name; document.body.dataset.scene = name; }
 
 function gotoTitle() {
   cancelTx(); clrErr(); disarmAll(); resetWrongWay(); dropDrive(); stopCeremonyAudio();
-  App.navStack = [];
-  App.pendingFocus = null;
-  App.scores?.clear();
-  if (App.backGuard) App.backGuard.disarm();
+  A.navStack = [];
+  A.pendingFocus = null;
+  A.scores?.clear();
+  if (A.backGuard) A.backGuard.disarm();
   window.TR_FINALE?.endCeremony?.(true);
   clearKarts();
   clearGhosts();
-  if (App.fx) App.fx.clearRace();
-  App.frameEvents.length = 0;
-  App.rec = null;
-  App.race = null;
-  App.newRecord = false; App.trialResult = null; App.dailyResult = null; App.skipped = false;
-  App.paused = false; App.resumeT = 0; setMuffle(false);
+  if (A.fx) A.fx.clearRace();
+  A.frameEvents.length = 0;
+  A.rec = null;
+  A.race = null;
+  A.newRecord = false; A.trialResult = null; A.dailyResult = null; A.skipped = false;
+  A.paused = false; A.resumeT = 0; setMuffle(false);
   setScene('title');
   setMirror(false);
   if (tch()) tch().tipStop();
   document.body.classList.remove('racing');
-  App.hud.root.classList.remove('on');
-  App.titleTeam = null; titleTub();
+  A.hud.root.classList.remove('on');
+  A.titleTeam = null; titleTub();
   refreshCup();
   show('title'); showSaveStatus();
   setResolution(null); setIntensity(0); setMusicPhase('idle', true);
@@ -664,14 +672,14 @@ function gotoTitle() {
 // S2-24: the title's flyover carries a turning tub (a team the player has open, a different one each visit), so the first
 // screen shows the game's hook: bathtubs pushed by crews. Going back to the title keeps the one already there.
 function titleTub() {
-  const open = TEAMS.filter((t) => t.unlocked || App.save.unlocked.teams.includes(t.id));
-  if (!open.some((t) => t.id === App.titleTeam)) App.titleTeam = open[Math.floor(Math.random() * open.length)].id;
-  setPreview(App.titleTeam);
+  const open = TEAMS.filter((t) => t.unlocked || A.save.unlocked.teams.includes(t.id));
+  if (!open.some((t) => t.id === A.titleTeam)) A.titleTeam = open[floor(Math.random() * open.length)].id;
+  setPreview(A.titleTeam);
 }
 
 // S2-25: the next local fact for the course in play; the counter runs on across the session
 let factN = 0;
-const nextFact = () => factAt(App.track ? App.track.id : '', factN++);
+const nextFact = () => factAt(A.track ? A.track.id : '', factN++);
 
 // The place a race is heard in: the plaza for the Water Fight, the mountain for the Ouachita cup, downtown otherwise.
 function sceneFor(o) {
@@ -683,33 +691,30 @@ function sceneFor(o) {
 function audioFrame(r, dt, live) {
   const me = r.player >= 0 ? r.karts[r.player] : null;
   tubLoop(me, dt, live && !me?.out && !me?.finished && r.phase !== 'done');
-  const cam = App.renderer.camera;
-  cam.getWorldDirection(SHADOW_DIR);
-  // the camera's right on the ground (flipped with the picture)
-  setListener(App.mirror ? SHADOW_DIR.z : -SHADOW_DIR.z, App.mirror ? -SHADOW_DIR.x : SHADOW_DIR.x);
+  syncListener(cameraBearing(A.renderer.camera, A.cam?.yaw || 0));
   rivalLoop(me, r.battle ? r.karts.filter(k => !k.out) : r.karts, live && r.phase === 'race', dt);
 }
 
 // A live race stops when the player leaves the page (tab switch, phone call, window blur); they resume it from the pause screen.
 function pauseRace() {
-  if (App.scene === 'race' && App.race && App.race.phase !== 'done') {
-    if (!App.paused) togglePause(true);
+  if (A.scene === 'race' && A.race && A.race.phase !== 'done') {
+    if (!A.paused) togglePause(true);
     else dropDrive();
   }
 }
 function restorePendingFocus() {
-  const el = App.pendingFocus;
-  if (!el || App.hostHold || App.glLost || document.hidden) return;
-  App.pendingFocus = null;
+  const el = A.pendingFocus;
+  if (!el || A.hostHold || A.glLost || document.hidden) return;
+  A.pendingFocus = null;
   if (el.isConnected && typeof el.focus === 'function') foc(el);
 }
-function onAway() { resetWrongWay(); disarmAll(); dropAll(); if (!App.hostHold) pauseRace(); stopHaptics(); suspendAudio(); App.last = 0; App.acc = 0; }
-function onBack() { if (document.hidden) return; App.last = 0; App.acc = 0; App.lastDraw = -1; applyMotion(); resumeAudio(); restorePendingFocus(); }
+function onAway() { resetWrongWay(); disarmAll(); dropAll(); if (!A.hostHold) pauseRace(); stopHaptics(); suspendAudio(); A.last = 0; A.acc = 0; }
+function onBack() { if (document.hidden) return; A.last = 0; A.acc = 0; A.lastDraw = -1; applyMotion(); resumeAudio(); restorePendingFocus(); }
 
 // Independent hold for a mounted host/portal modal (W2-B18): freezes clocks, simulation, inputs and audio without
 // disturbing Pause, glLost or screen state, and restores invoker focus on release.
 export function setHostHold(on, invoker) {
-  const A = App, next = !!on;
+  const next = !!on;
   if (A.hostHold === next) return;
   A.hostHold = next;
   if (next) {
@@ -734,8 +739,8 @@ export function setHostHold(on, invoker) {
 // Android Back guard (ui/backguard.js): live from the countdown until the player's tub is over the line. The finish, the results
 // and the title are not guarded, so Back leaves them at once.
 function backGuardLive() {
-  const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
-  return App.scene === 'race' && !!me && r.phase !== 'done' && !me.finished;
+  const r = A.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
+  return A.scene === 'race' && !!me && r.phase !== 'done' && !me.finished;
 }
 // One stray Back was caught. Settings, How to play or Controls opened from the pause menu go back to it (the screen's own
 // Back); otherwise the race pauses (or stays paused: the pause menu's Back is Resume, which would restart a race the player
@@ -744,19 +749,19 @@ function backCaught() {
   disarmAll();
   dropAll();
   if (!backGuardLive()) return;
-  const cur = App.screens.cur;
-  if (cur && cur !== 'pause') { const b = App.screens.root.querySelector('[data-back]'); if (b) b.click(); return; }
-  if (!App.paused) togglePause(true);
-  if (App.screens.cur === 'pause') menuNote('Go back again to leave the race.');
+  const cur = A.screens.cur;
+  if (cur && cur !== 'pause') { const b = A.screens.root.querySelector('[data-back]'); if (b) b.click(); return; }
+  if (!A.paused) togglePause(true);
+  if (A.screens.cur === 'pause') menuNote('Go back again to leave the race.');
 }
 
 // The Resume hold: the sim stands still, the camera and HUD live on, a 3-2-1 shows, and any key pressed meanwhile is forgotten.
 function resumeCountdown(dt) {
-  App.resumeT = Math.max(0, App.resumeT - dt);
+  A.resumeT = max(0, A.resumeT - dt);
   dropDrive();
-  const n = Math.ceil(App.resumeT / (RESUME_HOLD / 3) - 1e-6);
-  if (!n && App.hud.el.call.classList.contains('resuming')) { App.hud.clearCall(true); App.hud.say('Racing resumed'); }
-  if (n > 0 && n !== App.resumeN) { App.resumeN = n; fl('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
+  const n = Math.ceil(A.resumeT / (RESUME_HOLD / 3) - 1e-6);
+  if (!n && A.hud.el.call.classList.contains('resuming')) { A.hud.clearCall(true); A.hud.say('Racing resumed'); }
+  if (n > 0 && n !== A.resumeN) { A.resumeN = n; fl('RESUMING ' + n, 'lap resuming', RESUME_HOLD / 3 + 0.05); }
 }
 
 function pauseGoalFor(r, o) {
@@ -765,15 +770,15 @@ function pauseGoalFor(r, o) {
   if (r.battle) {
     if (me?.out) return `Water Fight · ${cls} · OUT · Watch to the end for placement points (8 to 1).`;
     const left = r.karts.filter((k) => !k.out).length;
-    const secs = Math.max(0, Math.ceil(r.battle.secs - Math.max(0, r.time)));
+    const secs = max(0, Math.ceil(r.battle.secs - max(0, r.time)));
     return `Water Fight · ${cls} · Survive above 0.2 gal · ${left} left · ${Math.round(me ? me.water.gal : 0)} gal · ${secs}s left · Most water at 150 seconds wins.`;
   }
   if (r.mode === 'row') {
     if (o?.exhibition || !r.row?.stopsOn) return `Battle of the Badge · ${cls} · No judge stops · Finish first with 10+ gal and all 4 items, or DQ.`;
-    const total = r.row.stops.length, done = r.row.stops.filter((_, j) => me?.stopDone?.[j]).length, rem = Math.max(0, total - done);
+    const total = r.row.stops.length, done = r.row.stops.filter((_, j) => me?.stopDone?.[j]).length, rem = max(0, total - done);
     return `Rules of the Row (${r.row?.label || 'Heat'}) · ${cls} · ${rem} of ${total} judge ${rem === 1 ? 'stop' : 'stops'} left · Finish first with 10+ gal and all 4 items, or DQ.`;
   }
-  const lap = Math.max(1, Math.min(r.laps, me?.lap || 1));
+  const lap = max(1, min(r.laps, me?.lap || 1));
   if (r.mode === 'timetrial') {
     const mt = medalTargets(r.trackId), par = parOf(r.trackId);
     const staffNote = par && (!mt || fmtTime(par.total) !== fmtTime(mt.gold)) ? ` · staff ghost ${fmtTime(par.total)}` : '';
@@ -786,7 +791,7 @@ function pauseGoalFor(r, o) {
 }
 
 function togglePause(force, fromPad = false) {
-  const A = App, r = A.race;
+  const r = A.race;
   if (A.scene !== 'race' || !r || r.phase === 'done') return;
   const next = force ?? !A.paused;
   if (!next && (A.glLost || A.hostHold)) return;
@@ -801,7 +806,7 @@ function togglePause(force, fromPad = false) {
     const sa = A.screens.app, bMe = r.battle && r.karts[r.player];
     sa.battle = bMe;
     sa.soloTrial = r.mode === 'timetrial';
-    sa.battleInfo = r.battle ? { left: r.karts.filter((k) => !k.out).length, gal: bMe ? bMe.water.gal : 0, secs: Math.max(0, Math.ceil(r.battle.secs - Math.max(0, r.time))) } : null;
+    sa.battleInfo = r.battle ? { left: r.karts.filter((k) => !k.out).length, gal: bMe ? bMe.water.gal : 0, secs: max(0, Math.ceil(r.battle.secs - max(0, r.time))) } : null;
     sa.pauseGoal = pauseGoalFor(r, A.raceOpts);
     sa.pauseSnap = pauseSnapshot(r, A.raceOpts, A.hud?.last?.warn || '');
     A.pauseFact = A.raceOpts && A.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact();
@@ -818,18 +823,18 @@ function builtCourses() {
 // Adopt preferences from the same fresh merge that will be stored. Quality keeps
 // its existing boot/reload semantics; do not rebuild the active race or tier here.
 function applyPreferences() {
-  const s = App.save.settings;
+  const s = A.save.settings;
   pendingSettings(s);
-  if (App.renderer && App.renderer.mode !== s.res) App.renderer.setMode(s.res);
+  if (A.renderer && A.renderer.mode !== s.res) A.renderer.setMode(s.res);
   applyInputSettings(s);
   applyMotion();
   setAudio(s);
 }
 function setPreferences(settings) {
   const intent = { settings };
-  App.saving = queueSave(intent, () => persistSave(intent));
+  A.saving = queueSave(intent, () => persistSave(intent));
   applyPreferences();
-  return App.saving;
+  return A.saving;
 }
 let actArm = null, dropNote = null;
 const clearDrop = () => { dropNote?.remove(); dropNote = null; };
@@ -850,11 +855,11 @@ function disarmAction(rf = false, hold = false) {
 const disarmResetSave = (rf = false) => { const a = arm; if (a) { arm = null; a.r?.(rf); } };
 const disarmAll = () => { disarmResetSave(); clearDrop(); disarmAction(); };
 function tryArm(act) {
-  const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
+  const r = A.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
   const spec = armSpec(act, {
-    screen: curS(), mode: r?.mode, phase: r?.phase, daily: !!App.raceOpts?.daily,
-    rowLabel: r?.row?.label, exhibition: !!App.raceOpts?.exhibition, out: !!me?.out,
-    hasCup: !!savedCup(), round: App.gp?.round ?? 0, rowNext: qs('[data-act="rowFinal"]') ? 'rowFinal' : '',
+    screen: curS(), mode: r?.mode, phase: r?.phase, daily: !!A.raceOpts?.daily,
+    rowLabel: r?.row?.label, exhibition: !!A.raceOpts?.exhibition, out: !!me?.out,
+    hasCup: !!savedCup(), round: A.gp?.round ?? 0, rowNext: qs('[data-act="rowFinal"]') ? 'rowFinal' : '',
   });
   clearDrop();
   if (!spec) { disarmAction(); return false; }
@@ -873,7 +878,7 @@ function tryArm(act) {
   b.setAttribute('aria-describedby', 'arm-note');
   const row = b.closest('.menu.row');
   if (row) row.before(note); else b.after(note);
-  actArm = { act, btn: b, label, note, waitUp: !!(App.screens?.enterDown || App.screens?.spaceDown) };
+  actArm = { act, btn: b, label, note, waitUp: !!(A.screens?.enterDown || A.screens?.spaceDown) };
   foc(b);
   note.scrollIntoView?.({ block: 'nearest' });
   return true;
@@ -881,7 +886,7 @@ function tryArm(act) {
 const focusPanel = () => foc(qs('[autofocus],button:not([data-save-reset]):not([data-save-confirm]):not([data-save-cancel])'));
 
 function renderSaveStatus(focus) {
-  const A = App, cur = curS(); if (!sr() || !cur) return;
+  const cur = curS(); if (!sr() || !cur) return;
   const old = qs('[data-save-status]'); arm = null;
   if (sn?.s !== cur) sn = null;
   const text = sn ? sn.t : A.saveError;
@@ -898,11 +903,11 @@ function renderSaveStatus(focus) {
   if (typeof exp === 'string') {
     p.dataset.saveExpected = exp;
     const clr = () => p.querySelectorAll('.status-actions,button').forEach((e) => e.remove());
-    const idle = (rf) => { clr(); sp.textContent = text; btn = mk('Reset saved data', { 'data-save-reset': '' }, () => { if (!arm?.b) { App.screens.intent('accept', btn); armUI(); } }, 'ui-danger'); p.append(' ', btn); if (rf) foc(btn); };
+    const idle = (rf) => { clr(); sp.textContent = text; btn = mk('Reset saved data', { 'data-save-reset': '' }, () => { if (!arm?.b) { A.screens.intent('accept', btn); armUI(); } }, 'ui-danger'); p.append(' ', btn); if (rf) foc(btn); };
     const armUI = () => {
       clr(); sp.textContent = 'Back up the damaged save and start fresh with this tab’s changes?';
-      const ok = mk('Confirm reset', { 'data-save-confirm': '', 'data-armed': '1' }, () => { if (arm?.el === p && !arm.b) { arm.b = 1; App.screens.intent('accept', ok); onMenu('resetSave', { expected: exp }); } }, 'ui-danger');
-      const cn = mk('Cancel', { 'data-save-cancel': '' }, () => { App.screens.intent('back', cn); disarmResetSave(true); }, 'ui-util');
+      const ok = mk('Confirm reset', { 'data-save-confirm': '', 'data-armed': '1' }, () => { if (arm?.el === p && !arm.b) { arm.b = 1; A.screens.intent('accept', ok); onMenu('resetSave', { expected: exp }); } }, 'ui-danger');
+      const cn = mk('Cancel', { 'data-save-cancel': '' }, () => { A.screens.intent('back', cn); disarmResetSave(true); }, 'ui-util');
       const row = el('span', 'status-actions'); row.append(ok, cn);
       p.append(row); arm = { el: p, exp, b: 0, r: (rf) => p.isConnected && idle(rf) }; foc(ok);
     };
@@ -921,7 +926,7 @@ const RNOTE = {
   write: [1, 'Could not save reset; damaged data untouched. Try again.'],
 };
 function persistSave(intent) {
-  const A = App, isR = !!intent?.reset, res = isR ? resetSave(A.save, intent.expected) : writeSave(A.save, intent);
+  const isR = !!intent?.reset, res = isR ? resetSave(A.save, intent.expected) : writeSave(A.save, intent);
   applyPreferences();
   const prev = A.saveProblem, cur = curS();
   A.saveProblem = res.stored ? null : res.problem; A.saveError = saveMessage(A.saveProblem);
@@ -946,20 +951,20 @@ function persistSave(intent) {
   if (!txA && (cur === 'courses' || cur === 'cups')) show(cur, (cur === 'courses' ? courseView : cupView)({ keepNotes: true }));
   return res;
 }
-const showSaveStatus = () => { if (curS() && !qs('[data-save-status]') && (App.saveError || sn?.s === curS())) renderSaveStatus(); };
+const showSaveStatus = () => { if (curS() && !qs('[data-save-status]') && (A.saveError || sn?.s === curS())) renderSaveStatus(); };
 
-function activeFlow(F = App.flow || {}, trial = F.mode === 'timetrial', pin = false) {
-  const st = App.save.settings, o = {
+function activeFlow(F = A.flow || {}, trial = F.mode === 'timetrial', pin = false) {
+  const st = A.save.settings, o = {
     classId: trial ? 'scald' : (CLASSES[F.classId] ? F.classId : lastClass()),
-    team: availableTeam(App.save, F.team || App.save.lastTeam),
+    team: availableTeam(A.save, F.team || A.save.lastTeam),
     laps: F.laps ?? st.raceLaps, items: F.items ?? (st.raceItems !== false), rivals: F.rivals ?? st.raceRivals,
-    mirror: !!(App.save.unlocked.mirror && (F.mirror ?? st.mirror === true)),
+    mirror: !!(A.save.unlocked.mirror && (F.mirror ?? st.mirror === true)),
   };
   if (pin) Object.assign(F, o);
   return o;
 }
-const courseView = (x = {}) => { const F = App.flow || {}, trial = x.trial ?? F.mode === 'timetrial'; return { list: builtCourses(), trial, ...activeFlow(F, trial), ...x }; };
-const cupView = (x = {}) => ({ built: builtCourses().map((c) => c.id), ...activeFlow(App.flow, false), ...x });
+const courseView = (x = {}) => { const F = A.flow || {}, trial = x.trial ?? F.mode === 'timetrial'; return { list: builtCourses(), trial, ...activeFlow(F, trial), ...x }; };
+const cupView = (x = {}) => ({ built: builtCourses().map((c) => c.id), ...activeFlow(A.flow, false), ...x });
 
 const ASYNC = /^(nextRace|cup|cupNew|course|dailyGo|rowStart|badge|rowFinal|rowRetry|restart|teamOk|cls|controls|retryLoad)$/;
 const STAY = /^(raceOpt|raceSetup|mirror|helpAll|locked|rebind|rebindReset|set|resetSave|fanVote)$/;
@@ -967,7 +972,7 @@ const TMSG = 'Medals unavailable until loaded. Retry or go Back.', RMSG = 'Progr
 
 function txGo(load, ok, f, d, retry, tx) {
   tx ||= beg();
-  return (App.transition = tx.p = Promise.resolve().then(load).then((v) => live(tx.id) ? (end(tx), clrErr(), ok(v), true) : null)
+  return (A.transition = tx.p = Promise.resolve().then(load).then((v) => live(tx.id) ? (end(tx), clrErr(), ok(v), true) : null)
     .catch(() => { const ok2 = live(tx.id); end(tx); if (ok2) errUI(f, d, retry); return null; }).finally(() => end(tx)));
 }
 function go(opts, x = {}, tx) {
@@ -975,24 +980,24 @@ function go(opts, x = {}, tx) {
   tx ||= beg(); tx.commit = x.commit;
   const f = x.f || TRACK_BY_ID[opts.track]?.name || 'Race', d = x.d || (opts.mode === 'timetrial' ? TMSG : RMSG);
   tx.onFail = () => errUI(f, d, x.retry || (() => go(opts, x)));
-  return (App.transition = tx.p = startRace(opts, tx));
+  return (A.transition = tx.p = startRace(opts, tx));
 }
 function ltx(under, after) {
   const p = sr().firstElementChild; const tx = beg();
   const lock = withSaveLock(() => (!live(tx.id) || p !== sr().firstElementChild ? (end(tx), null) : under(tx)));
-  App.transition = tx.p = lock.then((st) => (!st || !live(tx.id) ? (end(tx), null) : after(st, tx))).catch(() => (end(tx), null));
+  A.transition = tx.p = lock.then((st) => (!st || !live(tx.id) ? (end(tx), null) : after(st, tx))).catch(() => (end(tx), null));
   return lock;
 }
 function teamMode(st, tx) {
   if (st.mode === 'battle') return go({ mode: 'battle', track: 'hill-wheatley', team: st.team, classId: st.classId }, { f: 'Water Fight' }, tx);
   if (st.mode === 'row') {
-    const reuse = App.row && App.row.team === st.team && !App.row.heats.length;
-    const seed = reuse ? App.row.seed : (window.__TEST__ ? 7 : (Math.random() * 1e9) | 0);
-    const b = reuse ? App.row.bracket : makeBracket(TEAMS.find((t) => t.id === st.team).div, st.team, makeRng(seed));
+    const reuse = A.row && A.row.team === st.team && !A.row.heats.length;
+    const seed = reuse ? A.row.seed : (window.__TEST__ ? 7 : (Math.random() * 1e9) | 0);
+    const b = reuse ? A.row.bracket : makeBracket(TEAMS.find((t) => t.id === st.team).div, st.team, makeRng(seed));
     b.classId = st.classId; b.seed = seed;
     return txGo(() => ensureTrack('bathhouse-row'), () => {
       pushBookmark(st.from);
-      App.row = { team: st.team, bracket: b, heats: [], classId: st.classId, seed };
+      A.row = { team: st.team, bracket: b, heats: [], classId: st.classId, seed };
       loadCourse('bathhouse-row');
       show('rowIntro', { team: st.team, classId: st.classId, bracket: b, choosing: true });
     }, 'Rules of the Row', RMSG, () => teamMode(st), tx);
@@ -1001,7 +1006,7 @@ function teamMode(st, tx) {
   return (end(tx), Promise.resolve(null));
 }
 function popNav() {
-  const A = App, F = A.flow || {};
+  const F = A.flow || {};
   A.capture = null;
   if (curS() === 'replaceCup') {
     A.navStack = [];
@@ -1031,11 +1036,10 @@ function popNav() {
   }
 }
 function onMenu(act, data = {}, srcEl = null) {
-  if (App.hostHold || App.scores?.busy) return;
+  if (A.hostHold || A.scores?.busy) return;
   if (ASYNC.test(act) && txA) return txA.p;
   if (!ASYNC.test(act) && !STAY.test(act)) { cancelTx(); clrErr(); }
-  const A = App;
-  if (act === 'teamOk') return ltx((tx) => {
+    if (act === 'teamOk') return ltx((tx) => {
     const F = A.flow ||= {}; persistSave({ lastTeam: F.team });
     // A sibling may have replaced this profile since the preview opened.
     if (A.save.lastTeam !== F.team) { end(tx); showTeams(A.save.lastTeam, true); return null; }
@@ -1075,7 +1079,7 @@ function onMenu(act, data = {}, srcEl = null) {
   return selectMenu(act, data, srcEl);
 }
 function selectMenu(act, data = {}, srcEl = null) {
-  const A = App, s = A.save, F = A.flow ||= {}, sa = A.screens.app;
+  const s = A.save, F = A.flow ||= {}, sa = A.screens.app;
   if (actArm && actArm.act !== act) disarmAction();
   switch (act) {
     case 'retryLoad': fail?.(); break;
@@ -1187,7 +1191,7 @@ function selectMenu(act, data = {}, srcEl = null) {
       if (v === 'true') v = true; else if (v === 'false') v = false; else if (data.k === 'hudScale' || data.k === 'volume' || data.k === 'musicVol') v = +v;
       setPreferences(data.k === 'seenIntro' && v === false ? { seenIntro: false, seenTips: [] } : { [data.k]: v });
       if (data.k !== 'reducedMotion') show('settings', { focus: `[data-k="${data.k}"][data-v="${data.v}"]` });
-      else { const b = qs(`[data-k="reducedMotion"][data-v="${String(App.reducedMotion)}"]`); foc(b); b?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      else { const b = qs(`[data-k="reducedMotion"][data-v="${String(A.reducedMotion)}"]`); foc(b); b?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
       return A.saving;
     }
     default: break;
@@ -1196,19 +1200,19 @@ function selectMenu(act, data = {}, srcEl = null) {
 
 // Rules of the Row: run an AI-only heat instantly (same sim, no rendering)
 function simulateHeat(teams, label, tasks, classId = 'soak', seed = null, round = null) {
-  const h = makeHeat(App.track, { teams, human: null, seed: seed ?? ((Math.random() * 1e9) | 0), classId, label, round, tasks });
-  for (let i = 0; i < 60 * 130 && h.phase !== 'done'; i++) stepRace(h, App.track, [], DT);
+  const h = makeHeat(A.track, { teams, human: null, seed: seed ?? ((Math.random() * 1e9) | 0), classId, label, round, tasks });
+  for (let i = 0; i < 60 * 130 && h.phase !== 'done'; i++) stepRace(h, A.track, [], DT);
   return h;
 }
 function heatWinner(h) { return h.results.find(r => r.eligible)?.team || null; }
 function onHeatDone(r) {
-  if (!App.flow || App.flow.mode !== 'row') App.flow = { mode: 'row', team: App.raceOpts.team, classId: r.classId };
-  if (!App.row) {
-    const b = makeBracket(TEAMS.find((t) => t.id === App.flow.team).div, App.flow.team, makeRng(r.seed));
+  if (!A.flow || A.flow.mode !== 'row') A.flow = { mode: 'row', team: A.raceOpts.team, classId: r.classId };
+  if (!A.row) {
+    const b = makeBracket(TEAMS.find((t) => t.id === A.flow.team).div, A.flow.team, makeRng(r.seed));
     b.classId = r.classId; b.seed = r.seed;
-    App.row = { team: App.flow.team, bracket: b, heats: [], classId: r.classId, seed: r.seed };
+    A.row = { team: A.flow.team, bracket: b, heats: [], classId: r.classId, seed: r.seed };
   }
-  const R = App.row, label = r.row.label, cid = R.classId || r.classId || App.flow.classId || 'soak';
+  const R = A.row, label = r.row.label, cid = R.classId || r.classId || A.flow.classId || 'soak';
   const me = r.results.find((x) => x.human);
   if (label === 'Battle of the Badge') {
     show('rowResult', { results: r.results, stops: r.row.stops.length, title: 'BATTLE OF THE BADGE', msg: `Exhibition heat (${CLASSES[cid]?.name || 'Soak'}): fire, police and sheriff teams, no judge stops.`, next: { act: 'rowIntroBack', label: 'Back to the bracket' } });
@@ -1216,7 +1220,7 @@ function onHeatDone(r) {
   }
   R.heats.push(r);
   if (label === 'Semifinal') {
-    const other = R.bracket.semis.find((p) => !p.includes(App.flow.team));
+    const other = R.bracket.semis.find((p) => !p.includes(A.flow.team));
     const oh = simulateHeat(other, 'Semifinal', R.bracket.tasks, cid, (R.seed ?? r.seed ?? 7) + 11, 'semifinal');
     R.heats.push(oh);
     const myWin = humanWin(r);
@@ -1231,9 +1235,9 @@ function onHeatDone(r) {
 }
 function teamName(id) { const t = TEAMS.find((x) => x.id === id); return t ? t.name : '–'; }
 function showRowAwards() {
-  const R = App.row, cid = R.classId || App.flow?.classId || 'soak';
+  const R = A.row, cid = R.classId || A.flow?.classId || 'soak';
   if (!R.bracket.champion && !R.heats.some(h => h.row.label === 'Final')) {
-    if (R.bracket.final && R.bracket.final.length === 2 && !R.bracket.final.includes(App.flow.team)) {
+    if (R.bracket.final && R.bracket.final.length === 2 && !R.bracket.final.includes(A.flow.team)) {
       const fh = simulateHeat(R.bracket.final, 'Final', R.bracket.tasks, cid, (R.seed ?? 7) + 23, 'final');
       R.heats.push(fh); R.bracket.champion = heatWinner(fh);
     } else if (R.bracket.final && R.bracket.final.length === 1) R.bracket.champion = R.bracket.final[0];
@@ -1243,41 +1247,41 @@ function showRowAwards() {
 
 // What the Daily Race and Records screens show: the saved results against today's date
 function dailyView() {
-  const p = dailyToday(), s = App.save;
-  App.dailyOffer = Object.freeze(p);
+  const p = dailyToday(), s = A.save;
+  A.dailyOffer = Object.freeze(p);
   return { plan: p, today: p.date, done: s.daily[p.date] || null, streak: liveStreak(s.dailyStreak, p.date), best: s.stats.bestStreak };
 }
 function recordsView() {
   const courses = builtCourses();
-  return { courses, today: today(), streak: liveStreak(App.save.dailyStreak, today()) };
+  return { courses, today: today(), streak: liveStreak(A.save.dailyStreak, today()) };
 }
 
 function showTeams(id, returning, extra = {}) {
-  id = availableTeam(App.save, id);
-  (App.flow || (App.flow = {})).team = id;
+  id = availableTeam(A.save, id);
+  (A.flow || (A.flow = {})).team = id;
   show('teams', { sel: id, focus: extra.focus ?? (returning && '.tcard.sel'), scroll: extra.scroll, back: extra.back });
   setPreview(id);
 }
 
 // Team preview: the chosen tub turns slowly on the road in front of the title camera.
 function setPreview(teamId) {
-  App.lastDraw = -1;
-  const { camera, size } = App.renderer;
+  A.lastDraw = -1;
+  const { camera, size } = A.renderer;
   if (!teamId && camera.view?.enabled) {
     camera.aspect = size.w / size.h;
     camera.clearViewOffset();
   }
-  if (App.preview && App.preview.team === teamId) return;
-  if (App.preview) { App.renderer.scene.remove(App.preview.view.mesh); App.renderer.scene.remove(App.preview.view.shadow); App.preview.view.dispose(); App.preview = null; }
-  if (!teamId) { if (App.footBlobs) App.footBlobs.set([]); return; }
+  if (A.preview && A.preview.team === teamId) return;
+  if (A.preview) { A.renderer.scene.remove(A.preview.view.mesh); A.renderer.scene.remove(A.preview.view.shadow); A.preview.view.dispose(); A.preview = null; }
+  if (!teamId) { if (A.footBlobs) A.footBlobs.set([]); return; }
   const view = new KartView(window.THREE, teamId, { hero: true });
-  App.renderer.scene.add(view.mesh); App.renderer.scene.add(view.shadow);
-  App.preview = { team: teamId, view, k: { id: 0, vf: 0, yawRate: 0, drift: 0, steer: 0, boostT: 0, air: false, state: 'run', items: { towel: true, mat: true, soap: true, loofah: true }, runPhase: 0, water: { gal: 38, cap: 38, tf: 0, tr: 0 } } };
+  A.renderer.scene.add(view.mesh); A.renderer.scene.add(view.shadow);
+  A.preview = { team: teamId, view, k: { id: 0, vf: 0, yawRate: 0, drift: 0, steer: 0, boostT: 0, air: false, state: 'run', items: { towel: true, mat: true, soap: true, loofah: true }, runPhase: 0, water: { gal: 38, cap: 38, tf: 0, tr: 0 } } };
 }
 
 // Grand Prix bookkeeping after each race: add points, then show standings (or the trophy after the last race)
 function prepareLeg(r) {
-  const g = App.gp;
+  const g = A.gp;
   if (!g || g.recorded === g.round) return;
   const sequential = g.recorded == null ? g.round === 0 : g.round === g.recorded + 1;
   if (!sequential) { g.eligible = false; return; }
@@ -1287,7 +1291,7 @@ function prepareLeg(r) {
     const row = g.table[res.team] || (g.table[res.team] = { team: res.team, points: 0, clean: 0, human: res.human, bribes: 0 });
     row.points += res.points; row.clean += res.clean ? 1 : 0; row.bribes += res.tickets || 0;
   }
-  const o = App.raceOpts;
+  const o = A.raceOpts;
   g.eligible = !!(g.eligible && sequential && cupLegOk(g, r, o));
   g.runId ||= cupId();
   const next = { v: 1, id: g.id, revision: cupId(), cup: g.cup, name: g.name, tracks: g.tracks,
@@ -1296,7 +1300,7 @@ function prepareLeg(r) {
   return { next, expected: g.expected };
 }
 function recordGp({ next, expected }) {
-  const g = App.gp;
+  const g = A.gp;
   if (storeCup(next, expected)) { g.expected = next; g.unsaved = null; }
   else g.unsaved = next;
   refreshCup();
@@ -1306,29 +1310,29 @@ function savedCup() {
   const c = loadCup();
   return c && c.tracks.every(id => builtIds().includes(id)) ? c : null;
 }
-function refreshCup() { if (App.screens && App.screens.app) App.screens.app.cup = savedCup(); }
+function refreshCup() { if (A.screens && A.screens.app) A.screens.app.cup = savedCup(); }
 function gpRows() {
-  return Object.values(App.gp.table).sort((a, b) => b.points - a.points || b.bribes - a.bribes);
+  return Object.values(A.gp.table).sort((a, b) => b.points - a.points || b.bribes - a.bribes);
 }
 function showStandings() {
-  const g = App.gp, final = g.round >= g.tracks.length - 1;
+  const g = A.gp, final = g.round >= g.tracks.length - 1;
   show('standings', { rows: gpRows(), round: g.round + 1, rounds: g.tracks.length, cupName: g.name, final, unsaved: !!g.unsaved });
 }
 function showTrophy() {
-  const g = App.gp;
+  const g = A.gp;
   if (!g || g.round !== 3 || g.recorded !== 3) return;
   const rows = gpRows(), place = rows.findIndex((r) => r.human) + 1;
   if (g.unsaved && storeCup(g.unsaved, g.expected)) { g.expected = g.unsaved; g.unsaved = null; }
   const current = loadCup();
   if (!saveProblem() && !sameCup(current, g.expected)) {
-    App.scores?.clear();
+    A.scores?.clear();
     show('trophy', { place, cupName: g.name, changed: true });
-    App.gp = null;
+    A.gp = null;
     refreshCup();
     return;
   }
-  const saved = persistSave({ cup: { token: g, id: g.id, key: g.cup + ':' + App.raceOpts.classId, place,
-    soak: App.raceOpts.classId === 'soak', scald: App.raceOpts.classId === 'scald', teamOrder: TEAMS.filter((t) => !t.unlocked).map((t) => t.id) } });
+  const saved = persistSave({ cup: { token: g, id: g.id, key: g.cup + ':' + A.raceOpts.classId, place,
+    soak: A.raceOpts.classId === 'soak', scald: A.raceOpts.classId === 'scald', teamOrder: TEAMS.filter((t) => !t.unlocked).map((t) => t.id) } });
   const unlockedTeam = saved.unlockedTeam, unlockedClass = saved.unlockedClass || null, unlockedCup = saved.unlockedCup || null, unlockedMirror = !!saved.unlockedMirror;
   if (saved.stored && g.expected?.id === g.id) clearCup(g.expected);
   refreshCup();
@@ -1337,35 +1341,41 @@ function showTrophy() {
   sfx('trophy', place);
   // S5-06: a chime after the fanfare for what the cup opened
   if (unlockedTeam || unlockedClass || unlockedCup || unlockedMirror) sfx('unlock');
-  if (saved.stored) App.gp = null;
+  if (saved.stored) A.gp = null;
 }
 
 function cameraBearing(cam, fallbackYaw = 0) {
   if (cam && SHADOW_DIR) {
     cam.getWorldDirection(SHADOW_DIR);
-    const l = Math.hypot(SHADOW_DIR.x, SHADOW_DIR.z);
+    const l = hypot(SHADOW_DIR.x, SHADOW_DIR.z);
     if (l > 1e-4) return { fx: SHADOW_DIR.x / l, fz: SHADOW_DIR.z / l };
   }
-  return { fx: Math.sin(fallbackYaw), fz: Math.cos(fallbackYaw) };
+  return { fx: sin(fallbackYaw), fz: cos(fallbackYaw) };
 }
 function emitIncomingAlert(e, r, me, view) {
-  let vec = e;
-  if (e.id != null && r && me) {
-    const o = r.items.live.find((x) => x.id === e.id && !x.dead);
-    if (!o) return;
-    vec = { dx: o.x - me.x, dz: o.z - me.z };
+  let vec = e, id = e.id;
+  if (id != null && r && me) {
+    const cur = incoming(r, me)[0];
+    if (!cur || cur.id !== id) {
+      rollbackAlert(e, r, me);
+      const alt = cur && r.items.live.find((x) => x.id === cur.id && !x.dead);
+      if (!alt || alt.warned || r.time - (me.warnT ?? -9) < INCOMING_GAP - 1e-6) return false;
+      alt.warned = true; me.warnT = r.time;
+      id = cur.id; vec = { dx: cur.dx, dz: cur.dz };
+    } else vec = { dx: cur.dx, dz: cur.dz };
   }
-  const p = projectThreat(vec, view, App.mirror);
+  const p = projectThreat(vec, view, A.mirror);
   sfxPan('alert', p.pan);
-  if (me && me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped]) return;
-  if (e.id != null && App.hud) App.hud.last.warnId = e.id;
-  App.hud.say(threatText(p.edge));
+  if (me && ((me.state === 'circle' && !me.out && me.dropped && !me.items[me.dropped]) || me.task || (A.hud?.wrongWay && !r?.row && !r?.battle))) return true;
+  if (id != null && A.hud) A.hud.last.warnId = id;
+  A.hud.say(threatText(p.edge));
+  return true;
 }
 
 // One fixed simulation tick for the current race.
 // sounds, call-outs and camera shake from the player's sim events this step
 function playerFeedback(me, events = me.events) {
-  if (App._resultsShown) return;
+  if (A._resultsShown) return;
   for (const e of events) {
     if (me.out && e.type !== 'drained') continue;
     if (e.type === 'drained') { releaseTouch(); $('#touch').style.display = 'none'; }
@@ -1376,43 +1386,43 @@ function playerFeedback(me, events = me.events) {
     if (e.type === 'use') { const c = useCue(e); if (c) sfx(c); }
     // S1-14, S5-21, W2-P-N04: project alert through the same active damped camera bearing and Mirror as HUD
     if (e.type === 'incoming') {
-      if (App._inFrame) App._pendingAlerts.push(e);
-      else emitIncomingAlert(e, App.race, me, App.camBearing || (App.cam?.init ? cameraBearing(App.renderer.camera, App.cam.yaw) : null));
+      if (A._inFrame) A._pendingAlerts.push(e);
+      else emitIncomingAlert(e, A.race, me, A.camBearing || (A.cam?.init ? cameraBearing(A.renderer.camera, A.cam.yaw) : null));
     }
     // S5-19: wall, bump, land, boost, fumble; the rest are not felt
     haptic(e.type === 'wall' ? (e.v > 3 ? 'wall' : '') : e.type === 'charge' ? (e.stage >= 2 ? 'hot' : 'warm') : e.type);
-    if (e.type === 'boost') { fl(e.kind === 'hot' ? 'HOT STEAM!' : e.kind === 'start' ? 'GREAT START!' : e.kind === 'whim' ? 'JUDGES’ HEAD START!' : 'WARM STEAM', 'boost', 1); App.cam.punch = e.kind === 'hot' ? 6 : 4; App.cam.shake = Math.max(App.cam.shake, 0.25); }
+    if (e.type === 'boost') { fl(e.kind === 'hot' ? 'HOT STEAM!' : e.kind === 'start' ? 'GREAT START!' : e.kind === 'whim' ? 'JUDGES’ HEAD START!' : 'WARM STEAM', 'boost', 1); A.cam.punch = e.kind === 'hot' ? 6 : 4; A.cam.shake = max(A.cam.shake, 0.25); }
     else if (e.type === 'falsestart') fl('FALSE START! Too early on Push', 'bad', 1.6);
-    else if (e.type === 'fumble') App.cam.shake = 0.8;
+    else if (e.type === 'fumble') A.cam.shake = 0.8;
     // S2-02: say what it is
-    else if (e.type === 'pickup' && ITEMS[e.item] && !(App.hud.callT > 0)) fl(ITEMS[e.item].name + ': ' + ITEMS[e.item].tip, 'lap', 1.6);
-    else if (e.type === 'wall' && e.v > 7) App.cam.shake = Math.min(1, e.v / 14);
-    else if (e.type === 'land' && e.v > 7) App.cam.shake = 0.4;
+    else if (e.type === 'pickup' && ITEMS[e.item] && !(A.hud.callT > 0)) fl(ITEMS[e.item].name + ': ' + ITEMS[e.item].tip, 'lap', 1.6);
+    else if (e.type === 'wall' && e.v > 7) A.cam.shake = min(1, e.v / 14);
+    else if (e.type === 'land' && e.v > 7) A.cam.shake = 0.4;
     else if (e.type === 'hit') {
-      if (!e.blocked) { App.cam.shake = Math.max(App.cam.shake, 0.7); App.cam.punch = Math.max(App.cam.punch, 3); }
+      if (!e.blocked) { A.cam.shake = max(A.cam.shake, 0.7); A.cam.punch = max(A.cam.punch, 3); }
       // S4-04: a rival's captain answers the first hit from their team in a race
-      const r = App.race, o = r.karts[e.owner], tm = o && !o.human && TEAM_BY_ID[o.team], said = (r.said = r.said || new Set());
-      if (tm && !e.blocked && !said.has(o.team) && !(App.hud.callT > 0)) { said.add(o.team); fl(`${tm.captain}: “${tm.say}”`, 'lap', 1.6); }
+      const r = A.race, o = r.karts[e.owner], tm = o && !o.human && TEAM_BY_ID[o.team], said = (r.said = r.said || new Set());
+      if (tm && !e.blocked && !said.has(o.team) && !(A.hud.callT > 0)) { said.add(o.team); fl(`${tm.captain}: “${tm.say}”`, 'lap', 1.6); }
     }
-    else if (e.type === 'bump') App.cam.shake = Math.max(App.cam.shake, 0.35);
+    else if (e.type === 'bump') A.cam.shake = max(A.cam.shake, 0.35);
     else if (e.type === 'fall') fl('Over the edge! The refs will tow you back', 'bad', 2);
     else if (e.type === 'bribe') fl('Bribe accepted: HEAD START!', 'boost', 1.4);
     else if (e.type === 'blocked') fl('Blocked by your loofah!', 'lap', 1);
     else if (e.type === 'parry') fl(e.count > 1 ? `Swatted ${e.count} shots!` : 'Swatted away!', 'lap', 1);
     else if (e.type === 'scored') fl('Splash! Got one!', 'lap', 0.9);
-    else if (e.type === 'taskDone') App.hud.say('Task complete. Driving resumed.');
+    else if (e.type === 'taskDone') A.hud.say('Task complete. Driving resumed.');
   }
 }
 // Snapshot contact origin, slosh, and sim time so multi-step frames keep urgent bursts anchored at exact contact.
 const snapEv = (k, e, r) => ({ k, e, x: k.x, y: k.y, z: k.z, yaw: k.yaw, tf: k.water?.tf || 0, tr: k.water?.tr || 0, t: r ? r.time : 0 });
 // test hooks that act on a kart outside a sim step (act('hit')) hand its events to the frame here, as a step would
 function kartEvents(k, first) {
-  if (App._resultsShown) return;
+  if (A._resultsShown) return;
   const events = k.events.slice(first);
-  for (const e of events) App.frameEvents.push(snapEv(k, e, App.race));
-  const r = App.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
+  for (const e of events) A.frameEvents.push(snapEv(k, e, A.race));
+  const r = A.race, me = r && r.player >= 0 ? r.karts[r.player] : null;
   if (me === k) playerFeedback(k, events);
-  else if (me) for (const e of events) rivalEvent(me, k, e, r.time);
+  else if (me) { syncListener(A.camBearing); for (const e of events) rivalEvent(me, k, e, r.time); }
 }
 
 // S2-04: the way to a GREAT START, in the words of the device in use (Push pressed in the last 0.45 s before SCRUB!
@@ -1428,27 +1438,30 @@ function startHint(r) {
 // gallons
 const LOW_WATER = 5;
 // a mirrored picture reverses what the player means by left and right
-function mirrored(i) { if (App.mirror) i.steer = -i.steer; return i; }
+function mirrored(i) { if (A.mirror) i.steer = -i.steer; return i; }
 
 function stepOnce() {
-  const r = App.race;
+  const r = A.race;
   if (!r || r.phase === 'done') return;
-  App.prev = r.karts.map(poseOf);
+  A.prev = r.karts.map(poseOf);
   const me = r.player >= 0 ? r.karts[r.player] : null;
   const prevMeS = me ? me.s : null;
   const inputs = [];
-  if (me) inputs[r.player] = me.finished ? (clearDriveEdges(), { steer: 0, push: 0, brake: false, hop: false }) : App.held ? { ...App.held } : assistSteer(App.track, me, mirrored(readIntent()), INPUT.steerAssist);
+  if (me) inputs[r.player] = me.finished ? (clearDriveEdges(), { steer: 0, push: 0, brake: false, hop: false }) : A.held ? { ...A.held } : assistSteer(A.track, me, mirrored(readIntent()), INPUT.steerAssist);
   // S2-04: Auto-push does not push through the countdown (it would be a false start every race); it takes over at SCRUB!
-  if (r.phase === 'countdown' && INPUT.autoPush && !App.held && inputs[r.player]) inputs[r.player].push = 0;
-  stepRace(r, App.track, inputs, DT);
-  App.steps++;
-  if (App.rec && r.phase === 'race' && me && !me.finished) record(App.rec, me, r.time);
+  if (r.phase === 'countdown' && INPUT.autoPush && !A.held && inputs[r.player]) inputs[r.player].push = 0;
+  stepRace(r, A.track, inputs, DT);
+  A.steps++;
+  if (A.rec && r.phase === 'race' && me && !me.finished) record(A.rec, me, r.time);
   // HUD call-outs and camera shake from sim events; effects get every kart's events for this frame
-  for (const kk of r.karts) for (const e of kk.events) App.frameEvents.push(snapEv(kk, e, r));
-  stepWrongWay(App.wrongWay, r, App.track, me, prevMeS, DT);
-  App.hud.wrongWay = !!(App.wrongWay.active && !App.raceOpts?.autoplay);
-  // the other tubs are heard too
-  if (me) for (const kk of r.karts) if (kk !== me) for (const e of kk.events) rivalEvent(me, kk, e, r.time);
+  for (const kk of r.karts) for (const e of kk.events) A.frameEvents.push(snapEv(kk, e, r));
+  stepWrongWay(A.wrongWay, r, A.track, me, prevMeS, DT);
+  A.hud.wrongWay = !!(A.wrongWay.active && !A.raceOpts?.autoplay);
+  // the other tubs are heard too (projected against the post-update camera bearing when inside a draw frame)
+  if (me) for (const kk of r.karts) if (kk !== me) for (const e of kk.events) {
+    if (A._inFrame) A._pendingRivals.push({ k: kk, e, t: r.time });
+    else { syncListener(A.camBearing); rivalEvent(me, kk, e, r.time); }
+  }
   // countdown beeps
   const tPrev = r.time - DT;
   if (r.phase === 'countdown' || (r.phase === 'race' && r.time < DT * 1.5)) {
@@ -1467,8 +1480,8 @@ function stepOnce() {
     else setMusicPhase('live');
   }
   if (me) playerFeedback(me);
-  if (me && !me.out && !me.finished && !App.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
-  if (me && !me.finished && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: App.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!App.save.settings.lefty, wrongWay: !!App.hud.wrongWay, warn: !!App.hud.lastWarnId, daily: !!App.raceOpts?.daily }); }
+  if (me && !me.out && !me.finished && !A.raceOpts.autoplay && r.phase === 'race') landmarkCaption(me.s);
+  if (me && !me.finished && window.TR_TEACH) { const i = inputs[r.player]; window.TR_TEACH.tipStep({ race: r, track: A.track, me, steer: i.steer, hop: i.hop, brake: i.brake, dev: INPUT.last, auto: INPUT.autoPush, binds: getBindings(), lefty: !!A.save.settings.lefty, wrongWay: !!A.hud.wrongWay, warn: !!A.hud.lastWarnId, daily: !!A.raceOpts?.daily }); }
   for (const e of r.events) {
     if (me && e.kart === me.id && e.type === 'lap') {
       if (e.lap === r.laps) {
@@ -1491,11 +1504,11 @@ function stepOnce() {
       r._outCalm = true; setIntensity(0); setMusicPhase('live');
     }
   }
-  if (me && !me.out && me.water.gal <= 0.01 && !App._dryShown) { fl('BONE DRY!', 'bad', 1.4); sfx('dry'); App._dryShown = true; }
-  if (me && me.water.gal > 1) App._dryShown = false;
+  if (me && !me.out && me.water.gal <= 0.01 && !A._dryShown) { fl('BONE DRY!', 'bad', 1.4); sfx('dry'); A._dryShown = true; }
+  if (me && me.water.gal > 1) A._dryShown = false;
   // S5-21: two ticks at 5 gallons, once until the tub is above 6 again
-  if (me && !me.out && r.phase === 'race' && me.water.gal <= LOW_WATER && !App._lowShown) { sfx('low'); App.hud.say('Critical water, 5 gallons or less'); App._lowShown = true; }
-  if (me && me.water.gal > LOW_WATER + 1) App._lowShown = false;
+  if (me && !me.out && r.phase === 'race' && me.water.gal <= LOW_WATER && !A._lowShown) { sfx('low'); A.hud.say('Critical water, 5 gallons or less'); A._lowShown = true; }
+  if (me && me.water.gal > LOW_WATER + 1) A._lowShown = false;
   if (r.phase === 'done') settleRace(r);
 }
 
@@ -1509,8 +1522,7 @@ function applyOutcome(r, me, crossing) {
 }
 
 function settleRace(r) {
-  const A = App;
-  if (!A._resultsShown) {
+    if (!A._resultsShown) {
     A._resultsShown = true;
     const me = r.player >= 0 ? r.karts[r.player] : null;
     if (me) applyOutcome(r, me, false);
@@ -1523,7 +1535,7 @@ function settleRace(r) {
     const custom = r.mode !== 'timetrial' && (r.laps !== 3 || !!r.noItems || r.karts.length !== 8);
     const human = r.results.find(x => x.human);
     if (me && human?.eligible && r.mode !== 'row' && r.mode !== 'battle' && !custom) {
-      const lap = me.lapTimes.length ? Math.min(...me.lapTimes.slice(1).concat(me.lapTimes.length === 1 ? me.lapTimes : [])) : null;
+      const lap = me.lapTimes.length ? min(...me.lapTimes.slice(1).concat(me.lapTimes.length === 1 ? me.lapTimes : [])) : null;
       record = { track: A.track.id, finishT: me.finishT,
         value: { race: +me.finishT.toFixed(3), lap: lap ? +lap.toFixed(3) : null, team: me.team, cls: r.classId },
         ghost: A.rec && A.rec.t.length > 10 ? packGhost(A.rec, { team: me.team, total: +me.finishT.toFixed(3) }) : null };
@@ -1561,12 +1573,12 @@ function settleRace(r) {
 // metres: a tub never moves this far in one step, so a bigger jump is a respawn, not a pass
 const LANDMARK_JUMP = 10;
 function landmarkCaption(s) {
-  const prev = App.lmS;
-  App.lmS = s;
+  const prev = A.lmS;
+  A.lmS = s;
   // the start line, a respawn or a spin backwards
   if (prev == null || s < prev || s - prev > LANDMARK_JUMP) return;
-  for (const lm of App.track.json.landmarks || []) {
-    if (LANDMARK_NAMES[lm.id] && lm.s != null && lm.s > prev && lm.s <= s && !App.lmSeen.has(lm.id)) { App.lmSeen.add(lm.id); App.hud.landmark(LANDMARK_NAMES[lm.id]); }
+  for (const lm of A.track.json.landmarks || []) {
+    if (LANDMARK_NAMES[lm.id] && lm.s != null && lm.s > prev && lm.s <= s && !A.lmSeen.has(lm.id)) { A.lmSeen.add(lm.id); A.hud.landmark(LANDMARK_NAMES[lm.id]); }
   }
 }
 
@@ -1576,20 +1588,19 @@ function frame(t) {
   requestAnimationFrame(frame);
   try { frameStep(t); } catch (e) {
     if (String(e) !== lastFrameError) { lastFrameError = String(e); console.error(e); }
-    try { if (!App.glLost && !document.hidden) App.renderer.render(App.motionTime); } catch (e2) { /* the next frame tries again */ }
+    try { if (!A.glLost && !document.hidden) A.renderer.render(A.motionTime); } catch (e2) { /* the next frame tries again */ }
   }
 }
 
 function frameStep(t) {
-  const A = App;
-  if (document.hidden || A.glLost) { A.last = 0; return; }
+    if (document.hidden || A.glLost) { A.last = 0; return; }
   const t0 = performance.now(), now = t / 1000;
   let dt = A.last ? now - A.last : 0;
   A.last = now;
-  dt = Math.min(0.25, Math.max(0, dt));
+  dt = min(0.25, max(0, dt));
   // review captures freeze the render clock (act('clock')): animation, particles and HUD timers hold still, and
   // moving the frozen clock forward hands exactly that step to one frame (motion strips)
-  if (A.clock != null) dt = Math.min(0.25, Math.max(0, A.clock - A.time));
+  if (A.clock != null) dt = min(0.25, max(0, A.clock - A.time));
   if (!A.hostHold) {
     const view = curS() || '';
     pollGamepads();
@@ -1652,7 +1663,7 @@ function frameStep(t) {
   // the shadow map follows the action: a little ahead of the chased tub, or ahead of the attract camera
   if (A.shadow) {
     const cam = A.renderer.camera, p = A.scene === 'race' && A.camPose && !A.camOverride ? A.camPose.pose : null;
-    if (p) A.renderer.shadowFocus = [p.x + Math.sin(p.yaw) * 12, p.y, p.z + Math.cos(p.yaw) * 12];
+    if (p) A.renderer.shadowFocus = [p.x + sin(p.yaw) * 12, p.y, p.z + cos(p.yaw) * 12];
     else { cam.getWorldDirection(SHADOW_DIR); A.renderer.shadowFocus = [cam.position.x + SHADOW_DIR.x * 22, cam.position.y - 4, cam.position.z + SHADOW_DIR.z * 22]; }
   }
   A.renderer.render(A.motionTime);
@@ -1661,13 +1672,13 @@ function frameStep(t) {
 }
 
 let SHADOW_DIR = null;
-function lerpAngle(a, b, t) { const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + d * t; }
+function lerpAngle(a, b, t) { const d = atan2(sin(b - a), cos(b - a)); return a + d * t; }
 
 // S1-22: three or more rival tubs close ahead of the player's: within 10 m, or within 25 m while the grid is still packed (the first 6 s)
 function crowded(r) {
   const me = r.karts[r.player];
   if (!me) return false;
-  const ks = r.karts, L = App.track.length, reach = r.time < 6 ? 25 : 10;
+  const ks = r.karts, L = A.track.length, reach = r.time < 6 ? 25 : 10;
   let n = 0;
   for (let i = 0; i < ks.length; i++) {
     const o = ks[i];
@@ -1676,7 +1687,7 @@ function crowded(r) {
   return false;
 }
 function drawRace(r, alpha, dt, held, camDt = dt) {
-  const A = App, tr = A.track, done = r.phase === 'done', watching = r.karts[r.player]?.out;
+  const tr = A.track, done = r.phase === 'done', watching = r.karts[r.player]?.out;
   if (watching && (!r.watch || r.watch.out)) { r.watch = r.karts.find(k => k.place === 1 && !k.out); A.cam.snap(); }
   const follow = watching && r.watch ? r.watch.id : r.player;
   for (let i = 0; i < r.karts.length; i++) {
@@ -1692,7 +1703,7 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
       const h = tr.heightOnly(pose.x, pose.z, k.s), hs = tr._sd[0];
       const hx = tr.heightOnly(pose.x + 1.2, pose.z, hs, 8) - tr.heightOnly(pose.x - 1.2, pose.z, hs, 8);
       const hz = tr.heightOnly(pose.x, pose.z + 1.2, hs, 8) - tr.heightOnly(pose.x, pose.z - 1.2, hs, 8);
-      const gl = Math.hypot(hx, 2.4, hz);
+      const gl = hypot(hx, 2.4, hz);
       if (!contact) contact = view.contact = { track: tr, x: 0, z: 0, s: 0, h: 0, gn: [0, 1, 0] };
       contact.track = tr; contact.x = pose.x; contact.z = pose.z; contact.s = k.s; contact.h = h;
       contact.gn[0] = -hx / gl; contact.gn[1] = 2.4 / gl; contact.gn[2] = -hz / gl;
@@ -1703,10 +1714,10 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
     // since a half-faded tub that close reads as a ghost) so the player's own tub stays in view; never in close-ups
     if (i !== follow && follow >= 0) {
       const cam = A.renderer.camera.position, pp = r.karts[follow], ax = pp.x - cam.x, az = pp.z - cam.z, l2 = ax * ax + az * az || 1;
-      const t = Math.max(0, Math.min(1, ((pose.x - cam.x) * ax + (pose.z - cam.z) * az) / l2)), off = Math.hypot(pose.x - cam.x - ax * t, pose.z - cam.z - az * t);
-      const fade = !A.camOverride && t > 0.02 && t < 0.9 && off < 2.4 ? Math.min(1, (2.4 - off) / 0.5) : 0;
+      const t = max(0, min(1, ((pose.x - cam.x) * ax + (pose.z - cam.z) * az) / l2)), off = hypot(pose.x - cam.x - ax * t, pose.z - cam.z - az * t);
+      const fade = !A.camOverride && t > 0.02 && t < 0.9 && off < 2.4 ? min(1, (2.4 - off) / 0.5) : 0;
       view.mat.uniforms.uFade.value = fade; view.shadow.visible = fade < 0.5;
-      if (fade > 0) view.shadow.material.uniforms.uBlobA.value *= Math.max(0, 1 - fade * 2);
+      if (fade > 0) view.shadow.material.uniforms.uBlobA.value *= max(0, 1 - fade * 2);
     }
     else if (watching) { view.mat.uniforms.uFade.value = 0; view.shadow.visible = true; }
     if (i === follow || (r.player < 0 && i === 0)) { A.camPose = { k, pose }; setFocus(pose.x, pose.y, pose.z); }
@@ -1734,12 +1745,12 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   }
   // Parade of Tubs: during READY the camera sweeps from in front of the grid back to the chase view
   if (r.phase === 'countdown' && A.camPose && !A.reducedMotion && !window.__TEST__) {
-    const t = r.time + 3.2, f = Math.min(1, t / 1.8), e = f * f * (3 - 2 * f);
+    const t = r.time + 3.2, f = min(1, t / 1.8), e = f * f * (3 - 2 * f);
     if (f < 1) {
       const k = A.camPose.k, c = tr.at(k.s + 22), cam = A.renderer.camera;
       const ix = c.x - c.tz * 9, iz = c.z + c.tx * 9, iy = c.y + 6;
       cam.position.set(ix + (cam.position.x - ix) * e, iy + (cam.position.y - iy) * e, iz + (cam.position.z - iz) * e);
-      const lx = k.x + (Math.sin(k.yaw) * 6) * e, lz = k.z + (Math.cos(k.yaw) * 6) * e;
+      const lx = k.x + (sin(k.yaw) * 6) * e, lz = k.z + (cos(k.yaw) * 6) * e;
       cam.lookAt(lx, k.y + 1, lz);
     }
   }
@@ -1755,11 +1766,20 @@ function drawRace(r, alpha, dt, held, camDt = dt) {
   const me = r.player >= 0 ? r.karts[r.player] : null;
   const view = A.camPose ? cameraBearing(A.renderer.camera, A.cam.yaw) : null;
   A.camBearing = view;
+  syncListener(view);
   A.hud.startHint = r.phase === 'countdown' && r.player >= 0 && !A.raceOpts.autoplay ? startHint(r) : '';
   A.hud.update(r, tr, me, camDt, view);
-  if (!held && A._pendingAlerts.length) {
-    const queued = A._pendingAlerts.splice(0);
-    for (const ev of queued) emitIncomingAlert(ev, r, me, view);
+  if (!held && me && r.phase !== 'done') {
+    if (A._pendingRivals.length) {
+      for (const x of A._pendingRivals.splice(0)) if (!x.k.out) rivalEvent(me, x.k, x.e, x.t);
+    }
+    if (A._pendingAlerts.length) {
+      let sounded = false;
+      for (const ev of A._pendingAlerts.splice(0)) {
+        if (sounded && ev.id != null) { rollbackAlert(ev, r, me); continue; }
+        if (emitIncomingAlert(ev, r, me, view)) sounded = true;
+      }
+    }
   }
 }
 
@@ -1770,43 +1790,43 @@ function drawGhost(G, view, r, dt) {
   view.mesh.visible = !!gp;
   if (!gp) return;
   gp.groundY = gp.y;
-  const gk = App._ghostK || (App._ghostK = { id: 99, vf: 16, yawRate: 0, drift: 0, steer: 0, boostT: 0, air: false, state: 'run', items: { towel: true, mat: true, soap: true, loofah: true }, runPhase: 0, water: { gal: 30, cap: 38, tf: 0, tr: 0 } });
+  const gk = A._ghostK || (A._ghostK = { id: 99, vf: 16, yawRate: 0, drift: 0, steer: 0, boostT: 0, air: false, state: 'run', items: { towel: true, mat: true, soap: true, loofah: true }, runPhase: 0, water: { gal: 30, cap: 38, tf: 0, tr: 0 } });
   gk.runPhase = r.time * 9;
-  view.update(gk, gp, dt, App.motionTime, App.reducedMotion);
+  view.update(gk, gp, dt, A.motionTime, A.reducedMotion);
   view.shadow.visible = false;
 }
 
 // Title/attract: a slow camera glide along the course
 function drawAttract(dt) {
-  const tr = App.track;
+  const tr = A.track;
   if (!tr) return;
-  const reduce = App.reducedMotion || window.__TEST__;
-  const s = ((reduce ? 40 : App.decoTime * 9) + 30) % tr.length;
+  const reduce = A.reducedMotion || window.__TEST__;
+  const s = ((reduce ? 40 : A.decoTime * 9) + 30) % tr.length;
   const c = tr.at(s), ahead = tr.at(s + 28);
-  const cam = App.renderer.camera;
+  const cam = A.renderer.camera;
   cam.position.set(c.x - c.tz * 6, c.y + 7, c.z + c.tx * 6);
   cam.lookAt(ahead.x, ahead.y + 2, ahead.z);
-  const stage = App.screens.root.querySelector('.crew-stage')?.getBoundingClientRect();
-  if ((!stage || App.camOverride) && cam.view?.enabled) {
-    cam.aspect = App.renderer.size.w / App.renderer.size.h;
+  const stage = A.screens.root.querySelector('.crew-stage')?.getBoundingClientRect();
+  if ((!stage || A.camOverride) && cam.view?.enabled) {
+    cam.aspect = A.renderer.size.w / A.renderer.size.h;
     cam.clearViewOffset();
   }
-  if (App.preview && stage?.width && stage.height) {
-    App.preview.view.mesh.visible = App.preview.view.shadow.visible = true;
+  if (A.preview && stage?.width && stage.height) {
+    A.preview.view.mesh.visible = A.preview.view.shadow.visible = true;
     // the chosen team's tub, turning on the road in front of the camera
     const ps = s + 11, pc = tr.at(ps), pp = tr.point(ps, 0);
-    const pose = { x: pp.x, y: pp.y, z: pp.z, yaw: Math.atan2(pc.tx, pc.tz) + Math.PI - .74 + (reduce ? 0 : App.decoTime * .7), groundY: pp.y };
-    App.preview.k.runPhase = App.motionTime * 3;
-    App.preview.pose = pose;
-    App.preview.view.update(App.preview.k, pose, dt, App.motionTime, App.reducedMotion, tr);
-    App.footBlobs.set([App.preview.view]);
+    const pose = { x: pp.x, y: pp.y, z: pp.z, yaw: atan2(pc.tx, pc.tz) + Math.PI - .74 + (reduce ? 0 : A.decoTime * .7), groundY: pp.y };
+    A.preview.k.runPhase = A.motionTime * 3;
+    A.preview.pose = pose;
+    A.preview.view.update(A.preview.k, pose, dt, A.motionTime, A.reducedMotion, tr);
+    A.footBlobs.set([A.preview.view]);
     // Frame the entire group, including the pennant, in the panel's free rectangle.
     // Shift the optical centre, keeping verticals upright even on narrow phones.
-    if (!App.camOverride) {
-      const f = innerHeight / 2 / Math.tan(App.renderer.baseFov * Math.PI / 360);
-      const back = 1.15 + f * Math.max(3.45 / stage.width, 3.12 / stage.height);
+    if (!A.camOverride) {
+      const f = innerHeight / 2 / Math.tan(A.renderer.baseFov * Math.PI / 360);
+      const back = 1.15 + f * max(3.45 / stage.width, 3.12 / stage.height);
       // Centre the wheelbase and rear runners together, looking over the near hats.
-      const x = pp.x - .26 * Math.sin(pose.yaw), z = pp.z - .26 * Math.cos(pose.yaw);
+      const x = pp.x - .26 * sin(pose.yaw), z = pp.z - .26 * cos(pose.yaw);
       cam.position.set(x - back * (.36 * pc.tz + .93 * pc.tx), pp.y + .96 + .75 * back,
         z + back * (.36 * pc.tx - .93 * pc.tz));
       cam.lookAt(x, pp.y + .96, z);
@@ -1814,12 +1834,12 @@ function drawAttract(dt) {
         (innerHeight - stage.height) / 2 - stage.top, innerWidth, innerHeight);
     }
   } else {
-    if (App.preview) App.preview.view.mesh.visible = App.preview.view.shadow.visible = false;
-    App.footBlobs.set([]);
+    if (A.preview) A.preview.view.mesh.visible = A.preview.view.shadow.visible = false;
+    A.footBlobs.set([]);
   }
-  if (App.camOverride) { const o = App.camOverride; cam.position.set(o.pos[0], o.pos[1], o.pos[2]); cam.lookAt(o.target[0], o.target[1], o.target[2]); }
-  if (cam.fov !== App.renderer.baseFov) { cam.fov = App.renderer.baseFov; cam.updateProjectionMatrix(); }
-  if (App.sky) App.sky.position.copy(cam.position).setY(0);
+  if (A.camOverride) { const o = A.camOverride; cam.position.set(o.pos[0], o.pos[1], o.pos[2]); cam.lookAt(o.target[0], o.target[1], o.target[2]); }
+  if (cam.fov !== A.renderer.baseFov) { cam.fov = A.renderer.baseFov; cam.updateProjectionMatrix(); }
+  if (A.sky) A.sky.position.copy(cam.position).setY(0);
 }
 
 // S6-20 / W5-S2-04: a start that fails shows a shared-plate card with a plain-language reason and Reload, keeping raw paths in console

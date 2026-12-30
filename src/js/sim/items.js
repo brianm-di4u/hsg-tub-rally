@@ -5,6 +5,7 @@ import { fumble, retired } from './kart.js';
 import { addWater, removeWater } from './water.js';
 import { LIMIT } from './track.js';
 
+const { max, min, abs, hypot, sin, cos } = Math;
 export const SLICK_R = 2.0, SLICK_ARM = 0.3;
 export const SPRAY_MIN = 0.5, SPRAY_MAX = 13, SPRAY_W0 = 1.2, SPRAY_SLOPE = 0.45;
 export const HOSE_R = 2.6, TOWEL_TUB_R = 3.6, TOWEL_OBJ_R2 = 20;
@@ -16,7 +17,7 @@ export function roadNormal(track, s, d) {
   const bx = pR.x - pL.x, by = pR.y - pL.y, bz = pR.z - pL.z;
   let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
   if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
-  const l = Math.hypot(nx, ny, nz);
+  const l = hypot(nx, ny, nz);
   return l > 1e-6 ? [nx / l, ny / l, nz / l] : [0, 1, 0];
 }
 
@@ -56,7 +57,7 @@ export function makeItemState(track, opts = {}) {
   const rows = (track.zones || []).filter((z) => z.type === 'items').map((z) => (z.s0 + z.s1) / 2);
   const rowS = rows.length ? rows : ROW_FRACS.map((f) => f * L);
   for (const s of rowS) {
-    const c = track.at(s), w = Math.min(c.wl, c.wr) - 1.6;
+    const c = track.at(s), w = min(c.wl, c.wr) - 1.6;
     for (let k = 0; k < 4; k++) {
       const d = -w + (2 * w * k) / 3;
       const p = track.point(s, d);
@@ -69,7 +70,7 @@ export function makeItemState(track, opts = {}) {
     for (let k = 0; k < 3; k++) {
       const s = s0 + k * 5, c = track.at(s);
       const line = track.a.line ? track.a.line[c.i] : 0;
-      const d = Math.max(-c.wl + 1.5, Math.min(c.wr - 1.5, line + (line > 0 ? -4 : 4)));
+      const d = max(-c.wl + 1.5, min(c.wr - 1.5, line + (line > 0 ? -4 : 4)));
       const p = track.point(s, d);
       st.tickets.push({ id: st.nextId++, s, d, x: p.x, y: p.y + 0.9, z: p.z, on: true, t: 0 });
     }
@@ -85,10 +86,10 @@ export function makeItemState(track, opts = {}) {
 }
 
 function kartMass(k) { return k.stats.tubKg + k.water.gal * 3.785; }
-const near = (a, b, r) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < r * r && Math.abs(a.y - b.y) < 2.5;
+const near = (a, b, r) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < r * r && abs(a.y - b.y) < 2.5;
 
 export function rollItem(rng, place) {
-  const t = ODDS[Math.max(0, Math.min(7, place - 1))];
+  const t = ODDS[max(0, min(7, place - 1))];
   return rng.weighted(Object.entries(t));
 }
 
@@ -100,14 +101,14 @@ export const INCOMING_RANGE = 25, INCOMING_MISS = 2.5, INCOMING_GAP = 0.7;
 export function incoming(race, k, range = INCOMING_RANGE) {
   const out = [];
   if (!race.items || k.state === 'rescue' || retired(k) || k.bubbleT > 0) return out;
-  const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+  const fx = sin(k.yaw), fz = cos(k.yaw);
   for (const o of race.items.live) {
-    if (o.owner === k.id || o.dead || Math.abs(o.y - k.y) > 2.5) continue;
-    const dx = o.x - k.x, dz = o.z - k.z, dist = Math.hypot(dx, dz);
+    if (o.owner === k.id || o.dead || abs(o.y - k.y) > 2.5) continue;
+    const dx = o.x - k.x, dz = o.z - k.z, dist = hypot(dx, dz);
     if (dist > range) continue;
     if (o.type === 'duck') { if (o.target !== k.id) continue; } else if (o.type === 'soap') {
-      const sp = Math.hypot(o.vx, o.vz);
-      if (sp < 4 || (-dx * o.vx - dz * o.vz) / (dist * sp || 1) < 0.9 || Math.abs(dx * o.vz - dz * o.vx) / sp > INCOMING_MISS) continue;
+      const sp = hypot(o.vx, o.vz);
+      if (sp < 4 || (-dx * o.vx - dz * o.vz) / (dist * sp || 1) < 0.9 || abs(dx * o.vz - dz * o.vx) / sp > INCOMING_MISS) continue;
     } else continue;
     out.push({ id: o.id, type: o.type, dist, dx, dz, along: dx * fx + dz * fz, side: -dx * fz + dz * fx });
   }
@@ -122,19 +123,19 @@ export function projectThreat(th, view, mirror = false) {
   if (view && th.dx != null && th.dz != null) {
     along = th.dx * view.fx + th.dz * view.fz;
     rawSide = -th.dx * view.fz + th.dz * view.fx;
-    d = Math.hypot(th.dx, th.dz) || 1;
+    d = hypot(th.dx, th.dz) || 1;
   } else if (th.along != null) {
     along = th.along;
     rawSide = th.side ?? 0;
-    d = Math.hypot(along, rawSide) || 1;
+    d = hypot(along, rawSide) || 1;
   } else {
     along = 0;
     rawSide = th.side ?? 0;
     d = 1;
   }
   const side = mirror ? -rawSide : rawSide;
-  const edge = Math.abs(along) >= Math.abs(side) ? (along < 0 ? 'behind' : 'ahead') : side < 0 ? 'left' : 'right';
-  const pan = Math.max(-0.7, Math.min(0.7, (side / d) * 0.7));
+  const edge = abs(along) >= abs(side) ? (along < 0 ? 'behind' : 'ahead') : side < 0 ? 'left' : 'right';
+  const pan = max(-0.7, min(0.7, (side / d) * 0.7));
   return { edge, along, side, pan };
 }
 
@@ -176,7 +177,7 @@ export function stepItems(race, track, inputs, dt) {
       k._judge = j;
       if (k.tickets >= BRIBE_COST && k.state === 'run') {
         k.tickets -= BRIBE_COST; k.bribes = (k.bribes || 0) + 1;
-        k.boostT = Math.max(k.boostT, 1.5); k.boostKind = 'headstart';
+        k.boostT = max(k.boostT, 1.5); k.boostKind = 'headstart';
         k.events.push({ type: 'bribe' });
       }
     }
@@ -193,17 +194,17 @@ export function stepItems(race, track, inputs, dt) {
   // live objects
   for (const o of S.live) if (!o.dead) stepObject(race, track, o, dt);
   S.live = S.live.filter((o) => !o.dead);
-  // the player is told once about each thing coming at them (and never twice within INCOMING_GAP seconds)
+  // the player is told once about the nearest live threat (and never twice within INCOMING_GAP seconds)
   for (const k of karts) {
     if (!k.human) continue;
-    for (const th of incoming(race, k)) {
-      const o = S.live.find((x) => x.id === th.id);
-      if (!o || o.warned) continue;
-      o.warned = true;
-      if (race.time - (k.warnT ?? -9) < INCOMING_GAP) continue;
-      k.warnT = race.time;
-      k.events.push({ type: 'incoming', id: th.id, by: th.type, dist: +th.dist.toFixed(1), dx: +th.dx.toFixed(2), dz: +th.dz.toFixed(2), side: +Math.max(-1, Math.min(1, th.side / (th.dist || 1))).toFixed(2) });
-    }
+    const th = incoming(race, k)[0];
+    if (!th) continue;
+    const o = S.live.find((x) => x.id === th.id && !x.dead);
+    if (!o || o.warned || race.time - (k.warnT ?? -9) < INCOMING_GAP - 1e-6) continue;
+    const prevWarnT = k.warnT ?? -9;
+    o.warned = true;
+    k.warnT = race.time;
+    k.events.push({ type: 'incoming', id: th.id, by: th.type, dist: +th.dist.toFixed(1), dx: +th.dx.toFixed(2), dz: +th.dz.toFixed(2), side: +max(-1, min(1, th.side / (th.dist || 1))).toFixed(2), prevWarnT, warnAt: race.time });
   }
   // shields and sprays tick down (aggregate per target across all active sources so onsets fire once per episode)
   const sprayedNow = new Set(), hosedNow = new Map();
@@ -211,10 +212,10 @@ export function stepItems(race, track, inputs, dt) {
     if (retired(k)) continue;
     if (k.sprayT > 0) {
       k.sprayT -= dt;
-      const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+      const fx = sin(k.yaw), fz = cos(k.yaw);
       for (const o of karts) {
         if (o === k || retired(o) || o.state === 'rescue' || o.state === 'circle' || o.bubbleT > 0 || o.hitImmune > 0) continue;
-        const dx = o.x - k.x, dz = o.z - k.z, along = dx * fx + dz * fz, side = Math.abs(dx * -fz + dz * fx);
+        const dx = o.x - k.x, dz = o.z - k.z, along = dx * fx + dz * fz, side = abs(dx * -fz + dz * fx);
         if (along > SPRAY_MIN && along < SPRAY_MAX && side < SPRAY_W0 + along * SPRAY_SLOPE) {
           const g = removeWater(o.water, 4.5 * dt);
           addWater(k.water, g * 0.35, 'item');
@@ -225,8 +226,8 @@ export function stepItems(race, track, inputs, dt) {
     if (k.hoseT > 0) {
       for (const o of karts) {
         if (o === k || retired(o) || o.state === 'rescue' || o.state === 'circle' || o.bubbleT > 0 || o.hitImmune > 0 || !near(k, o, HOSE_R)) continue;
-        const dx = o.x - k.x, dz = o.z - k.z, l = Math.hypot(dx, dz) || 1;
-        const push = ((dx / l) * -Math.cos(o.yaw) + (dz / l) * Math.sin(o.yaw)) * 8 * dt * 10;
+        const dx = o.x - k.x, dz = o.z - k.z, l = hypot(dx, dz) || 1;
+        const push = ((dx / l) * -cos(o.yaw) + (dz / l) * sin(o.yaw)) * 8 * dt * 10;
         o.vl += push;
         removeWater(o.water, 1.5 * dt);
         hosedNow.set(o, (hosedNow.get(o) || 0) + push);
@@ -253,18 +254,18 @@ function spawn(S, o) { o.id = S.nextId++; o.t = 0; S.live.push(o); return o; }
 export function useItem(race, track, k, back = false) {
   if (retired(k) || !k.held) return false;
   const S = race.items, item = k.held;
-  const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+  const fx = sin(k.yaw), fz = cos(k.yaw);
   const ev = { type: 'use', item, action: item };
   switch (item) {
     case 'duck': {
       ev.action = 'throw';
       // paddles along the racing line to the next racer ahead (never the leader specifically)
       const ahead = race.karts.filter((o) => o !== k && !retired(o) && o.place === k.place - 1)[0] || null;
-      spawn(S, { type: 'duck', owner: k.id, target: ahead ? ahead.id : -1, s: k.s + 2.5, d: k.d, x: k.x + fx * 2.5, z: k.z + fz * 2.5, y: k.y + 0.4, v: Math.max(30, k.vf + 12), ttl: 12 });
+      spawn(S, { type: 'duck', owner: k.id, target: ahead ? ahead.id : -1, s: k.s + 2.5, d: k.d, x: k.x + fx * 2.5, z: k.z + fz * 2.5, y: k.y + 0.4, v: max(30, k.vf + 12), ttl: 12 });
       break;
     }
     case 'soap': {
-      const dir = back ? -1 : 1, v = back ? 6 : Math.max(28, k.vf + 12);
+      const dir = back ? -1 : 1, v = back ? 6 : max(28, k.vf + 12);
       ev.action = back ? 'drop' : 'throw'; ev.back = !!back;
       spawn(S, { type: 'soap', owner: k.id, x: k.x + fx * 2.4 * dir, z: k.z + fz * 2.4 * dir, y: k.y + 0.3, vx: fx * v * dir, vz: fz * v * dir, s: k.s, bounces: 0, ttl: back ? 25 : 7 });
       break;
@@ -294,9 +295,9 @@ export function useItem(race, track, k, back = false) {
         if (o === k || retired(o) || !near(k, o, TOWEL_TUB_R)) continue;
         const did = fumble(o, race.rng.items, 2 * (race.hitMul || 1));
         if (did) {
-          const dx = o.x - k.x, dz = o.z - k.z, l = Math.hypot(dx, dz);
+          const dx = o.x - k.x, dz = o.z - k.z, l = hypot(dx, dz);
           const ux = l > 1e-4 ? dx / l : -fz, uz = l > 1e-4 ? dz / l : fx;
-          const ofx = Math.sin(o.yaw), ofz = Math.cos(o.yaw);
+          const ofx = sin(o.yaw), ofz = cos(o.yaw);
           o.vf += (ux * ofx + uz * ofz) * 6;
           o.vl += (ux * -ofz + uz * ofx) * 6;
           k.events.push({ type: 'scored', on: o.id, by: 'towel' });
@@ -305,7 +306,7 @@ export function useItem(race, track, k, back = false) {
       let parried = 0;
       const parryPos = [];
       for (const o of S.live) {
-        if (!o.dead && (o.type === 'soap' || o.type === 'duck') && (o.x - k.x) ** 2 + (o.z - k.z) ** 2 < TOWEL_OBJ_R2 && Math.abs(o.y - k.y) < 2.5) {
+        if (!o.dead && (o.type === 'soap' || o.type === 'duck') && (o.x - k.x) ** 2 + (o.z - k.z) ** 2 < TOWEL_OBJ_R2 && abs(o.y - k.y) < 2.5) {
           o.dead = true;
           parryPos.push([o.x, o.y, o.z]);
           parried++;
@@ -317,7 +318,7 @@ export function useItem(race, track, k, back = false) {
     }
     case 'jet': case 'jet3':
       ev.action = 'boost';
-      k.boostT = Math.max(k.boostT, 1.5); k.boostKind = 'jet'; k.boostSeq = (k.boostSeq || 0) + 1;
+      k.boostT = max(k.boostT, 1.5); k.boostKind = 'jet'; k.boostSeq = (k.boostSeq || 0) + 1;
       break;
     case 'blaster': ev.action = 'spray'; k.sprayT = 1.6; break;
     case 'bubble': ev.action = 'guard'; k.bubbleT = 3.2; break;
@@ -327,7 +328,7 @@ export function useItem(race, track, k, back = false) {
   k.events.push(ev);
   if (ev.parried) k.events.push({ type: 'parry', count: ev.parried });
   if (item === 'loofah') { if (!ev.keep) { k.held = null; k.heldN = 0; } return true; }
-  k.heldN = Math.max(0, (k.heldN || 1) - 1);
+  k.heldN = max(0, (k.heldN || 1) - 1);
   if (k.heldN <= 0) k.held = null;
   return true;
 }
@@ -352,7 +353,7 @@ function stepObject(race, track, o, dt) {
     o.s = track.wrapS(o.s + o.v * dt);
     const c = track.at(o.s);
     const want = tgt && !retired(tgt) && tgt.state !== 'rescue' ? tgt.d : (track.a.line ? track.a.line[c.i] : 0);
-    o.d += Math.max(-10 * dt, Math.min(10 * dt, want - o.d));
+    o.d += max(-10 * dt, min(10 * dt, want - o.d));
     const p = track.point(o.s, o.d);
     o.x = p.x; o.z = p.z; o.y = p.y + 0.4;
     for (const k of karts) {
@@ -372,8 +373,8 @@ function stepObject(race, track, o, dt) {
       if (vn > 0) { o.vx -= 2 * vn * nx; o.vz -= 2 * vn * nz; o.bounces++; }
       const p = track.point(sf.s, side * (sf.lim - 0.2)); o.x = p.x; o.z = p.z;
     }
-    const sp = Math.hypot(o.vx, o.vz);
-    if (sp > 1) { const k2 = Math.max(0, 1 - 0.15 * dt); o.vx *= k2; o.vz *= k2; }
+    const sp = hypot(o.vx, o.vz);
+    if (sp > 1) { const k2 = max(0, 1 - 0.15 * dt); o.vx *= k2; o.vz *= k2; }
     for (const k of karts) {
       if (k.id === o.owner && o.t < 0.5) continue;
       if (!retired(k) && near(o, k, 1.6)) { hitKart(race, o, k, 3.5); if (o.dead) return; }
@@ -392,7 +393,7 @@ function stepObject(race, track, o, dt) {
   if (o.type === 'slick') {
     o.landT = (o.landT ?? o.t) + dt;
     if (o.arm > 0) {
-      o.arm = Math.max(0, o.arm - dt);
+      o.arm = max(0, o.arm - dt);
       if (o.arm <= 1e-6) o.arm = 0;
       if (o.arm > 0) { o.armed = false; return; }
       o.armed = true; o.liveT = 0;
@@ -421,7 +422,7 @@ function aiItem(race, track, k, drv, dt) {
   // Scald and Boil rivals aim at the player: a longer reach and a surer throw
   const hunt = drv.cls.hunt || 0;
   const reach = (r, base, extra) => base + (r.o.human ? extra * hunt : 0);
-  const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+  const fx = sin(k.yaw), fz = cos(k.yaw);
   const rel = (o) => { const dx = o.x - k.x, dz = o.z - k.z; return { along: dx * fx + dz * fz, side: dx * -fz + dz * fx }; };
   const targets = karts.filter((o) => o !== k && !retired(o) && o.state !== 'rescue').map((o) => ({ o, ...rel(o) }));
   const ahead = targets.filter((r) => r.along > 0);
@@ -435,16 +436,16 @@ function aiItem(race, track, k, drv, dt) {
       break;
     }
     case 'soap': {
-      const inReach = ahead.filter((r) => r.along < reach(r, 35, 25) && Math.abs(r.side) < 2.5);
+      const inReach = ahead.filter((r) => r.along < reach(r, 35, 25) && abs(r.side) < 2.5);
       if (inReach.length && ((hunt > 0.4 && inReach.some((r) => r.o.human)) || race.rng.ai.next() < aggro)) return go(false);
       if (behind.some((r) => r.along > -reach(r, 18, 12))) return go(true);
       break;
     }
     case 'bomb': if (behind.some((r) => r.along > -reach(r, 22, 18)) || drv.t % 9 < dt) return go(true); break;
-    case 'loofah': if (k.shield > 0 ? ahead.some((r) => r.along < 25 && Math.abs(r.side) < 2.5) : behind.some((r) => r.along > -30)) return go(); break;
+    case 'loofah': if (k.shield > 0 ? ahead.some((r) => r.along < 25 && abs(r.side) < 2.5) : behind.some((r) => r.along > -30)) return go(); break;
     case 'towel': if (targets.some(({ o }) => near(k, o, 3.2))) return go(); break;
     case 'jet': case 'jet3': { const vm = track.a.vmax; if (!vm || vm[track.at(k.s + 30).i] > 18) return go(); break; }
-    case 'blaster': if (ahead.some((r) => r.along < reach(r, 11, 8) && Math.abs(r.side) < 4)) return go(); break;
+    case 'blaster': if (ahead.some((r) => r.along < reach(r, 11, 8) && abs(r.side) < 4)) return go(); break;
     case 'bubble': if (k.water.gal < k.water.cap * 0.35 || race.rng.ai.next() < 0.004) return go(); break;
     case 'hose': { const vm = track.a.vmax; if (!hunt || drv.itemHold > HOLD_MAX || !vm || vm[track.at(k.s + 25).i] > 18) return go(); break; }
     default: break;
