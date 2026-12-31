@@ -123,13 +123,14 @@ export const tests = [
       t.expect((await text(t, '.panel.standings thead th')).includes('Gap'), 'the column is named');
       const body = await text(t, '.panel.standings p');
       const leader = TEAMS.find((x) => x.id === IDS[0]).name;
-      t.expect(body.includes('To catch ' + leader + ', outscore them by more than 12 points and pass the teams ahead over the last 2 races.'), 'the line for the cup: ' + body);
+      t.expect(body.includes(`Outscore ${leader} by 12 points to tie (tickets even, 0 each) or by 13 points to pass outright and pass crews ahead in 2 races.`), 'the line for the cup: ' + body);
       await shot(t, 'S3-10', 'standings');
       await t.checkLayout({ allowScrollY: true });
       await show(rows.map((r, i) => ({ ...r, human: i === 1 })), 3, 4); await t.waitFrames(2);
-      t.expect(/outscore .* by more than 4 points over the last race./.test(await text(t, '.panel.standings p')), 'one race to go: "the last race"');
+      const lastBody = await text(t, '.panel.standings p');
+      t.expect(lastBody.includes(`Outscore ${leader} by 4 points to tie (tickets even, 0 each) or by 5 points to pass outright in the last race.`), 'one race to go: "the last race": ' + lastBody);
       await show(rows.map((r, i) => ({ ...r, human: i === 0 })), 2, 4); await t.waitFrames(2);
-      t.expect(!/outscore/.test(await text(t, '.panel.standings p')), 'the leader is not told to outscore anyone');
+      t.expect(!/outscore/i.test(await text(t, '.panel.standings p')), 'the leader is not told to outscore anyone');
     },
   },
 
