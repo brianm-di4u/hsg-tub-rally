@@ -110,10 +110,15 @@ export const tests = [
       t.expect(s.paused, 'paused');
       t.equal(s.audio.muffled, true, 'music muffled under the pause menu');
       await t.page.keyboard.press('Escape');
-      await t.waitFrames(3);
+      await t.waitFrames(1);
       s = await t.state();
       t.expect(!s.paused, 'resumed');
-      t.equal(s.audio.muffled, false, 'music back to normal after resume');
+      t.expect(s.resumeHold > 0, 'entered resume hold');
+      t.equal(s.audio.muffled, true, 'music stays muffled during the resume hold');
+      await t.page.waitForFunction(() => window.__game.getState().resumeHold === 0, null, { timeout: 6000 });
+      await t.waitFrames(2);
+      s = await t.state();
+      t.equal(s.audio.muffled, false, 'music back to normal after resume hold');
     },
   },
   {
