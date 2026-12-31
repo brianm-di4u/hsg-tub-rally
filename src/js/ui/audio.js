@@ -45,7 +45,7 @@ const DUCKS = { boost: 1, hit: 1, alert: 1, finish: 1.9, trophy: 1.9, record: 1 
 const SWELLS = { lap: 0.5, finalLap: 0.8, finish: 1 };
 const SQ = 'square', TR = 'triangle', SW = 'sawtooth', SN = 'sine', HP = 'highpass', LP = 'lowpass', BP = 'bandpass';
 const SPILL_GAP = 0.42;
-const S = { cues: [], cueN: 0, ducks: 0, cereStops: 0, on: true, music: true, ambience: true, vol: 0.6, musicVol: 1, started: false, theme: null, scene: null, intensity: 0, phase: 'idle', res: null, muffle: false, hidden: false, glLost: false, hostHold: false, swell: 0, swells: 0, crowd: 0, wind: 0 };
+const S = { cues: [], cueN: 0, ducks: 0, cereStops: 0, on: true, music: true, ambience: true, vol: 0.6, musicVol: 1, started: false, theme: null, scene: null, intensity: 0, phase: 'idle', res: null, muffle: false, hidden: false, glLost: false, hostHold: false, swell: 0, swells: 0, crowd: 0, wind: 0 }, state = S;
 const CERE_CUES = new Set(['finish', 'record', 'trophy', 'unlock', 'cheer']), crN = new Set();
 let cereRec = false, steamRec = false, stN = new Set(), offline = false, spillT = 0;
 
@@ -190,7 +190,7 @@ export function stopCeremonyAudio() {
   return n;
 }
 export function audioState() {
-  const s = S;
+  const s = state;
   let cereLive = 0;
   if (ctx) { const t = ct(); for (const e of crN) if (e.end > t) cereLive++; }
   return { started: s.started, on: s.on, music: s.music, musicVol: s.musicVol, ambience: s.ambience, muffled: s.muffle, hidden: s.hidden, glLost: s.glLost, hostHold: s.hostHold, schedulerRunning: !!(kit && kit.running()), theme: s.theme, scene: s.scene, intensity: s.intensity, phase: s.phase, resolution: s.res, ctx: ctx ? ctx.state : 'none', ducks: s.ducks, cereLive, cereStops: s.cereStops, rivals: { ...rInfo, voices: rInfo.voices.slice() }, slide: { ...sInfo }, tub: { ...tubInfo }, cues: s.cues.slice(), cueN: s.cueN,
