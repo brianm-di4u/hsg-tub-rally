@@ -77,14 +77,14 @@ tests.push(
       if (t.viewport === 'mobile') {
         t.expect(/Hold Brake while you tap it to throw it backwards/.test(h.text), 'touch players are told how to throw backwards');
         t.expect(/Hold Push/.test(h.text) && /Pause is above Hop/.test(h.text), 'and that Push is a hold and where Pause is');
-        t.expect(!/Esc pause/.test(h.text), 'the keyboard line is folded away');
+        t.expect(!/Esc\/P pause/.test(h.text), 'the keyboard line is folded away');
       } else t.expect(/hold ↓ to aim back/.test(h.text) && !/Hold Push/.test(h.text), 'keyboard lines shown, touch lines folded');
       await shot(t, 'S2-11', 'help-folded');
       await t.page.locator('[data-act="helpAll"]').click();
       await t.waitFrames(2);
       h = await helpText(t);
       t.equal(h.more, 'true', 'the other controls open on request');
-      t.expect(/Hold Push/.test(h.text) && /Esc pause/.test(h.text) && /Start pause/.test(h.text), 'all three devices are described once opened');
+      t.expect(/Hold Push/.test(h.text) && /Esc\/P pause/.test(h.text) && /Start pause/.test(h.text), 'all three devices are described once opened');
       await shot(t, 'S2-11', 'help-open');
       await t.checkLayout({ allowScrollY: true });
     },
