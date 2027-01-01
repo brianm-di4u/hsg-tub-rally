@@ -309,19 +309,30 @@ export const tests = [
       if (t.viewport === 'mobile') await t.page.locator('#t-pause').click();
       else await t.page.keyboard.press('Escape');
       await t.page.waitForFunction(() => window.__game.getState().screen === 'pause' && window.__game.getState().audio.muffled === true, null, { timeout: 5000 });
-      const atPauseStart = await t.page.evaluate(() => {
-        const k = window.TR_APP.App.race.karts[window.TR_APP.App.race.player];
+      const pauseCheck = await t.page.evaluate(async () => {
+        const a = window.TR_APP.App, k = a.race.karts[a.race.player];
         k.water.spillFx = 0.85;
-        return window.__game.getState().audio.tub.spills;
+        const start = { spills: window.__game.getState().audio.tub.spills, feet: window.__game.getState().audio.tub.feet };
+        for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+        const paused = { spills: window.__game.getState().audio.tub.spills, feet: window.__game.getState().audio.tub.feet, muffled: window.__game.getState().audio.muffled };
+        document.querySelector('[data-act="resume"]').click();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        const midResume = {
+          resumeT: +a.resumeT.toFixed(3),
+          muffled: window.__game.getState().audio.muffled,
+          spills: window.__game.getState().audio.tub.spills,
+          feet: window.__game.getState().audio.tub.feet,
+        };
+        return { start, paused, midResume };
       });
-      await t.waitFrames(6);
-      const duringRealPause = (await t.state()).audio.tub.spills;
-      t.equal(duringRealPause, atPauseStart, 'real UI Pause emits zero spills');
-      await t.page.locator('[data-act="resume"]').click();
-      await t.page.waitForFunction(() => window.__game.getState().resumeHold > 0 && window.__game.getState().audio.muffled === true, null, { timeout: 5000 });
-      await t.waitFrames(4);
-      const duringResumeHold = (await t.state()).audio.tub.spills;
-      t.equal(duringResumeHold, atPauseStart, '3-2-1 Resume hold emits zero catch-up spills');
+      t.equal(pauseCheck.paused.muffled, true, 'real UI Pause holds muffle');
+      t.equal(pauseCheck.paused.spills, pauseCheck.start.spills, 'real UI Pause emits zero spills');
+      t.equal(pauseCheck.paused.feet, pauseCheck.start.feet, 'real UI Pause emits zero footsteps');
+      t.expect(pauseCheck.midResume.resumeT > 0, `entered 3-2-1 Resume hold (resumeT=${pauseCheck.midResume.resumeT})`);
+      t.equal(pauseCheck.midResume.muffled, true, '3-2-1 Resume hold stays muffled');
+      t.equal(pauseCheck.midResume.spills, pauseCheck.start.spills, '3-2-1 Resume hold emits zero catch-up spills');
+      t.equal(pauseCheck.midResume.feet, pauseCheck.start.feet, '3-2-1 Resume hold emits zero catch-up footsteps');
     },
   },
 ];
