@@ -101,7 +101,7 @@ function qLoop() {
   if (rmb) z(rmb.g);
   if (slide) z(slide.g);
   if (tub) { z(tub.boost.g); z(tub.slosh.g); }
-  if (rV) for (const v of rV) { v.id = -1; z(v.amp); z(v.lg); v.g = 0; v.p = 0; }
+  if (rV) for (const v of rV) { v.id = -1; z(v.amp); z(v.lg); v.g = 0; v.p = 0; v.hz = 0; }
 }
 
 export function initAudio(o) {
@@ -198,8 +198,8 @@ export function audioState() {
     mix: ctx ? { master: +mG.gain.value.toFixed(3), sfx: sB.gain.value, musicLP: rndN(mLP.frequency.value), limiter: { threshold: comp.threshold.value, ratio: comp.ratio.value } } : null };
 }
 
-// trim, start offset, stereo pan and shared pitch ratio of the cue being played (set by pCue)
-let cueG = 1, cueAt = 0, cuePan = 0, cueF = 1;
+// trim, start offset, stereo pan, shared pitch ratio and distant-rival low-pass cutoff of the cue being played (set by pCue)
+let cueG = 1, cueAt = 0, cuePan = 0, cueF = 1, cueLP = 0;
 // every play of a cue differs: pitch within +/-20 cents, level down to -2 dB, a new noise offset
 const CENTS = 20, SPREAD_DB = 2;
 const jF = () => 2 ** (((rnd() * 2 - 1) * CENTS) / 1200), jG = () => 10 ** ((-rnd() * SPREAD_DB) / 20);
@@ -208,46 +208,47 @@ const tCue = (src, g, end) => {
   if (cereRec) { const e = { src, g, end }; crN.add(e); src.onended = () => crN.delete(e); }
   else if (steamRec) { const e = { src, g, end }; stN.add(e); src.onended = () => stN.delete(e); }
 };
-// Where a cue's gain node goes: sB, through a panner when the cue has a position, plus an optional reverb send.
+// Where a cue's gain node goes: optional distant-rival low-pass before sB/panner and reverb send (local cues and alerts stay direct).
 function route(g, send) {
-  let out = sB;
+  let x = g, out = sB;
+  if (cueLP) { const f = bf(); f.type = LP; f.frequency.value = cueLP; f.Q.value = 0.7; g.connect(f); x = f; }
   if (cuePan && ctx.createStereoPanner) { const p = spn(); p.pan.value = mx(-0.7, mn(0.7, cuePan)); p.connect(sB); out = p; }
-  g.connect(out);
-  if (send && rev) { const s = gn(); s.gain.value = send; g.connect(s); s.connect(rev); }
+  x.connect(out);
+  if (send && rev) { const s = gn(); s.gain.value = send; x.connect(s); s.connect(rev); }
 }
 // det: cents; adds two more oscillators at +/-det. formants: [Hz, Hz], two parallel band-passes (a voice). rev: reverb send.
-function T(freq, dur, vol = 0.2, type = SQ, at = 0, slide = 0, filter = 0, det = 0, send = 0, attack = 0.005, formants = null) {
+function T(fr, d, v = 0.2, tp = SQ, at = 0, sl = 0, fl = 0, dt = 0, sd = 0, ak = 0.005, fm = null) {
   if (!ctx) return;
-  vol *= cueG * jG(); freq *= cueF; at += cueAt;
-  const t = ct() + at, g = gn(), n = det ? 3 : 1;
+  v *= cueG * jG(); fr *= cueF; at += cueAt;
+  const t = ct() + at, g = gn(), n = dt ? 3 : 1;
   // a gain node starts at 1: until its first event the source may be heard for a sample (a click)
   g.gain.value = 0.0001;
-  sv(g.gain, 0.0001, t); er(g.gain, mx(0.0002, vol / sqrt(n)), t + attack); er(g.gain, 0.0001, t + dur);
-  let sink = g;
-  if (formants) {
-    sink = gn();
-    for (const f of formants) { const b = bf(); b.type = BP; b.frequency.value = f; b.Q.value = 3; sink.connect(b); b.connect(g); }
-  } else if (filter) { sink = bf(); sink.type = LP; sink.frequency.value = filter; sink.connect(g); }
+  sv(g.gain, 0.0001, t); er(g.gain, mx(0.0002, v / sqrt(n)), t + ak); er(g.gain, 0.0001, t + d);
+  let sk = g;
+  if (fm) {
+    sk = gn();
+    for (const f of fm) { const b = bf(); b.type = BP; b.frequency.value = f; b.Q.value = 3; sk.connect(b); b.connect(g); }
+  } else if (fl) { sk = bf(); sk.type = LP; sk.frequency.value = fl; sk.connect(g); }
   for (let i = 0; i < n; i++) {
     const o = os();
-    o.type = type; sv(o.frequency, freq, t); if (det) o.detune.value = [0, -det, det][i];
-    if (slide) er(o.frequency, mx(30, freq * slide), t + dur);
-    o.connect(sink); o.start(t); o.stop(t + dur + 0.02); tCue(o, g, t + dur + 0.02);
+    o.type = tp; sv(o.frequency, fr, t); if (dt) o.detune.value = [0, -dt, dt][i];
+    if (sl) er(o.frequency, mx(30, fr * sl), t + d);
+    o.connect(sk); o.start(t); o.stop(t + d + 0.02); tCue(o, g, t + d + 0.02);
   }
-  route(g, send);
+  route(g, sd);
 }
-function N(dur, vol = 0.2, freq = 1200, q = 1, sweep = 0, at = 0, type = BP, send = 0, atk = 0.01) {
+function N(d, v = 0.2, fr = 1200, q = 1, sw = 0, at = 0, tp = BP, sd = 0, ak = 0.01) {
   if (!ctx) return;
-  vol *= cueG * jG(); at += cueAt;
+  v *= cueG * jG(); at += cueAt;
   const t = ct() + at, s = bs(), f = bf(), g = gn();
   // see T()
   g.gain.value = 0.0001;
   s.buffer = nB; s.loop = true;
-  f.type = type; sv(f.frequency, freq, t); f.Q.value = q;
-  if (sweep) er(f.frequency, mx(40, freq * sweep), t + dur);
-  sv(g.gain, 0.0001, t); er(g.gain, vol, t + atk); er(g.gain, 0.0001, t + dur);
-  s.connect(f); f.connect(g); route(g, send);
-  s.start(t, rnd()); s.stop(t + dur + 0.02); tCue(s, g, t + dur + 0.02);
+  f.type = tp; sv(f.frequency, fr, t); f.Q.value = q;
+  if (sw) er(f.frequency, mx(40, fr * sw), t + d);
+  sv(g.gain, 0.0001, t); er(g.gain, v, t + ak); er(g.gain, 0.0001, t + d);
+  s.connect(f); f.connect(g); route(g, sd);
+  s.start(t, rnd()); s.stop(t + d + 0.02); tCue(s, g, t + d + 0.02);
 }
 // Molded-stud dry contact (3-4 ms attack, short filtered noise click + damped 400-1400 Hz triangle body, zero reverb send).
 const stud = (f, d, v, ch, at = 0, sl = 0.9, lp = 2000, ov = 0) => {
@@ -366,13 +367,13 @@ export const SFX = {
   // over the edge: a falling whistle and a small splash
   fall() { T(760, 0.55, 0.1, TR, 0, 0.3, 0, 8, 0.15); N(0.22, 0.06, 1500, 0.8, 0.4, 0.45, BP, 0.2); },
 };
-// pos: { pan, gain } puts the cue somewhere in the stereo field and quieter (a rival's cue); null for the player's own.
+// pos: { pan, gain, lp } puts the cue somewhere in the stereo field, quieter and gently low-passed (a rival's cue); null for the player's own.
 function pCue(name, pos, ...a) {
-  cueG = (CUE_TRIM[name] ?? 1) * (pos ? pos.gain : 1); cuePan = pos ? pos.pan : 0; cueF = jF();
+  cueG = (CUE_TRIM[name] ?? 1) * (pos ? pos.gain : 1); cuePan = pos ? pos.pan : 0; cueF = jF(); cueLP = pos?.lp || 0;
   const prevC = cereRec, prevS = steamRec;
   if (!offline && CERE_CUES.has(name)) cereRec = true;
   if (name === 'steam' && !pos) steamRec = true;
-  try { SFX[name](...a); } finally { cereRec = prevC; steamRec = prevS; cueG = 1; cuePan = 0; cueF = 1; }
+  try { SFX[name](...a); } finally { cereRec = prevC; steamRec = prevS; cueG = 1; cuePan = 0; cueF = 1; cueLP = 0; }
 }
 // cueN counts every cue ever played; cues keeps only the last 24, so a test counts events by cueN
 function lCue(name, pos, a) { S.cueN++; S.cues.push(name + (a.length && a[0] !== undefined ? ':' + a.map(String).join(',') : '') + (pos ? '@' + pos.pan.toFixed(2) + '*' + pos.gain.toFixed(2) : '')); if (S.cues.length > 24) S.cues.shift(); }
@@ -481,13 +482,15 @@ export function tubLoop(k, dt, active) {
 // panned to the side of the screen they are on, pulsing faster when they are quicker. Their item hits, bumps and
 // falls play as the ordinary cues, quieter and panned. A rival going by within 4 m gets a swish.
 // m
-const RIVAL_VOICES = 3, RIVAL_RANGE = 25, EVENT_RANGE = 30;
+const RV = 3, RR = 25, ER = 30;
 // voice level at 0 m and full speed (output peak is measured by audioRender)
-const RIVAL_LEVEL = 0.16;
+const RL = 0.16;
 // a rival's cue at 0 m, against the same cue for the player
-const RIVAL_CUE_GAIN = 0.8;
+const RG = 0.8;
 const MAX_PAN = 0.7;
-const fo = (dist, range) => c01(1 - dist / range) ** 1.5;
+const fo = (d, rg) => c01(1 - d / rg) ** 1.5;
+// Close rival footsteps stay at warm 520 Hz (CD-WF4-06) and soften gently with distance; rival events roll off upper detail before reverb.
+const rvLP = (d) => 520 * 0.35 ** c01(d / RR), evLP = (d) => 7200 * 0.125 ** c01(d / ER);
 let rV = null, lsn = { rx: 1, rz: 0 };
 const rInfo = { voices: [], passes: 0 }, lastRel = new Map(), lastPass = new Map();
 export const USE_CUE = { duck: 'quack', soap: 'soap', bomb: 'bomb', loofah: 'loofah', towel: 'snap', jet: 'steam', jet3: 'steam', blaster: 'blaster', bubble: 'bubble', hose: 'hose' };
@@ -499,31 +502,31 @@ export function useCue(e) {
 const RIVAL_CUE = { wall: 'bump', bump: 'bump', fumble: 'hit', blocked: 'block', pickup: 'pickup', boost: 'boost', fall: 'splash' };
 // where the camera's right-hand side points on the ground, set every frame
 export function setListener(rx, rz) { const n = hypot(rx, rz) || 1; lsn = { rx: rx / n, rz: rz / n }; }
-function spAt(me, k, range) {
+function spAt(me, k, rg) {
   const dx = k.x - me.x, dz = k.z - me.z, dist = hypot(dx, dz);
-  return { dx, dz, dist, pan: dist < 0.01 ? 0 : mx(-MAX_PAN, mn(MAX_PAN, MAX_PAN * ((dx * lsn.rx + dz * lsn.rz) / dist))), gain: fo(dist, range) };
+  return { dx, dz, dist, pan: dist < 0.01 ? 0 : mx(-MAX_PAN, mn(MAX_PAN, MAX_PAN * ((dx * lsn.rx + dz * lsn.rz) / dist))), gain: fo(dist, rg) };
 }
 function mkRV() {
-  return Array.from({ length: RIVAL_VOICES }, () => {
+  return Array.from({ length: RV }, () => {
     const n = bs(), f = bf(), amp = gn(), lfo = os(), lg = gn(), pan = spn();
     n.buffer = nB; n.loop = true; f.type = LP; f.frequency.value = 520; f.Q.value = 0.9; amp.gain.value = 0; lfo.frequency.value = 4; lg.gain.value = 0;
     n.connect(f); f.connect(amp); lfo.connect(lg); lg.connect(amp.gain); amp.connect(pan); pan.connect(sB); n.start(0, rnd()); lfo.start();
-    return { id: -1, amp, lfo, lg, pan, hz: 0 };
+    return { id: -1, f, amp, lfo, lg, pan, hz: 520 };
   });
 }
 // list: [{ id, dist, pan, speed }] nearest first. Each voice keeps following the rival it started with.
-function rUpd(list, when, record) {
+function rUpd(list, w, rec) {
   if (!rV) rV = mkRV();
-  const take = list.slice(0, RIVAL_VOICES), free = rV.filter((v) => !take.some((r) => r.id === v.id));
+  const take = list.slice(0, RV), free = rV.filter((v) => !take.some((r) => r.id === v.id));
   for (const v of rV) if (!take.some((r) => r.id === v.id)) v.id = -1;
-  for (const r of take) { let v = rV.find((x) => x.id === r.id); if (!v) { v = free.shift(); v.id = r.id; sv(v.pan.pan, r.pan, when); } r.v = v; }
+  for (const r of take) { let v = rV.find((x) => x.id === r.id); if (!v) { v = free.shift(); v.id = r.id; sv(v.pan.pan, r.pan, w); sv(v.f.frequency, rvLP(r.dist), w); } r.v = v; }
   for (const v of rV) {
-    const r = take.find((x) => x.v === v), g = r ? RIVAL_LEVEL * fo(r.dist, RIVAL_RANGE) * c01(r.speed / 16) : 0;
-    st(v.amp.gain, g, when, 0.08); st(v.lg.gain, g * 0.8, when, 0.08);
-    if (r) { st(v.lfo.frequency, 2.5 + r.speed * 0.28, when, 0.15); st(v.pan.pan, r.pan, when, 0.08); }
-    v.g = g; v.p = r ? r.pan : 0;
+    const r = take.find((x) => x.v === v), g = r ? RL * fo(r.dist, RR) * c01(r.speed / 16) : 0, hz = r ? rvLP(r.dist) : 0;
+    st(v.amp.gain, g, w, 0.08); st(v.lg.gain, g * 0.8, w, 0.08);
+    if (r) { st(v.lfo.frequency, 2.5 + r.speed * 0.28, w, 0.15); st(v.pan.pan, r.pan, w, 0.08); st(v.f.frequency, hz, w, 0.08); }
+    v.g = g; v.p = r ? r.pan : 0; v.hz = hz;
   }
-  if (record) rInfo.voices = rV.filter((v) => v.id >= 0).map((v) => ({ id: v.id, pan: +v.p.toFixed(3), gain: +v.g.toFixed(4) }));
+  if (rec) rInfo.voices = rV.filter((v) => v.id >= 0).map((v) => ({ id: v.id, pan: +v.p.toFixed(3), gain: +v.g.toFixed(4), hz: rndN(v.hz) }));
 }
 // every frame of a race: rivals = all karts; `me` is the player's tub, or null when nothing should be heard
 export function rivalLoop(me, karts, active, dt) {
@@ -533,9 +536,9 @@ export function rivalLoop(me, karts, active, dt) {
     const fx = M.sin(me.yaw), fz = M.cos(me.yaw);
     for (const k of karts) {
       if (k === me) continue;
-      const sp = spAt(me, k, RIVAL_RANGE), rel = sp.dx * fx + sp.dz * fz, prev = lastRel.get(k.id);
+      const sp = spAt(me, k, RR), rel = sp.dx * fx + sp.dz * fz, prev = lastRel.get(k.id);
       lastRel.set(k.id, rel);
-      if (sp.dist < RIVAL_RANGE) list.push({ id: k.id, dist: sp.dist, pan: sp.pan, speed: abs(k.vf) });
+      if (sp.dist < RR) list.push({ id: k.id, dist: sp.dist, pan: sp.pan, speed: abs(k.vf) });
       // passing: it crossed the player's side-line within 4 m, fast enough to be a pass and not a wobble
       if (prev !== undefined && sp.dist < 4 && M.sign(prev) !== M.sign(rel) && abs(rel - prev) / mx(dt, 1e-3) >= 1.5 && (rPassT - (lastPass.get(k.id) ?? -9)) > 1.2) {
         lastPass.set(k.id, rPassT); rInfo.passes++;
@@ -557,7 +560,7 @@ export function rivalEvent(me, k, e, time) {
   if (!ctx || !S.on || xHd()) return;
   const name = e.type === 'use' ? useCue(e) : RIVAL_CUE[e.type];
   if (!name || (e.type === 'wall' && !(e.v > 4))) return;
-  const sp = spAt(me, k, EVENT_RANGE), near = { pickup: 14, boost: 22 }[e.type] ?? EVENT_RANGE;
+  const sp = spAt(me, k, ER), near = { pickup: 14, boost: 22 }[e.type] ?? ER;
   if (sp.gain < 0.05 || sp.dist > near) return;
   // the player's own bump already sounds; both karts of a pair report it
   if (e.type === 'bump') {
@@ -565,7 +568,7 @@ export function rivalEvent(me, k, e, time) {
     lastRB = { t: time, x: k.x, z: k.z };
   }
   const a = e.type === 'wall' || e.type === 'bump' ? [e.v] : e.type === 'boost' ? [e.kind] : [];
-  const pos = { pan: sp.pan, gain: sp.gain * RIVAL_CUE_GAIN };
+  const pos = { pan: sp.pan, gain: sp.gain * RG, lp: evLP(sp.dist) };
   pCue(name, pos, ...a); lCue(name, pos, a);
 }
 let lastRB = null;
@@ -614,25 +617,25 @@ export function stopTheme() { S.theme = null; if (kit) kit.music.stop(); }
 // Never touches the live context or the settings: it builds the same bus tree on an OfflineAudioContext.
 // peak, rms: linear 0..1 (peakDb, rmsDb in dBFS). longestSilence: seconds in a row below -60 dBFS. stereo: side
 // level over mid level. balance: -1 all left to +1 all right. secs: RMS of each second. wav: base64 16-bit WAV when asked. (After hsg audio kit.)
-async function mAud(build, seconds, o = {}) {
-  const rate = o.rate || 22050, OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  const oc = new OC(2, M.ceil(rate * seconds), rate), made = build(oc, oc.destination);
-  const buf = await oc.startRendering(), L = buf.getChannelData(0), R = buf.getChannelData(1), n = L.length;
-  let peak = 0, peakAt = 0, eL = 0, eR = 0, mid = 0, side = 0, run = 0, longest = 0; const secs = [];
-  for (let s = 0; s * rate < n; s++) {
-    const end = mn(n, (s + 1) * rate); let e = 0;
-    for (let i = s * rate; i < end; i++) { const a = (L[i] + R[i]) / 2, d = (L[i] - R[i]) / 2, p = mx(abs(L[i]), abs(R[i])); if (p > peak) { peak = p; peakAt = i; } e += a * a; side += d * d; eL += L[i] * L[i]; eR += R[i] * R[i]; }
-    mid += e; const r = sqrt(e / (end - s * rate)); secs.push(+r.toFixed(5));
-    if (r < 0.001) { run++; longest = mx(longest, run); } else run = 0;
+async function mAud(bld, sec, o = {}) {
+  const sr = o.rate || 22050, OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const oc = new OC(2, M.ceil(sr * sec), sr), md = bld(oc, oc.destination);
+  const bf0 = await oc.startRendering(), L = bf0.getChannelData(0), R = bf0.getChannelData(1), n = L.length;
+  let pk = 0, pAt = 0, eL = 0, eR = 0, mid = 0, sd = 0, run = 0, lng = 0; const secs = [];
+  for (let s = 0; s * sr < n; s++) {
+    const end = mn(n, (s + 1) * sr); let e = 0;
+    for (let i = s * sr; i < end; i++) { const a = (L[i] + R[i]) / 2, d = (L[i] - R[i]) / 2, p = mx(abs(L[i]), abs(R[i])); if (p > pk) { pk = p; pAt = i; } e += a * a; sd += d * d; eL += L[i] * L[i]; eR += R[i] * R[i]; }
+    mid += e; const r = sqrt(e / (end - s * sr)); secs.push(+r.toFixed(5));
+    if (r < 0.001) { run++; lng = mx(lng, run); } else run = 0;
   }
   const rms = sqrt(mid / n), db = (x) => +(20 * M.log10(mx(x, 1e-9))).toFixed(1), sR = sqrt(eR), sL = sqrt(eL);
-  const res = { seconds, peakAt: +(peakAt / rate).toFixed(3), peak: +peak.toFixed(4), rms: +rms.toFixed(4), peakDb: db(peak), rmsDb: db(rms), longestSilence: longest, stereo: +(sqrt(side / n) / (rms || 1)).toFixed(3), balance: +((sR - sL) / (sL + sR || 1)).toFixed(3), secs, built: typeof made === 'function' ? made() : made };
+  const res = { seconds: sec, peakAt: +(pAt / sr).toFixed(3), peak: +pk.toFixed(4), rms: +rms.toFixed(4), peakDb: db(pk), rmsDb: db(rms), longestSilence: lng, stereo: +(sqrt(sd / n) / (rms || 1)).toFixed(3), balance: +((sR - sL) / (sL + sR || 1)).toFixed(3), secs, built: typeof md === 'function' ? md() : md };
   if (o.wav) {
-    const bytes = new Uint8Array(44 + n * 4), v = new DataView(bytes.buffer), str = (at, t) => { for (let i = 0; i < t.length; i++) bytes[at + i] = t.charCodeAt(i); };
+    const by = new Uint8Array(44 + n * 4), v = new DataView(by.buffer), str = (at, t) => { for (let i = 0; i < t.length; i++) by[at + i] = t.charCodeAt(i); };
     const u32 = (k, x) => v.setUint32(k, x, true), u16 = (k, x) => v.setUint16(k, x, true), cl = (x) => mx(-1, mn(1, x)) * 32767;
-    str(0, 'RIFF'); u32(4, 36 + n * 4); str(8, 'WAVEfmt '); u32(16, 16); u16(20, 1); u16(22, 2); u32(24, rate); u32(28, rate * 4); u16(32, 4); u16(34, 16); str(36, 'data'); u32(40, n * 4);
+    str(0, 'RIFF'); u32(4, 36 + n * 4); str(8, 'WAVEfmt '); u32(16, 16); u16(20, 1); u16(22, 2); u32(24, sr); u32(28, sr * 4); u16(32, 4); u16(34, 16); str(36, 'data'); u32(40, n * 4);
     for (let i = 0; i < n; i++) { v.setInt16(44 + i * 4, cl(L[i]), true); v.setInt16(46 + i * 4, cl(R[i]), true); }
-    let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); res.wav = btoa(bin);
+    let bin = ''; for (let i = 0; i < by.length; i += 0x8000) bin += String.fromCharCode.apply(null, by.subarray(i, i + 0x8000)); res.wav = btoa(bin);
   }
   return res;
 }
@@ -640,49 +643,53 @@ export function audioList() { return { music: musicNames(), ambience: Object.key
 // name: a music piece ('rag'), an ambience scene ('town'), 'mix:<piece>' or 'cue:<name>' (args for the cue in `args`).
 // For a piece args[0] is the intensity (0 to 1, default 0); for a scene args[0] is the crowd and wind level (default 0.5).
 // `vol` is the Volume setting to render at (the shipped one unless a test asks for another, such as 1 for the maximum).
-export function audioRender(name, seconds = 10, wantWav = false, args = [], vol = SHIP_VOL) {
-  const T0 = 0.05, LOUD = [['finish', 2], ['hit', 2.3], ['go', 2.4], ['boost', 2.5], ['bump', 2.6], ['pickup', 2.7]];
-  const build = (oc) => withContext(oc, vol, () => {
-    // 'cue:swish@-0.7' is panned left
-    if (name.startsWith('cue:')) { const [c, pan] = name.slice(4).split('@'); pCue(c, pan ? { pan: +pan, gain: 1 } : null, ...args); return null; }
+export function audioRender(nm, sec = 10, wav = false, args = [], vol = SHIP_VOL) {
+  const T0 = 0.05, LOUD = [['finish', 2], ['hit', 2.3], ['go', 2.4], ['boost', 2.5], ['bump', 2.6], ['pickup', 2.7]], sw = (p) => nm.startsWith(p);
+  const bld = (oc) => withContext(oc, vol, () => {
+    // 'cue:swish@-0.7' is panned left; 'cue:splash@-0.7:12' is a rival event at 12 m
+    if (sw('cue:')) {
+      const [c, p] = nm.slice(4).split('@'), [pan, d] = p ? p.split(':') : [], g = d != null ? fo(+d, ER) : 1;
+      if (d == null || (g >= 0.05 && +d <= ER)) pCue(c, p ? { pan: +pan, gain: d != null ? g * RG : 1, lp: d != null ? evLP(+d) : 0 } : null, ...args);
+      return null;
+    }
     // a slide held for the whole render: the charge climbs from 0 to just past Hot
-    if (name === 'loop:slide') {
+    if (nm === 'loop:slide') {
       const track = [];
-      for (let t = 0; t < seconds; t += 0.05) { const k = { drift: 1, state: 'run', air: false, vf: 15, charge: (t / seconds) * HOT_T * 1.05 }; sUpd(k, true, t, false); track.push([+t.toFixed(2), +(k.charge / HOT_T).toFixed(3), rndN(SLIDE_HZ * 2 ** (SLIDE_OCT * c01(k.charge / HOT_T)))]); }
+      for (let t = 0; t < sec; t += 0.05) { const k = { drift: 1, state: 'run', air: false, vf: 15, charge: (t / sec) * HOT_T * 1.05 }; sUpd(k, true, t, false); track.push([+t.toFixed(2), +(k.charge / HOT_T).toFixed(3), rndN(SLIDE_HZ * 2 ** (SLIDE_OCT * c01(k.charge / HOT_T)))]); }
       return { track };
     }
     // the boost and water voices held for the whole render; args[0] is the kart's state: { vf, boostT, air, gal, cap, spillFx }
-    if (name === 'loop:tub') {
+    if (nm === 'loop:tub') {
       const a = { vf: 15, boostT: 0, air: false, gal: 30, cap: 42, spillFx: 0, ...(args[0] || {}) };
       tUpd({ state: 'run', vf: a.vf, boostT: a.boostT, air: a.air, water: { gal: a.gal, cap: a.cap, spillFx: a.spillFx } }, true, 0, false);
       return null;
     }
     // one rival held at a pan and a distance, running: 'loop:rivals:-0.7:8'
-    if (name.startsWith('loop:rivals:')) {
-      const [, , pan, dist] = name.split(':'); rUpd([{ id: 1, dist: +dist, pan: +pan, speed: 18 }], 0, false);
+    if (sw('loop:rivals:')) {
+      const [, , pan, dist] = nm.split(':'); rUpd([{ id: 1, dist: +dist, pan: +pan, speed: 18 }], 0, false);
       return null;
     }
-    const k = newKit(ctx), level = args[0];
+    const k = newKit(ctx), lv = args[0];
     // the busiest moment: a tune and the town crowd at full level, with the loudest cues stacked on them
-    if (name.startsWith('mix:')) {
-      const piece = name.slice(4); if (!SCORES[piece]) throw new Error('no such piece: ' + piece);
-      k.music.intensity(level ?? 1); k.music.play(SCORES[piece], { at: T0, fade: 0.02 }); k.amb.play(SCENES.town, { at: T0, fade: 0.02 }); k.amb.set('crowd', 1, 0.01);
-      k.scheduleUntil(seconds + 0.2);
+    if (sw('mix:')) {
+      const pc = nm.slice(4); if (!SCORES[pc]) throw new Error('no such piece: ' + pc);
+      k.music.intensity(lv ?? 1); k.music.play(SCORES[pc], { at: T0, fade: 0.02 }); k.amb.play(SCENES.town, { at: T0, fade: 0.02 }); k.amb.set('crowd', 1, 0.01);
+      k.scheduleUntil(sec + 0.2);
       const list = (args[2] ? args[1] || [] : args[1] ? LOUD.concat(args[1]) : LOUD).slice().sort((a, b) => a[1] - b[1]);
       for (const [c, t, ...ca] of list) { const d = DUCKS[c]; if (d) k.music.duck(DUCK_DB, DUCK_MS * d, t); cueAt = t; try { pCue(c, null, ...ca); } finally { cueAt = 0; } }
       return () => k.music.info();
     }
     // a piece by itself
-    if (SCORES[name]) {
-      k.music.intensity(level ?? 0); k.music.play(SCORES[name], { at: T0, fade: 0.02 }); k.scheduleUntil(seconds + 0.2);
-      return () => { const i = k.music.info(); return { ...i, formSeconds: +((i.formBars * 240) / (SCORES[name].bpm * (1 + 0.08 * (level ?? 0)))).toFixed(1) }; };
+    if (SCORES[nm]) {
+      k.music.intensity(lv ?? 0); k.music.play(SCORES[nm], { at: T0, fade: 0.02 }); k.scheduleUntil(sec + 0.2);
+      return () => { const i = k.music.info(); return { ...i, formSeconds: +((i.formBars * 240) / (SCORES[nm].bpm * (1 + 0.08 * (lv ?? 0)))).toFixed(1) }; };
     }
     // an ambience scene by itself, with the crowd and wind beds held at one level
-    if (SCENES[name]) {
-      k.amb.set('crowd', level ?? 0.5, 0.01); k.amb.set('wind', level ?? 0.5, 0.01); k.amb.play(SCENES[name], { at: T0, fade: 0.02 }); k.scheduleUntil(seconds + 0.2);
+    if (SCENES[nm]) {
+      k.amb.set('crowd', lv ?? 0.5, 0.01); k.amb.set('wind', lv ?? 0.5, 0.01); k.amb.play(SCENES[nm], { at: T0, fade: 0.02 }); k.scheduleUntil(sec + 0.2);
       return null;
     }
-    throw new Error('no such piece or scene: ' + name);
+    throw new Error('no such piece or scene: ' + nm);
   });
-  return mAud(build, seconds, { wav: wantWav });
+  return mAud(bld, sec, { wav });
 }
