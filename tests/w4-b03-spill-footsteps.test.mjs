@@ -306,18 +306,22 @@ export const tests = [
         k.vf = 14; k.water.spillFx = 0.8;
         window.__game.act('audioFrame', 1 / 60);
       });
-      const beforeRealPause = (await t.state()).audio.tub.spills;
       if (t.viewport === 'mobile') await t.page.locator('#t-pause').click();
       else await t.page.keyboard.press('Escape');
       await t.page.waitForFunction(() => window.__game.getState().screen === 'pause' && window.__game.getState().audio.muffled === true, null, { timeout: 5000 });
+      const atPauseStart = await t.page.evaluate(() => {
+        const k = window.TR_APP.App.race.karts[window.TR_APP.App.race.player];
+        k.water.spillFx = 0.85;
+        return window.__game.getState().audio.tub.spills;
+      });
       await t.waitFrames(6);
       const duringRealPause = (await t.state()).audio.tub.spills;
-      t.equal(duringRealPause, beforeRealPause, 'real UI Pause emits zero spills');
+      t.equal(duringRealPause, atPauseStart, 'real UI Pause emits zero spills');
       await t.page.locator('[data-act="resume"]').click();
       await t.page.waitForFunction(() => window.__game.getState().resumeHold > 0 && window.__game.getState().audio.muffled === true, null, { timeout: 5000 });
       await t.waitFrames(4);
       const duringResumeHold = (await t.state()).audio.tub.spills;
-      t.equal(duringResumeHold, beforeRealPause, '3-2-1 Resume hold emits zero catch-up spills');
+      t.equal(duringResumeHold, atPauseStart, '3-2-1 Resume hold emits zero catch-up spills');
     },
   },
 ];
