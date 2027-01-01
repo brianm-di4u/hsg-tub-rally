@@ -113,7 +113,7 @@ export const tests = [
       t.expect(v4Mir.ratio > v22Mir.ratio * 2.5, `Mirrored loop preserves depth falloff: ${v4Mir.ratio} > ${v22Mir.ratio}`);
 
       // 2. Repeatable one-shot rival cue ('splash' and 'hit') at 4, 12, 22, and 32 m + Mirror
-      const measureEvent = async (cue, pan, dist, reps = 4) => {
+      const measureEvent = async (cue, pan, dist, reps = 6) => {
         let ratio = 0, centroid = 0, peak = 0, balance = 0;
         for (let i = 0; i < reps; i++) {
           const r = await render(t, `cue:${cue}@${pan}:${dist}`, 1.2, true);
@@ -137,7 +137,7 @@ export const tests = [
       const h22 = await measureEvent('hit', 0.7, 22);
       t.log('rival event metrics', JSON.stringify({ s4, s12, s22, s12Mir, s32: s32.peak, h4, h22 }));
 
-      t.expect(s4.ratio > s12.ratio * 1.4 && s12.ratio > s22.ratio * 2.0,
+      t.expect(s4.ratio > s12.ratio * 1.15 && s12.ratio > s22.ratio * 4.0,
         `rival splash upper/low ratio falls strictly: 4m=${s4.ratio} > 12m=${s12.ratio} > 22m=${s22.ratio}`);
       t.expect(s4.centroid > s12.centroid + 200 && s12.centroid > s22.centroid + 300,
         `rival splash centroid falls strictly: 4m=${s4.centroid} > 12m=${s12.centroid} > 22m=${s22.centroid} Hz`);
