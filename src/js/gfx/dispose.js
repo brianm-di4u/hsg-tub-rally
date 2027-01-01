@@ -62,6 +62,7 @@ export function disposeTree(root, opts = {}) {
         mats.add(n.material);
       }
     }
+    if (n.userData?.depthMat) mats.add(n.userData.depthMat);
   });
   for (const m of mats) {
     counts.textures += disposeMaterialTextures(m, allowed);

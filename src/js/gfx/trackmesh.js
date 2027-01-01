@@ -523,7 +523,7 @@ export function buildTrackWorld(THREE, track, env = {}) {
     });
   }
   // trees and crowds: brick-built and instanced (the painted billboards remain only for kinds without a model)
-  const flora = buildBrickFlora(THREE, boards, track, { fansPerBoard: env.boards < 1 ? 4 : 6, supportAt }).concat(buildGroundDressing(THREE, dress));
+  const flora = buildBrickFlora(THREE, boards, track, { fansPerBoard: env.boards < 1 ? 4 : 6, supportAt, shadowCrowd: !!env.shadowCrowd }).concat(buildGroundDressing(THREE, dress));
   flora.forEach((m) => { tagOwner(m.mesh.geometry, OWNERS.SCENE); tagOwner(m.mesh.material, OWNERS.SCENE); group.add(m.mesh); tris += m.tris; draws++; });
   const rest = Object.fromEntries(Object.entries(boards).filter(([k]) => !['oak', 'magnolia', 'pine', 'crowd'].includes(k)));
   const bb = buildBillboards(THREE, rest);

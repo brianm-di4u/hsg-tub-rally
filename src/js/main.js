@@ -412,7 +412,7 @@ function errUI(f, d, retry) {
 }
 
 function courseEnv(json, tier) {
-  const tr = TIERS[tier] || TIERS.medium, env = { ...(json?.env || {}), boards: tr.boards, kit: tier !== 'low' };
+  const tr = TIERS[tier] || TIERS.medium, env = { ...(json?.env || {}), boards: tr.boards, kit: tier !== 'low', shadowCrowd: !!tr.shadowCrowd };
   const f = env.fog || [90, 330];
   env.fog = [min(f[0], tr.fogFar * 0.4), min(f[1], tr.fogFar)];
   return env;

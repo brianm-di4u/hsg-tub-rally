@@ -4,6 +4,7 @@
 // skin colour; about half of them cheer (arms swung in the vertex shader, brickmat.js CHEER).
 import { Geo, hex } from './geom.js';
 import { worldMat, PAL } from './brickmat.js';
+import { crowdDepthMat } from './shadows.js';
 
 function hash(i, s = 0) { let h = (i * 374761393 + s * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 // vertex colours the instance replaces (brickmat INST_SLOTS)
@@ -219,6 +220,7 @@ export function buildBrickFlora(THREE, boards, track, opts = {}) {
     geo.setAttribute('iSkin', new THREE.InstancedBufferAttribute(skin, 3));
     geo.setAttribute('iPhase', new THREE.InstancedBufferAttribute(phase, 1));
     mesh.name = 'crowd'; mesh.userData.caster = true;
+    if (opts.shadowCrowd) mesh.userData.depthMat = crowdDepthMat(THREE, mesh.material.uniforms.uTime);
     out.push({ mesh, count: n, tris: geo.attributes.position.count / 3 * n });
     if (barrier.count) {
       const bm = new THREE.Mesh(barrier.build(THREE), worldMat({ gloss: 0.64 }));

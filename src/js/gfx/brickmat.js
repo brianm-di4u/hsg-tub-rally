@@ -482,44 +482,31 @@ function base(opts, vertMain, extraV = '', extraUniforms = {}, extraF = '') {
 // Instanced brick props (trees, crowds; bricktrees.js) colour some vertices per instance: a vertex coloured pure
 // white takes the instance colour (canopy, shirt), pure magenta takes the instance's iSkin. With `cheer`, vertices
 // with aPart 1/2 (arms) swing up around the shoulder in time, each instance on its own phase.
-const INST_V = `
-  #ifdef INST_SLOTS
-    attribute vec3 iSkin;
-  #endif
-  #ifdef CHEER
-    attribute float aPart; attribute float iPhase; attribute float iBoost;
-  #endif`;
-const INST_MAIN = `
-    vec3 pos = position, nrm = normal;
-    #ifdef CHEER
-      if (aPart > 0.5) {
-        float side = aPart > 1.5 ? -1.0 : 1.0;
-        float up = mix(0.25 * sin(uTime * 2.0 + iPhase * 9.0), 2.5 * (0.55 + 0.45 * sin(uTime * 7.0 + iPhase * 6.2831)), iPhase > 0.5 ? 1.0 : iBoost);
-        vec3 piv = vec3(0.24 * side, 1.02, 0.0);
-        float c = cos(up), s = sin(up);
-        vec3 q = pos - piv;
-        pos = piv + vec3(q.x, q.y * c + q.z * s, -q.y * s + q.z * c);
-        nrm = vec3(nrm.x, nrm.y * c + nrm.z * s, -nrm.y * s + nrm.z * c);
-      }
-    #endif
-    vColor = color;
-    #if defined(NEAR_FADE) && defined(USE_INSTANCING)
-      // whole trees step aside (all but at once, so no half-faded tree lingers) when their canopy is within ~8 m of the camera or
-      // in the sightline from the camera to the player's tub, so no half-faded slab hangs in front of the view
-      { vec3 io = (modelMatrix * instanceMatrix * vec4(0.0, 3.0, 0.0, 1.0)).xyz;
-        vec3 a = cameraPosition, ab = uFocus + vec3(0.0, 1.0, 0.0) - a;
-        float t = clamp(dot(io - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
-        float corridor = mix(1.0, smoothstep(0.8, 1.1, length((io - (a + ab * t)).xz) - length(instanceMatrix[0].xyz) * 2.0 - t * length(ab.xz) * 0.22), step(0.02, t) * (1.0 - step(0.97, t)));
-        float reach = length(instanceMatrix[0].xyz) * 2.7; // canopy radius at this tree's scale
-        vNear = smoothstep(7.8, 8.1, length((io - a).xz) - reach) * corridor; }
-    #endif
-    #ifdef FOOT_AO
-      vFootY = pos.y;
-    #endif
-    #if defined(INST_SLOTS) && defined(USE_INSTANCING_COLOR)
-      if (color.r > 0.99 && color.g > 0.99 && color.b > 0.99) vColor = instanceColor;
-      else if (color.r > 0.99 && color.g < 0.01 && color.b > 0.99) vColor = iSkin;
-    #endif`;
+export const CHEER_VS_DECL = `attribute float aPart;attribute float iPhase;attribute float iBoost;`;
+export const cheerVsBody = (n) => `if(aPart>0.5){float sd=aPart>1.5?-1.0:1.0,up=mix(0.25*sin(uTime*2.0+iPhase*9.0),2.5*(0.55+0.45*sin(uTime*7.0+iPhase*6.2831)),iPhase>0.5?1.0:iBoost),c=cos(up),s=sin(up);vec3 pv=vec3(0.24*sd,1.02,0.0),q=pos-pv;pos=pv+vec3(q.x,q.y*c+q.z*s,-q.y*s+q.z*c);${n ? 'nrm=vec3(nrm.x,nrm.y*c+nrm.z*s,-nrm.y*s+nrm.z*c);' : ''}}`;
+const INST_V = `#ifdef INST_SLOTS
+attribute vec3 iSkin;
+#endif
+#ifdef CHEER
+${CHEER_VS_DECL}
+#endif`;
+// NEAR_FADE on instanced trees: whole trees step aside (all but at once, so no half-faded tree lingers) when their
+// canopy (reach = scale * 2.7) is within ~8 m of the camera or in the sightline from the camera to the player's tub.
+const INST_MAIN = `vec3 pos=position,nrm=normal;
+#ifdef CHEER
+${cheerVsBody(true)}
+#endif
+vColor=color;
+#if defined(NEAR_FADE) && defined(USE_INSTANCING)
+{vec3 io=(modelMatrix*instanceMatrix*vec4(0.0,3.0,0.0,1.0)).xyz,a=cameraPosition,ab=uFocus+vec3(0.0,1.0,0.0)-a;float t=clamp(dot(io-a,ab)/max(dot(ab,ab),1e-4),0.0,1.0),corridor=mix(1.0,smoothstep(0.8,1.1,length((io-(a+ab*t)).xz)-length(instanceMatrix[0].xyz)*2.0-t*length(ab.xz)*0.22),step(0.02,t)*(1.0-step(0.97,t))),reach=length(instanceMatrix[0].xyz)*2.7;vNear=smoothstep(7.8,8.1,length((io-a).xz)-reach)*corridor;}
+#endif
+#ifdef FOOT_AO
+vFootY=pos.y;
+#endif
+#if defined(INST_SLOTS) && defined(USE_INSTANCING_COLOR)
+if(color.r>0.99&&color.g>0.99&&color.b>0.99)vColor=instanceColor;
+else if(color.r>0.99&&color.g<0.01&&color.b>0.99)vColor=iSkin;
+#endif`;
 
 // static world (track chunks, buildings, props): positions already in world space
 export function worldMat(opts = {}) {

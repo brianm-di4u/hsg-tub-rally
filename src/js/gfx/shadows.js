@@ -4,7 +4,8 @@
 // USE_SHADOW). Only meshes flagged userData.caster draw into it: buildings, walls, props, landmarks and tubs; the
 // ground and road only receive. A caster may draw a cheaper userData.depthGeo (tubs use their far model: a texel is
 // ~8 cm, coarser than any crew detail), and `skip` (a name regex) leaves a kind out on a tier. The map's centre snaps to whole texels so edges don't crawl as the camera moves.
-import { shadowUniforms, ARM_VS_DECL, armVsBody, MAX_ARMS } from './brickmat.js';
+import { sharedUniforms } from './n64mat.js';
+import { shadowUniforms, ARM_VS_DECL, armVsBody, MAX_ARMS, CHEER_VS_DECL, cheerVsBody } from './brickmat.js';
 import { OWNERS, tagOwner, disposeOnce } from './dispose.js';
 
 const PACK = `
@@ -14,15 +15,21 @@ const PACK = `
   }
   void main() { gl_FragColor = packDepth(gl_FragCoord.z); }`;
 
+const DEPTH_POS = (p) => `#ifdef USE_INSTANCING\ngl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(${p},1.0);\n#else\ngl_Position=projectionMatrix*modelViewMatrix*vec4(${p},1.0);\n#endif`;
+
 export function depthMat(THREE) {
   // instanced casters (trees, crowds) place each copy with its instance matrix
-  return new THREE.ShaderMaterial({ vertexShader: `void main() {
-    #ifdef USE_INSTANCING
-      gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-    #else
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    #endif
-    }`, fragmentShader: PACK, side: THREE.DoubleSide });
+  return new THREE.ShaderMaterial({ vertexShader: `void main(){\n${DEPTH_POS('position')}\n}`, fragmentShader: PACK, side: THREE.DoubleSide });
+}
+// High-tier crowds: share brickmat.js CHEER arm rotation, uTime uniform and iBoost attribute so shadows match raised hands
+export function crowdDepthMat(THREE, uTime) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uTime: uTime || sharedUniforms().uTime || { value: 0 } },
+    vertexShader: `uniform float uTime;${CHEER_VS_DECL}\nvoid main(){\nvec3 pos=position;${cheerVsBody(false)}\n${DEPTH_POS('pos')}\n}`,
+    fragmentShader: PACK, side: THREE.DoubleSide,
+  });
+  m.defaultAttributeValues = { iBoost: [0] };
+  return tagOwner(m, OWNERS.SCENE);
 }
 // karts: the same rigid-part matrices and analytic arm poses as their colour material (shared uniform objects)
 export function partDepthMat(THREE, uParts, n, uArm) {
