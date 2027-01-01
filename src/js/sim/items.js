@@ -65,13 +65,13 @@ export function makeItemState(track, opts = {}) {
     }
   }
   if (opts.mode === 'battle') return st;
+  // Keep one offset side per ticket trio and ease lateral jumps within the road inset (W2-S5-08)
+  const ln = track.a.line, cl = (c, v) => max(-c.wl + 1.5, min(c.wr - 1.5, v));
   for (const f of TICKET_FRACS) {
-    const s0 = f * L;
+    const s0 = f * L, cs = [0, 5, 10].map((ds) => track.at(s0 + ds)), ls = cs.map((c) => (ln ? ln[c.i] : 0));
+    const off = ls[0] + ls[1] + ls[2] > 0 ? -4 : 4, mid = cl(cs[1], ls[1] + off);
     for (let k = 0; k < 3; k++) {
-      const s = s0 + k * 5, c = track.at(s);
-      const line = track.a.line ? track.a.line[c.i] : 0;
-      const d = max(-c.wl + 1.5, min(c.wr - 1.5, line + (line > 0 ? -4 : 4)));
-      const p = track.point(s, d);
+      const s = s0 + k * 5, d = cl(cs[k], max(mid - 1.2, min(mid + 1.2, ls[k] + off))), p = track.point(s, d);
       st.tickets.push({ id: st.nextId++, s, d, x: p.x, y: p.y + 0.9, z: p.z, on: true, t: 0 });
     }
   }
