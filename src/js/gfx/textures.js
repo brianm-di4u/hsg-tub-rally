@@ -119,34 +119,21 @@ export const PROC = {
   },
   bubble() {
     const c = canvas(64, 64), g = c.getContext('2d');
-    // Opaque-cutout pickup bubble (billboardMat alphaTest 0.2): dark ink rim, clear mid-value aqua mass,
-    // stepped dark lower arc, and offset sharp white glint so it reads apart from dusk lamp globes in grayscale.
-    g.fillStyle = '#142438';
-    g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
-    const gr = g.createRadialGradient(25, 23, 3, 32, 32, 26);
-    gr.addColorStop(0, '#B9F2FA');
-    gr.addColorStop(0.45, '#6ECFE3');
-    gr.addColorStop(0.85, '#3E9AB6');
-    gr.addColorStop(1, '#266886');
-    g.fillStyle = gr;
-    g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.fill();
-    // Stepped dark lower crescent arc (high value contrast in grayscale)
-    g.fillStyle = '#132740';
-    for (let i = 0; i < 7; i++) {
-      const a = 0.16 * Math.PI + (i / 6) * 0.68 * Math.PI;
-      const r = 20.5;
-      const x = Math.round((32 + Math.cos(a) * r - 3.5) / 2) * 2;
-      const y = Math.round((32 + Math.sin(a) * r - 3.5) / 2) * 2;
-      g.fillRect(x, y, 7, 7);
+    // Stepped 32x32 brick-toy pickup bubble: dark ink rim, fused dark lower crescent, clear aqua inner mass
+    // (<128 luma so the offset sharp glint and upper rim stay distinct from dusk lamp blobs in two-value).
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+      const dx = x - 15.5, dy = y - 15.5, r = Math.hypot(dx, dy);
+      if (r > 14.8) continue;
+      const sc = Math.hypot(dx + 0.8, dy + 3.2);
+      g.fillStyle = r > 13 ? '#122236'
+        : dy > 0.5 && sc > 11.2 ? '#0E1C2E'
+        : (x >= 8 && x <= 13 && y >= 8 && y <= 9) || (x >= 8 && x <= 10 && y >= 10 && y <= 13) || (x >= 15 && x <= 16 && y >= 8 && y <= 9) ? '#FFFFFF'
+        : r > 11.4 && dy < 2 ? '#E2FBFF'
+        : Math.hypot(dx + 3.5, dy + 3.5) < 8.5 ? '#3689AC'
+        : dy > -0.5 && sc > 9.4 ? '#1C5272'
+        : '#297294';
+      g.fillRect(x * 2, y * 2, 2, 2);
     }
-    // Thin bright lower-inner rim accent inside the dark stepped arc
-    g.strokeStyle = '#E9FBFF'; g.lineWidth = 2;
-    g.beginPath(); g.arc(32, 32, 16, 0.28 * Math.PI, 0.72 * Math.PI); g.stroke();
-    // Offset sharp upper-left stepped white glint + secondary spark
-    g.fillStyle = '#FFFFFF';
-    g.fillRect(16, 15, 11, 5);
-    g.fillRect(15, 20, 6, 7);
-    g.fillRect(28, 13, 4, 4);
     return c;
   },
 };
