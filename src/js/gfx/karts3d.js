@@ -558,6 +558,7 @@ export class KartView {
     this.THREE = THREE;
     // Bind division once in constructor (CD-WF4-01: never read k.stats.div in update, safe for preview/ghost/podium mocks)
     const divId = TEAM_BY_ID[teamId]?.div || 'stock';
+    this.capGal = DIVISIONS[divId]?.capGal || 38;
     this.divPose = divId === 'traditional'
       ? { leanBias: 0.14, flightMul: 0.78 }
       : divId === 'modified'

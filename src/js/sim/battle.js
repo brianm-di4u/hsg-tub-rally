@@ -63,7 +63,7 @@ export function finishBattle(race) {
   race.results = battleOrder(race).map((k, i) => ({
     eligible: true,
     place: i + 1, kart: k.id, team: k.team, human: k.human, time: k.out ? k.finishT : race.time, estimated: false,
-    rawGal: k.water.gal, gal: Math.round(k.water.gal * 10) / 10, items: Object.values(k.items).filter(Boolean).length, clean: false,
+    rawGal: k.water.gal, cap: k.water.cap, gear: Object.freeze({ ...k.items }), gal: Math.round(k.water.gal * 10) / 10, items: Object.values(k.items).filter(Boolean).length, clean: false,
     points: Math.max(0, 8 - i), tickets: k.tickets, out: !!k.out,
   }));
 }
