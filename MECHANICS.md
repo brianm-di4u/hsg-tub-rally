@@ -40,7 +40,7 @@ factor, so a full tub spills first. Jolts (landing, wall, bump, item) add impuls
 Mass = tub + captain + gallons × 3.785 kg feeds acceleration, turning and bump outcomes.
 
 ## Crew (fumble, circle, swap)
-State timers on the kart: `circle` 1.4 s (no push, speed bleeds), `swap` 0.55 s (35% push), `rescue` 2.2 s
+State timers on the kart: `circle` 1.4 s (no push, speed bleeds), `swap` 0.55 s on a hard wall hit (35% push; 0.7 s with no normal push on a countdown false start), `rescue` 2.2 s
 (then respawn on the racing line behind the last safe point). Dropped items return when the timer ends.
 
 ## Items (M2)

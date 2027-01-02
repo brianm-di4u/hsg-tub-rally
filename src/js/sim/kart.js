@@ -45,7 +45,7 @@ export function makeKart(id, teamId, classId, pose, opts = {}) {
     id, team: teamId, human: !!opts.human, stats,
     x: pose.x, z: pose.z, y: pose.y, vy: 0, vyG: 0, yaw: pose.yaw, vf: 0, vl: 0, yawRate: 0,
     air: false, airT: 0, steer: 0, drift: 0, driftT: 0, charge: 0, stage: 0, boostT: 0, boostKind: '',
-    state: 'run', stateT: 0, water: makeWater(stats.capGal),
+    state: 'run', stateT: 0, falseStart: false, water: makeWater(stats.capGal),
     items: { towel: true, mat: true, soap: true, loofah: true }, dropped: null, hitImmune: 0, held: null, heldN: 0, tickets: 0,
     s: pose.s ?? 0, d: 0, lap: 0, lapMax: 0, cpNext: 0, progress: 0, place: 0, finished: false, finishT: 0, lapTimes: [],
     lapStart: 0, safeS: pose.s ?? 0, offT: 0, wallT: 0, wallHold: 0, surfType: 'road', shield: 0, bubbleT: 0, hoseT: 0, sprayT: 0, bribes: 0,
@@ -83,6 +83,7 @@ export function stepKart(k, inp, track, dt, env = {}) {
       if (k.dropped) { k.items[k.dropped] = true; k.dropped = null; k.fumbleWhy = ''; }
     }
   }
+  if (k.state !== 'swap') k.falseStart = false;
   if (k.state === 'rescue') { k.vf = 0; k.vl = 0; k.hopBuf = 0; return; }
 
   // --- caps and forces
@@ -91,8 +92,9 @@ export function stepKart(k, inp, track, dt, env = {}) {
   if (k.bubbleT > 0) { cap = st.vTop * 1.05; k.bubbleT -= dt; }
   // bone dry: attendants slip on a dry tub
   if (w.gal <= 0.01) cap *= 0.94;
-  let push = k.state === 'run' && !k.finished ? clamp(inp.push, 0, 1) : 0;
-  if (k.state === 'swap') push *= 0.35;
+  // W6-P-N03: wall grip changes admit 35% requested Push; false starts (0.7 s), circle, rescue, and judge admit none.
+  const sw = k.state === 'swap' && !k.falseStart;
+  let push = (k.state === 'run' || sw) && !k.finished ? clamp(inp.push, 0, 1) * (sw ? 0.35 : 1) : 0;
   if (k.boostT > 0) { cap *= 1.32; k.boostT = max(0, k.boostT - dt); if (k.boostT <= 0) k.boostKind = ''; push = max(push, 1); }
   if (k.hoseT > 0) { cap *= 1.42; k.hoseT = max(0, k.hoseT - dt); push = 1; }
   const g = !k.air;
