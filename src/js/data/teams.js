@@ -75,7 +75,7 @@ export const TEAMS = [
     emblem: 'badge', hat: 'cowboy', perk: { push: 1.03 }, unlocked: true },
   { id: 'flamingo-flock', name: 'Flamingo Flock', div: 'stock', archetype: 'Flamingos', captain: 'Flo Mingo', say: 'Pink and proud!',
     colors: { tub: '#F28DB2', trim: '#FFFFFF', shirt: '#F7B6CE', hat: '#F28DB2', cap: '#F7B6CE', skin: '#C9875F', flag: '#FFFFFF' },
-    emblem: 'flamingo', hat: 'beak', perk: { turn: 1.03, charge: 1.2 }, sig: 'Quick charge: power slides reach Warm and Hot 20% sooner.', unlocked: false },
+    emblem: 'flamingo', hat: 'beak', perk: { turn: 1.03, charge: 1.2 }, sig: 'Quick charge: power slides charge to Warm and Hot 20% faster.', unlocked: false },
   { id: 'tub-ninjas', name: 'Tub Ninjas', div: 'stock', archetype: 'Ninjas', captain: 'Shadow Scrub', say: 'You never saw us.',
     colors: { tub: '#23232B', trim: '#D33A3A', shirt: '#2E2E38', hat: '#D33A3A', cap: '#2E2E38', skin: '#E0B48E', flag: '#D33A3A' },
     emblem: 'moon', hat: 'headband', perk: { rim: 1.03, bump: 0 }, sig: 'Silent bumps: bumping another tub spills no water.', unlocked: false },
