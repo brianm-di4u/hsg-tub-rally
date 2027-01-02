@@ -1,7 +1,7 @@
-// Haptics (wave 3, S5-19): a short buzz on a phone (navigator.vibrate) and a rumble on a gamepad (dual-rumble) for the
-// events a player should feel: a wall, a bump, a landing, a boost, a dropped item, the slide's Warm and Hot ticks.
-// Off when the Vibration switch is off or the player asked for reduced motion. Nothing here is heard or seen, so a
-// browser without vibrate or without a rumble motor simply does nothing.
+// Haptics (S5-19, W6-S5-05): short buzz on touch (navigator.vibrate) or dual-rumble on the single participating
+// gamepad, behind Vibration and Reduced Motion. Cancels only the active device on suspension or opt-out; silent fallback.
+import { I, getPads } from './input.js';
+
 export const HAPTICS = {
   wall: { ms: 15, pad: [0.35, 0.25] },
   bump: { ms: 15, pad: [0.35, 0.25] },
@@ -11,40 +11,39 @@ export const HAPTICS = {
   warm: { ms: 10, pad: [0.1, 0.4] },
   hot: { ms: 10, pad: [0.15, 0.7] },
 };
-const state = { on: false, reduced: false, count: 0, last: '', until: 0, motors: [] };
-export function setHaptics(on, reduced) {
-  state.on = !!on; state.reduced = !!reduced;
+const s = { o: false, r: false, c: 0, l: '', u: 0, a: '', m: null };
+export function setHaptics(o, r) {
+  s.o = !!o; s.r = !!r;
   // Stop a pattern already in flight as well as gating the next event.
-  if (!on || reduced) stopHaptics();
+  if (!o || r) stopHaptics();
 }
 export function stopHaptics() {
-  if (state.until > performance.now()) {
-    try { navigator.vibrate?.(0); } catch (e) { /* optional device */ }
-    for (const motor of state.motors) {
-      try { motor.reset?.()?.catch?.(() => {}); } catch (e) { /* disconnected */ }
-    }
+  if (s.u > performance.now()) {
+    if (s.a === 'touch') { try { navigator.vibrate?.(0); } catch {} }
+    else if (s.m) { try { s.m.reset?.()?.catch?.(() => {}); } catch {} }
   }
-  state.until = 0;
-  state.motors.length = 0;
+  s.u = 0; s.a = ''; s.m = null;
 }
-export const hapticInfo = () => ({ on: state.on, reduced: state.reduced, count: state.count, last: state.last });
-// the longest a pad buzz lasts, in ms (a pattern's pauses count, so a boost rumbles for its whole length)
-const total = (ms) => (Array.isArray(ms) ? ms.reduce((a, b) => a + b, 0) : ms);
-export function haptic(name) {
-  const h = HAPTICS[name];
-  if (!h || !state.on || state.reduced) return;
-  state.count++; state.last = name;
-  const duration = Math.max(40, total(h.ms));
-  state.until = performance.now() + duration;
-  state.motors.length = 0;
-  try { if (navigator.vibrate) navigator.vibrate(h.ms); } catch (e) { /* some browsers refuse outside a gesture */ }
-  try {
-    for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
-      const a = p && p.connected && (p.vibrationActuator || (p.hapticActuators && p.hapticActuators[0]));
-      if (a && a.playEffect) {
-        state.motors.push(a);
-        a.playEffect('dual-rumble', { duration, strongMagnitude: h.pad[0], weakMagnitude: h.pad[1] }).catch(() => {});
-      }
-    }
-  } catch (e) { /* no rumble motor */ }
+export const hapticInfo = () => ({ on: s.o, reduced: s.r, count: s.c, last: s.l, device: s.a });
+const total = (m) => (Array.isArray(m) ? m.reduce((a, b) => a + b, 0) : m);
+export function haptic(n) {
+  const h = HAPTICS[n];
+  if (!h || !s.o || s.r || globalThis.document?.hidden) return;
+  const k = I.last, d = Math.max(40, total(h.ms));
+  let m = null, ok = false;
+  if (k === 'touch') {
+    if (s.a && s.a !== k) stopHaptics();
+    try { const v = navigator.vibrate; ok = !!(v && v.call(navigator, h.ms) !== false); } catch {}
+  } else if (k === 'gamepad') {
+    try {
+      const p = I.padIndex == null ? null : [...(getPads() || [])].find((g, i) => g?.connected && (g.index ?? i) === I.padIndex);
+      const a = p && (p.vibrationActuator || p.hapticActuators?.[0]);
+      if (a?.playEffect) {
+        if (s.a && (s.a !== k || s.m !== a)) stopHaptics();
+        a.playEffect('dual-rumble', { duration: d, strongMagnitude: h.pad[0], weakMagnitude: h.pad[1] })?.catch?.(() => {});
+        m = a; ok = true;
+      } else if (s.a) stopHaptics();
+    } catch {}
+  } else if (s.a) stopHaptics();
+  if (ok) { s.c++; s.l = n; s.a = k; s.m = m; s.u = performance.now() + d; }
 }

@@ -48,6 +48,7 @@ async function installSpies(t) {
       navigator.vibrate = (pat) => { window.__b09Spy.vibes.push(pat); return true; };
       navigator.__b09Vibe = true;
     }
+    window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
   });
 }
 

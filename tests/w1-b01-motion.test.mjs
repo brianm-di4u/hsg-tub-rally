@@ -40,14 +40,29 @@ const pose = (t) => t.page.evaluate(() => {
   const a = TR_APP.App, v = a.views[a.race.player];
   return { shader: v.mat.uniforms.uTime.value, bob: a.fx.bobT, marker: v.marker.position.y, spin: v.marker.getWorldQuaternion(new THREE.Quaternion()).toArray().map(n => +n.toFixed(6)), clouds: TR_FINALE.state().cloudSpin };
 });
-const feedback = (t) => t.page.evaluate(() => {
+const feedback = async (t) => t.page.evaluate(async () => {
   const calls = [], motors = [];
-  Object.defineProperty(navigator, 'vibrate', { configurable: true, value: n => calls.push(n) });
+  let leak = 0;
+  Object.defineProperty(navigator, 'vibrate', { configurable: true, value: n => { if (n !== 0) calls.push(n); return true; } });
   const getPads = navigator.getGamepads;
-  navigator.getGamepads = () => [{ connected: true, vibrationActuator: { playEffect: (type, o) => { motors.push(o.duration); return Promise.resolve(); } } }];
+  const pad = { index: 0, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })), vibrationActuator: { playEffect: (type, o) => { motors.push(o.duration); return Promise.resolve(); }, reset: () => Promise.resolve() } };
+  navigator.getGamepads = () => [pad];
+  // 1. Touch participating -> only phone vibrates, idle pad stays quiet
+  window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
   __game.act('event', { type: 'wall', v: 8 });
+  if (motors.length) leak += motors.length;
+  // 2. Active pad participating -> only pad rumbles, phone stays quiet
+  const callsBeforePad = calls.length;
+  await new Promise(requestAnimationFrame);
+  pad.buttons[0] = { pressed: true, value: 1 };
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  pad.buttons[0] = { pressed: false, value: 0 };
+  await new Promise(requestAnimationFrame);
+  __game.act('event', { type: 'wall', v: 8 });
+  if (calls.length !== callsBeforePad) leak += calls.length - callsBeforePad;
   navigator.getGamepads = getPads;
-  return { calls, motors, edge: document.querySelector('.hud-warn').dataset.edge,
+  return { calls, motors, leak, edge: document.querySelector('.hud-warn').dataset.edge,
     anim: ['.hud-warn i', '.hud-item .bubble'].map(s => getComputedStyle(document.querySelector(s)).animationName),
     transitions: ['.hud-task', '.hud-call'].map(s => getComputedStyle(document.querySelector(s)).transitionDuration),
     playing: document.getAnimations().map(a => a.animationName || a.transitionProperty) };
@@ -199,6 +214,7 @@ export const tests = [
         t.log('override', reduced, JSON.stringify(f));
         t.equal(f.motors, reduced ? [] : [40], 'only Full rumbles');
         t.equal(f.calls, reduced ? [] : [15], 'only Full vibrates');
+        t.equal(f.leak, 0, 'only participating device pulses');
         t.equal(f.edge, 'behind', 'bearing remains visible');
         t.equal(f.anim, reduced ? ['none', 'none'] : ['warn-pulse', 'pop'], 'warning and pickup use the override');
         if (reduced) {

@@ -24,9 +24,21 @@ const unlock = async (t) => { await t.waitIdle(8000); await t.page.keyboard.pres
 const stubHaptics = (t) => t.page.evaluate(() => {
   window.__vib = []; window.__rumble = [];
   Object.defineProperty(navigator, 'vibrate', { value: (p) => { window.__vib.push(p); return true; }, configurable: true });
-  const pad = { connected: true, index: 0, buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })), axes: [0, 0, 0, 0], vibrationActuator: { playEffect: (type, o) => { window.__rumble.push([type, o]); return Promise.resolve('complete'); } } };
+  const pad = { connected: true, index: 0, buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })), axes: [0, 0, 0, 0], vibrationActuator: { playEffect: (type, o) => { window.__rumble.push([type, o]); return Promise.resolve('complete'); }, reset: () => Promise.resolve('complete') } };
+  window.__hPad = pad;
   navigator.getGamepads = () => [pad];
 });
+const useTouch = async (t) => {
+  await t.page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })));
+  await t.waitFrames(1);
+};
+const usePad = async (t) => {
+  await t.waitFrames(1);
+  await t.page.evaluate(() => { window.__hPad.buttons[0] = { pressed: true, value: 1 }; });
+  await t.waitFrames(2);
+  await t.page.evaluate(() => { window.__hPad.buttons[0] = { pressed: false, value: 0 }; });
+  await t.waitFrames(1);
+};
 const median = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
 
 export const tests = [
@@ -40,11 +52,13 @@ export const tests = [
       await t.game('newGame', { seed: 12, paused: true });
       await t.game('act', 'skipCountdown');
       const felt = async (ev) => { await t.page.evaluate(() => { window.__vib.length = 0; window.__rumble.length = 0; }); await t.game('act', 'event', ev); return t.page.evaluate(() => ({ vib: window.__vib.slice(), rumble: window.__rumble.slice() })); };
+      await useTouch(t);
       let r = await felt({ type: 'wall', v: 8 });
       t.equal(JSON.stringify(r.vib), '[15]', 'a wall is one 15 ms buzz');
+      t.equal(r.rumble.length, 0, 'idle pad does not rumble while touch drives');
       r = await felt({ type: 'boost', kind: 'hot' });
       t.equal(JSON.stringify(r.vib), '[[20,30,20]]', 'a boost is three short buzzes');
-      t.expect(r.rumble.length === 1 && r.rumble[0][0] === 'dual-rumble' && r.rumble[0][1].duration >= 40 && r.rumble[0][1].strongMagnitude > 0, 'the pad rumbles on the same event: ' + JSON.stringify(r.rumble));
+      t.equal(r.rumble.length, 0, 'idle pad stays quiet on touch boost');
       r = await felt({ type: 'fumble', item: 'soap' });
       t.equal(JSON.stringify(r.vib), '[40]', 'a dropped item is 40 ms');
       r = await felt({ type: 'charge', stage: 1 });
@@ -55,6 +69,11 @@ export const tests = [
       t.equal(JSON.stringify(r.vib), '[20]', 'a landing is 20 ms');
       r = await felt({ type: 'wall', v: 1.5 });
       t.equal(r.vib.length, 0, 'a graze of the wall is not felt');
+      // active gamepad participation rumbles only the active pad, never the phone
+      await usePad(t);
+      r = await felt({ type: 'boost', kind: 'hot' });
+      t.expect(r.rumble.length === 1 && r.rumble[0][0] === 'dual-rumble' && r.rumble[0][1].duration >= 40 && r.rumble[0][1].strongMagnitude > 0, 'the participating pad rumbles on the boost: ' + JSON.stringify(r.rumble));
+      t.equal(r.vib.length, 0, 'phone does not buzz while gamepad drives');
       // the switch, from the Settings screen, saved and kept over a reload
       await t.game('scene', 'settings'); await t.waitFrames(3);
       t.expect(await t.page.locator('.chip[data-k="vibration"][data-v="true"][aria-pressed="true"]').count() === 1, 'Vibration shows On');
@@ -67,14 +86,20 @@ export const tests = [
       t.equal((await readSave(t)).settings.vibration, false, 'Off is saved');
       await t.reload(); await t.waitIdle(8000); await stubHaptics(t);
       await t.game('newGame', { seed: 12, paused: true }); await t.game('act', 'skipCountdown');
+      await useTouch(t);
       r = await felt({ type: 'boost', kind: 'warm' });
-      t.expect(r.vib.length === 0 && r.rumble.length === 0, 'with Vibration off nothing is felt, and it stays off after a reload');
+      await usePad(t);
+      const rp = await felt({ type: 'boost', kind: 'warm' });
+      t.expect(r.vib.length === 0 && r.rumble.length === 0 && rp.vib.length === 0 && rp.rumble.length === 0, 'with Vibration off nothing is felt on touch or pad, and it stays off after a reload');
       // Reduced motion silences it too, and the settings say so
       await setSave(t, { ...DEFAULT_SAVE(), settings: { ...DEFAULT_SAVE().settings, seenIntro: true, vibration: true, reducedMotion: true } });
       await t.reload(); await t.waitIdle(8000); await stubHaptics(t);
       await t.game('newGame', { seed: 12, paused: true }); await t.game('act', 'skipCountdown');
+      await useTouch(t);
       r = await felt({ type: 'boost', kind: 'warm' });
-      t.expect(r.vib.length === 0, 'Reduced motion keeps it off');
+      await usePad(t);
+      const rpr = await felt({ type: 'boost', kind: 'warm' });
+      t.expect(r.vib.length === 0 && rpr.rumble.length === 0, 'Reduced motion keeps both touch and pad off');
       await t.game('scene', 'settings'); await t.waitFrames(3);
       t.expect(/Motion is Reduced, so Vibration is off too/.test(await t.page.locator('.panel.settings').innerText()), 'the settings say why');
     },

@@ -218,7 +218,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => document.hidden ? onAway() : onBack());
   window.addEventListener('pagehide', e => { if (!e.persisted) leaveSave(); onAway(); });
   window.addEventListener('pageshow', () => { if (!document.hidden) onBack(); });
-  window.addEventListener('blur', () => { disarmAll(); dropAll(); if (!A.hostHold) pauseRace(); });
+  window.addEventListener('blur', () => { disarmAll(); dropAll(); stopHaptics(); if (!A.hostHold) pauseRace(); });
   installHooks(A, { startRace, gotoTitle, setScene, stepOnce, kartEvents, audioFrame, onMenu, perfLab, labStats: () => labStats(T), stepTierDown, setHostHold, dropDrive, backGuard: (o) => A.backGuard.state(o) });
   window.TR_APP = { App: A, KartView, setHostHold, setMirror, worldMat, Geo, pixelText };
   // the finish ceremony and ambient motion
@@ -238,7 +238,7 @@ function initTouchMode() {
   const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   const set = (on) => document.body.classList.toggle('touch-on', on);
   set(coarse());
-  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' || e.pointerType === 'pen') { INPUT.last = 'touch'; set(true); } }, true);
+  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' || e.pointerType === 'pen') { INPUT.last = 'touch'; INPUT.padIndex = null; set(true); } }, true);
   window.addEventListener('keydown', () => { if (!coarse()) set(false); }, true);
 }
 
@@ -647,7 +647,7 @@ function poseOf(k) { return { x: k.x, y: k.y, z: k.z, yaw: k.yaw }; }
 function setScene(name) { A.scene = name; document.body.dataset.scene = name; }
 
 function gotoTitle() {
-  cancelTx(); clrErr(); disarmAll(); resetWrongWay(); dropDrive(); stopCeremonyAudio();
+  cancelTx(); clrErr(); disarmAll(); resetWrongWay(); dropDrive(); stopHaptics(); stopCeremonyAudio();
   A.navStack = [];
   A.pendingFocus = null;
   A.scores?.clear();
