@@ -151,6 +151,7 @@ async function boot() {
     save: A.save, onMenu, cup: null,
     get flow() { return A.flow; }, set flow(v) { A.flow = v; },
     get glLost() { return A.glLost; }, get hostHold() { return A.hostHold; },
+    detail: () => ({ tier: A.tier, pref: cfg().quality, bootPref: A.bootQuality, govStart: A.governor?.start, govAuto: !!A.governor?.auto, res: A.renderer?.mode || cfg().res, unsaved: !!A.saveProblem, pend: A.savePend || 0 }),
     onArmLeave: (from, to) => { if (actArm?.btn === from && to !== from) disarmAction(false, !!A.screens.pDown); },
     onPtrUp: () => clearDrop(),
     onConfirmUp: () => { if (actArm) actArm.waitUp = false; },
@@ -172,8 +173,9 @@ async function boot() {
   await loadPackTextures();
   // the Blender crews: optional (a missing pack or an old browser keeps the crews built in code)
   try { await loadScript('assets/crew.js'); await loadScript('assets/crew-prints.js'); await loadCrew(T); } catch (e) { console.warn(e.message); }
-  A.tier = pickTier(cfg().quality);
-  A.governor = new Governor(A.tier, (cfg().quality || 'auto') === 'auto');
+  A.bootQuality = cfg().quality || 'auto';
+  A.tier = pickTier(A.bootQuality);
+  A.governor = new Governor(A.tier, A.bootQuality === 'auto');
   const TT = TIERS[A.tier];
   A.renderer = new Renderer($('#gl'), { mode: cfg().res, antialias: TT.aa, dprCap: TT.dprCap, sceneScale: TT.sceneScale, ao: !!TT.ao });
   if (TT.shadow) A.renderer.shadow = A.shadow = new SunShadow(T, TT.shadow, TT.shadowR);
@@ -520,6 +522,7 @@ function applyTier(tier, forceResize = false) {
   }
   if (A.renderer) setCrewDetail(A.tier, rCam());
   if (A.fx && A.fx.syncTier) A.fx.syncTier(A.tier);
+  A.screens?.setDetail?.();
 }
 
 function stepTierDown(down) {
@@ -834,7 +837,8 @@ function applyPreferences() {
 }
 function setPreferences(settings) {
   const intent = { settings };
-  A.saving = queueSave(intent, () => persistSave(intent));
+  A.savePend = (A.savePend || 0) + 1;
+  A.saving = queueSave(intent, () => persistSave(intent)).finally(() => { if (!(--A.savePend) && curS() === 'settings') A.screens.setDetail(); });
   applyPreferences();
   return A.saving;
 }
@@ -939,6 +943,7 @@ function persistSave(intent) {
     if (res.stored) { sn = null; qs('[data-save-status]')?.remove(); A.hud && fl('Saved data reset · backup kept', '', 2); focusPanel(); }
     else if (RNOTE[res.reason]) { const [ar, t] = RNOTE[res.reason]; sn = { s: cur, ar: !!ar, exp: ar ? damagedSave() : null, t }; renderSaveStatus(ar ? 'reset' : 'panel'); }
     else { sn = null; renderSaveStatus('panel'); }
+    if (cur === 'settings') A.screens.setDetail();
     return res;
   }
   // a newer build's save is explained once by showSaveStatus, not flashed on every change
@@ -951,6 +956,7 @@ function persistSave(intent) {
     if (A.hud.el.call.textContent === 'Changes not saved · kept in this tab') fl('Changes saved', '', 1.4);
   }
   if (!txA && (cur === 'courses' || cur === 'cups')) show(cur, (cur === 'courses' ? courseView : cupView)({ keepNotes: true }));
+  if (!A.savePend && cur === 'settings') A.screens.setDetail();
   return res;
 }
 const showSaveStatus = () => { if (curS() && !qs('[data-save-status]') && (A.saveError || sn?.s === curS())) renderSaveStatus(); };

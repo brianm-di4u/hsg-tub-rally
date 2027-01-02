@@ -15,7 +15,14 @@ export function pickTier(setting) {
   return coarse || small ? 'low' : 'medium';
 }
 
-const ORDER = ['low', 'medium', 'high'];
+const ORDER = ['low', 'medium', 'high'], TN = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' };
+export function detailStatus({ tier, pref, bootPref, govStart, govAuto, unsaved } = {}) {
+  const live = TIERS[tier] ? tier : 'medium', chosen = TN[pref] ? pref : 'auto', boot = TN[bootPref] ? bootPref : chosen;
+  const start = TIERS[govStart] ? govStart : live, reduced = ORDER.indexOf(live) < ORDER.indexOf(start), pending = chosen !== boot;
+  const lt = reduced ? `${TN[live]} (${govAuto ? 'Auto ' : ''}reduced from ${TN[start]})` : govAuto && chosen !== 'auto' ? `${TN[live]} (Auto)` : TN[live];
+  const text = `Active now: ${lt} · ${pending && !unsaved ? 'Saved' : 'Selected'}: ${TN[chosen]}` + (pending ? (unsaved ? ' · Not saved (this tab only; reload will not apply it).' : ' · Reload to apply.') : unsaved ? '. Not saved (this tab only).' : '.');
+  return { live, chosen, boot, reduced, pending, unsaved: !!unsaved, text };
+}
 // What a whole race must have shown before the next scene is built one tier higher: at least 'windows' two-second
 // stretches of racing (16 s), none of them averaging slower than 'slowest' seconds a frame (55 frames a second), and
 // the drawing work never above 'cpuMs' (a third of a 60 Hz frame). The old values were: no climbing at all.

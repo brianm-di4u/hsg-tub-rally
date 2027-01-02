@@ -15,7 +15,13 @@ import { availableTeam, bestFor, bestEntries } from '../save.js';
 import { TRACK_BY_ID } from '../data/tracks.js';
 import { I as INPUT, getBindings, keyName, keyNames, READING_SCREENS, onViewChange } from './input.js';
 import { sfx, stopCeremonyAudio } from './audio.js';
+import { detailStatus } from '../gfx/tiers.js';
 
+const RM = { native: 'Sharp', crisp: '480p', authentic: 'Retro 240p' };
+const detOf = (a) => {
+  const s = a.save.settings, d = a.detail ? a.detail() : { pref: s.quality, res: s.res }, rm = d.res || s.res || 'native';
+  return { ds: detailStatus(d), rm, pend: !!d.pend, rt: `Active now: ${RM[rm] || 'Sharp'} · applies immediately.${d.unsaved ? ' Not saved (this tab only).' : ''}` };
+};
 const CERE_SCR = new Set(['results', 'rowResult', 'trophy']);
 
 const BG_IDS = ['gl', 'hud', 'touch', 't-pause'];
@@ -127,114 +133,90 @@ export function spatialNext(rows, curEl, dir) {
   return null;
 }
 
-function screenZones(root, btns) {
-  const item = (el, dy = 0) => {
-    const r = el.getBoundingClientRect(), t = r.top + dy, b = r.bottom + dy;
-    return { el, l: r.left, r: r.right, t, b, cx: (r.left + r.right) / 2, cy: (t + b) / 2 };
-  };
-  const panel = root.querySelector('.panel'), foot = panel?.querySelector(':scope > .menu.row'), body = panel?.querySelector(':scope > .sheet, :scope > .team-grid');
-  if (!panel || !foot) {
-    const sc = root.querySelector('.scr-title .menu'), dy = sc ? sc.scrollTop : 0;
-    return [btns.map((b) => item(b, sc?.contains(b) ? dy : 0))];
-  }
-  const bodyB = [], footB = [], otherB = [];
-  for (const b of btns) {
-    if (foot.contains(b)) footB.push(item(b, 0));
-    else if (body && body.contains(b)) bodyB.push(item(b, body.scrollTop));
-    else otherB.push(item(b, 0));
-  }
-  const zones = [], footTop = body && foot.getBoundingClientRect().bottom <= body.getBoundingClientRect().top + 4;
-  if (footTop && footB.length) zones.push(footB);
-  if (otherB.length) zones.push(otherB);
-  if (bodyB.length) zones.push(bodyB);
-  if (!footTop && footB.length) zones.push(footB);
-  return zones;
+const q = (p, s) => p?.querySelector(s), qa = (p, s) => p?.querySelectorAll(s) || [];
+const sa = (e, k, v) => e.setAttribute(k, v), ga = (e, k) => e.getAttribute(k), rc = (e) => e.getBoundingClientRect(), ae = () => document.activeElement;
+const near = (e) => e?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+const foc = (e, sc = 1) => { if (!e?.focus) return; e.focus({ preventScroll: true }); if (sc) near(e); };
+
+function screenZones(R, bs) {
+  const it = (e, dy = 0) => { const r = rc(e), t = r.top + dy, b = r.bottom + dy; return { el: e, l: r.left, r: r.right, t, b, cx: (r.left + r.right) / 2, cy: (t + b) / 2 }; };
+  const p = q(R, '.panel'), f = q(p, ':scope > .menu.row'), bd = q(p, ':scope > .sheet, :scope > .team-grid');
+  if (!p || !f) { const sc = q(R, '.scr-title .menu'), dy = sc ? sc.scrollTop : 0; return [bs.map((b) => it(b, sc?.contains(b) ? dy : 0))]; }
+  const bB = [], fB = [], oB = [];
+  for (const b of bs) (f.contains(b) ? fB : bd?.contains(b) ? bB : oB).push(it(b, bd?.contains(b) && !f.contains(b) ? bd.scrollTop : 0));
+  const zs = [], ft = bd && rc(f).bottom <= rc(bd).top + 4;
+  if (ft && fB.length) zs.push(fB);
+  if (oB.length) zs.push(oB);
+  if (bB.length) zs.push(bB);
+  if (!ft && fB.length) zs.push(fB);
+  return zs;
 }
 
-function revealTarget(el, center = false) {
-  if (!el || typeof el.getBoundingClientRect !== 'function') return;
-  const box = el.closest?.('.sheet, .team-grid, .scr-title .menu');
-  if (box && box.scrollHeight > box.clientHeight + 1) {
-    const br = box.getBoundingClientRect(), er = el.getBoundingClientRect(), pad = 10;
-    if (er.height >= box.clientHeight - pad * 2) box.scrollTop += er.top - br.top - pad;
-    else if (center || er.top < br.top + pad || er.bottom > br.bottom - pad) {
-      const want = box.scrollTop + (er.top + er.height / 2) - (br.top + br.height / 2);
-      box.scrollTop = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, want));
-    }
+function revealTarget(e, c = false) {
+  if (!e || typeof e.getBoundingClientRect !== 'function') return;
+  const x = e.closest?.('.sheet, .team-grid, .scr-title .menu');
+  if (x && x.scrollHeight > x.clientHeight + 1) {
+    const br = rc(x), er = rc(e), pd = 10;
+    if (er.height >= x.clientHeight - pd * 2) x.scrollTop += er.top - br.top - pd;
+    else if (c || er.top < br.top + pd || er.bottom > br.bottom - pd) x.scrollTop = Math.max(0, Math.min(x.scrollHeight - x.clientHeight, x.scrollTop + (er.top + er.height / 2) - (br.top + br.height / 2)));
     return;
   }
-  el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  near(e);
 }
 
 export class Screens {
-  constructor(root, app) {
-    this.root = root; this.app = app;
-    this.cur = null; this.pressed = null; this.resp = null; this.entrance = null;
+  constructor(R, app) {
+    this.root = R; this.app = app;
+    this.cur = this.pressed = this.resp = this.entrance = null;
     this.shownAt = 0; this.spaceDown = this.spaceCarry = this.enterDown = this.pDown = false;
-    const on = (t, e, f, c) => t.addEventListener(e, f, c);
-    const ctrlOf = (n) => { const b = n?.closest?.(CTRL); return b && root.contains(b) ? b : null; };
-    const down = (el, m) => { this.cancelAccents(el); this.clearPress(); this.pressed = { el, ...m }; el.dataset.uiResp = 'press'; };
-    const reveal = () => {
-      if (this.pDown) return;
-      const b = document.activeElement;
-      if (root.contains(b) && b.matches('button,a[href]')) revealTarget(b, false);
-    };
-    on(root, 'focusin', reveal);
-    on(root, 'focusout', (e) => {
+    const on = (t, e, f, c) => t.addEventListener(e, f, c), W = window;
+    const ctrl = (n) => { const b = n?.closest?.(CTRL); return b && R.contains(b) ? b : null; };
+    const dn = (el, m) => { this.cancelAccents(el); this.clearPress(); this.pressed = { el, ...m }; el.dataset.uiResp = 'press'; };
+    const rev = () => { const b = ae(); if (!this.pDown && R.contains(b) && b.matches('button,a[href]')) revealTarget(b, false); };
+    on(R, 'focusin', rev);
+    on(R, 'focusout', (e) => {
       if (this.pressed?.el === e.target) this.clearPress();
-      if (e.target?.dataset?.uiResp === 'refuse' && e.relatedTarget !== e.target && root.contains(e.relatedTarget)) this.clearRefuse();
+      if (e.target?.dataset?.uiResp === 'refuse' && e.relatedTarget !== e.target && R.contains(e.relatedTarget)) this.clearRefuse();
       if (e.relatedTarget !== e.target) this.app.onArmLeave?.(e.target, e.relatedTarget);
     });
-    on(root, 'pointerdown', (e) => {
-      this.pDown = true;
-      if (e.button > 0) return;
-      const b = ctrlOf(e.target);
-      if (b) down(b, { id: e.pointerId }); else this.cancelAccents();
-    }, true);
-    on(window, 'pointermove', (e) => {
+    on(R, 'pointerdown', (e) => { this.pDown = true; if (e.button > 0) return; const b = ctrl(e.target); if (b) dn(b, { id: e.pointerId }); else this.cancelAccents(); }, true);
+    on(W, 'pointermove', (e) => {
       const pr = this.pressed;
       if (!pr || pr.id !== e.pointerId || !pr.el.isConnected) return;
-      const r = pr.el.getBoundingClientRect();
-      const hit = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      const r = rc(pr.el), hit = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
       if (hit) { if (!pr.el.dataset.uiResp) pr.el.dataset.uiResp = 'press'; }
       else if (pr.el.dataset.uiResp === 'press') delete pr.el.dataset.uiResp;
     }, true);
-    const endPtr = (e) => {
-      if (this.pressed && (e.type === 'pointercancel' || this.pressed.id === e.pointerId)) this.clearPress();
-      setTimeout(() => { this.pDown = false; this.app.onPtrUp?.(); }, 0);
-    };
-    on(window, 'pointerup', endPtr, true);
-    on(window, 'pointercancel', endPtr, true);
-    on(window, 'resize', reveal);
+    const endP = (e) => { if (this.pressed && (e.type === 'pointercancel' || this.pressed.id === e.pointerId)) this.clearPress(); setTimeout(() => { this.pDown = false; this.app.onPtrUp?.(); }, 0); };
+    on(W, 'pointerup', endP, true); on(W, 'pointercancel', endP, true); on(W, 'resize', rev);
     // in the capture phase, before the focused button's own key handling
-    on(window, 'keydown', (e) => {
+    on(W, 'keydown', (e) => {
       this.pDown = false;
       const ent = e.code === 'Enter' || e.code === 'NumpadEnter', sp = e.code === 'Space';
       if (ent) this.enterDown = true;
       if (this.cur && e.repeat && (ent || sp)) { e.preventDefault(); return; }
       if (sp) { this.spaceDown = true; if (this.spaceBlocked()) e.preventDefault(); }
       if (this.cur && !e.repeat && (ent || (sp && !this.spaceBlocked()))) {
-        const b = ctrlOf(document.activeElement);
-        if (b && (ent || b.tagName === 'BUTTON')) down(b, { key: e.code });
+        const b = ctrl(ae());
+        if (b && (ent || b.tagName === 'BUTTON')) dn(b, { key: e.code });
       }
     }, true);
-    on(window, 'blur', () => { this.clearPress(); this.cancelAccents(); this.spaceDown = this.spaceCarry = this.enterDown = false; this.app.onConfirmUp?.(); });
-    on(window, 'keyup', (e) => {
+    on(W, 'blur', () => { this.clearPress(); this.cancelAccents(); this.spaceDown = this.spaceCarry = this.enterDown = false; this.app.onConfirmUp?.(); });
+    on(W, 'keyup', (e) => {
       if (this.pressed?.key === e.code) this.clearPress();
       if (e.code === 'Enter' || e.code === 'NumpadEnter') { this.enterDown = false; this.app.onConfirmUp?.(); }
       if (e.code === 'Space') { if (this.spaceBlocked()) e.preventDefault(); this.spaceDown = this.spaceCarry = false; this.app.onConfirmUp?.(); }
     }, true);
     // Keep Tab and Shift+Tab inside the active modal silently (zero audio cue).
-    on(window, 'keydown', (e) => {
+    on(W, 'keydown', (e) => {
       if (e.code !== 'Tab' || !this.cur || this.app.glLost || this.app.hostHold) return;
       this.cancelAccents();
-      const list = this.tabbables();
-      if (!list.length) { e.preventDefault(); return; }
-      const idx = list.indexOf(document.activeElement);
-      const go = (t) => { e.preventDefault(); t.focus({ preventScroll: true }); if (t.matches('button,a[href]')) revealTarget(t, false); };
-      if (idx < 0) go(e.shiftKey ? list[list.length - 1] : list[0]);
-      else if (!e.shiftKey && idx === list.length - 1) go(list[0]);
-      else if (e.shiftKey && idx === 0) go(list[list.length - 1]);
+      const ls = this.tabbables();
+      if (!ls.length) { e.preventDefault(); return; }
+      const i = ls.indexOf(ae()), go = (t) => { e.preventDefault(); foc(t, 0); if (t.matches('button,a[href]')) revealTarget(t, false); };
+      if (i < 0) go(e.shiftKey ? ls[ls.length - 1] : ls[0]);
+      else if (!e.shiftKey && i === ls.length - 1) go(ls[0]);
+      else if (e.shiftKey && i === 0) go(ls[ls.length - 1]);
     });
   }
   cancelAccents(keep = null) {
@@ -245,192 +227,148 @@ export class Screens {
       this.resp = null;
     }
   }
-  clearPress() {
-    if (this.pressed?.el?.dataset?.uiResp === 'press') delete this.pressed.el.dataset.uiResp;
-    this.pressed = null;
-  }
+  clearPress() { if (this.pressed?.el?.dataset?.uiResp === 'press') delete this.pressed.el.dataset.uiResp; this.pressed = null; }
   clearRefuse(keep = null) {
-    for (const el of this.root.querySelectorAll('[data-ui-resp="refuse"]')) {
-      if (el === keep) continue;
-      delete el.dataset.uiResp;
-      if (el.getAttribute('aria-describedby') === 'menu-note') el.removeAttribute('aria-describedby');
+    for (const e of qa(this.root, '[data-ui-resp="refuse"]')) {
+      if (e === keep) continue;
+      delete e.dataset.uiResp;
+      if (ga(e, 'aria-describedby') === 'menu-note') e.removeAttribute('aria-describedby');
     }
   }
-  intent(kind, el = null) {
+  intent(k, el = null) {
     this.cancelAccents(el); this.clearPress();
-    if (kind !== 'refuse') this.clearRefuse();
-    playMenuIntent(kind);
-    if (!el?.isConnected) return kind;
-    if (kind === 'refuse') { this.clearRefuse(el); el.dataset.uiResp = 'refuse'; }
-    else if (kind === 'accept' || kind === 'back') {
-      clearTimeout(this.resp?.t);
-      el.dataset.uiResp = kind;
-      this.resp = { el, kind, t: setTimeout(() => { if (this.resp?.el === el) this.resp = null; if (el.dataset.uiResp === kind) delete el.dataset.uiResp; }, 90) };
+    if (k !== 'refuse') this.clearRefuse();
+    playMenuIntent(k);
+    if (!el?.isConnected) return k;
+    if (k === 'refuse') { this.clearRefuse(el); el.dataset.uiResp = 'refuse'; }
+    else if (k === 'accept' || k === 'back') {
+      clearTimeout(this.resp?.t); el.dataset.uiResp = k;
+      this.resp = { el, kind: k, t: setTimeout(() => { if (this.resp?.el === el) this.resp = null; if (el.dataset.uiResp === k) delete el.dataset.uiResp; }, 90) };
     }
-    return kind;
+    return k;
   }
   clickAct(b) { this.intent(menuIntentKind(b), b); this.app.onMenu(b.dataset.act, b.dataset, b); }
-  bindActs(n) { n.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => this.clickAct(b))); }
+  bindActs(n) { qa(n, '[data-act]').forEach((b) => b.addEventListener('click', () => this.clickAct(b))); }
   spaceBlocked() { return !!this.cur && (this.spaceCarry || performance.now() - this.shownAt < SPACE_GRACE); }
   tabbables() {
-    const sel = 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
-    return [...this.root.querySelectorAll(sel)].filter((el) => {
-      if (el.closest('[hidden],[inert]')) return false;
-      if (el.getClientRects().length === 0) return false;
-      const cs = getComputedStyle(el);
-      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    return [...qa(this.root, 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')].filter((e) => {
+      if (e.closest('[hidden],[inert]') || !e.getClientRects().length) return false;
+      const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none';
     });
   }
-  setMotion(reduced) {
-    this.app.reducedMotion = reduced;
-    if (reduced) this.cancelAccents();
+  setMotion(red) {
+    this.app.reducedMotion = red;
+    if (red) this.cancelAccents();
     if (this.cur !== 'settings') return;
-    const s = this.app.save.settings;
-    for (const b of this.root.querySelectorAll('[data-k="reducedMotion"]')) {
-      const active = b.dataset.v === String(reduced);
-      b.classList.toggle('sel', active);
-      b.setAttribute('aria-pressed', String(active));
-      b.setAttribute('aria-describedby', 'motion-note');
+    const s = this.app.save.settings, R = this.root;
+    for (const b of qa(R, '[data-k="reducedMotion"]')) {
+      const on = b.dataset.v === String(red);
+      b.classList.toggle('sel', on); sa(b, 'aria-pressed', String(on)); sa(b, 'aria-describedby', 'motion-note');
     }
-    const note = this.root.querySelector('#motion-note');
-    const source = s.reducedMotion == null ? 'Following system. ' : '';
-    const text = source + (reduced && s.vibration ? 'Motion is Reduced, so Vibration is off too.' : 'Motion is ' + (reduced ? 'Reduced.' : 'Full.'));
-    if (note.textContent !== text) note.textContent = text;
-    const ae = document.activeElement;
-    if (ae && this.root.contains(ae) && ae.matches('button')) ae.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const n = q(R, '#motion-note'), t = (s.reducedMotion == null ? 'Following system. ' : '') + (red && s.vibration ? 'Motion is Reduced, so Vibration is off too.' : 'Motion is ' + (red ? 'Reduced.' : 'Full.'));
+    if (n.textContent !== t) n.textContent = t;
+    const a = ae(); if (a && R.contains(a) && a.matches('button')) near(a);
+  }
+  setDetail() {
+    if (this.cur !== 'settings') return;
+    const { ds, rm, pend, rt } = detOf(this.app), R = this.root;
+    for (const [k, cur, lv] of [['quality', ds.chosen, ds.live], ['res', rm, null]]) {
+      for (const b of qa(R, `[data-k="${k}"]`)) {
+        const on = b.dataset.v === cur;
+        b.classList.toggle('sel', on); sa(b, 'aria-pressed', String(on));
+        if (lv) { if (b.dataset.v === lv) b.dataset.live = 'true'; else delete b.dataset.live; }
+      }
+    }
+    const rn = q(R, '#res-note'), dn = q(R, '#detail-note');
+    if (rn && rn.textContent !== rt) rn.textContent = rt;
+    if (dn && !pend && dn.textContent !== ds.text) dn.textContent = ds.text;
   }
   show(name, data = {}) {
     this.app.onDisarm?.();
-    const p = this.root.firstElementChild;
-    const applyScroll = (sc) => {
+    const R = this.root, p = R.firstElementChild;
+    const putSc = (sc) => {
       if (!sc) return;
-      if (sc.root != null) this.root.scrollTop = sc.root;
-      for (const [sel, k] of [['.sheet', 'sheet'], ['.team-grid', 'grid'], ['.team-info', 'info']]) {
-        const el = q(this.root, sel); if (el && sc[k] != null) el.scrollTop = sc[k];
-      }
+      if (sc.root != null) R.scrollTop = sc.root;
+      for (const [sl, k] of [['.sheet', 'sheet'], ['.team-grid', 'grid'], ['.team-info', 'info']]) { const e = q(R, sl); if (e && sc[k] != null) e.scrollTop = sc[k]; }
     };
     if (p && this.cur === name && ['settings','teams','cups','courses','controls','help'].includes(name)) {
       if (this.entrance) { this.entrance.cancel(); this.entrance = null; }
-      const savedScroll = { root: this.root.scrollTop, sheet: q(p, '.sheet')?.scrollTop ?? 0, grid: q(p, '.team-grid')?.scrollTop ?? 0, info: q(p, '.team-info')?.scrollTop ?? 0 };
-      const draft = document.createElement('template');
-      draft.innerHTML = TEMPLATES[name](this.app, data);
-      const dc = draft.content;
+      const sc0 = { root: R.scrollTop, sheet: q(p, '.sheet')?.scrollTop ?? 0, grid: q(p, '.team-grid')?.scrollTop ?? 0, info: q(p, '.team-info')?.scrollTop ?? 0 };
+      const dr = document.createElement('template'); dr.innerHTML = TEMPLATES[name](this.app, data); const dc = dr.content;
       if (name === 'controls') {
         q(p, '.sub').textContent = q(dc, '.sub').textContent;
-        for (const key of qa(dc, '[data-a]')) {
-          const live = q(p, '[data-a="' + key.dataset.a + '"]');
-          if (!live) continue;
-          live.className = key.className; live.textContent = key.textContent;
-          live.dataset.capturing = key.dataset.capturing || '0';
-          live.setAttribute('aria-pressed', key.getAttribute('aria-pressed') || 'false');
+        for (const k of qa(dc, '[data-a]')) {
+          const lv = q(p, '[data-a="' + k.dataset.a + '"]'); if (!lv) continue;
+          lv.className = k.className; lv.textContent = k.textContent; lv.dataset.capturing = k.dataset.capturing || '0'; sa(lv, 'aria-pressed', ga(k, 'aria-pressed') || 'false');
         }
-        applyScroll(savedScroll);
-        const who = data.capture || data.focus;
-        foc(who ? q(p, '[data-a="' + who + '"]') : (p.contains(document.activeElement) ? document.activeElement : null));
-        return;
+        putSc(sc0); const w = data.capture || data.focus; foc(w ? q(p, '[data-a="' + w + '"]') : (p.contains(ae()) ? ae() : null)); return;
       }
       if (name === 'help') {
-        const curCols = q(p, '.help-cols'), nextCols = q(dc, '.help-cols');
-        if (curCols && nextCols) { curCols.replaceWith(nextCols); this.bindActs(nextCols); }
-        applyScroll(savedScroll);
-        foc((data.focus && q(p, data.focus)) || q(p, '[data-act="helpAll"]'));
-        return;
+        const oc = q(p, '.help-cols'), nc = q(dc, '.help-cols');
+        if (oc && nc) { oc.replaceWith(nc); this.bindActs(nc); }
+        putSc(sc0); foc((data.focus && q(p, data.focus)) || q(p, '[data-act="helpAll"]')); return;
       }
       const om = q(p, '.mirror-row'), nm = q(dc, '.mirror-row');
       if (om && nm && !!q(om, '[data-act="mirror"]') !== !!q(nm, '[data-act="mirror"]')) { om.replaceWith(nm); this.bindActs(nm); }
-      const buttons = qa(dc, '[aria-pressed]');
-      qa(p, '[aria-pressed]').forEach((b, i) => {
-        if (!buttons[i]) return;
-        b.className = buttons[i].className;
-        b.setAttribute('aria-pressed', buttons[i].getAttribute('aria-pressed'));
-      });
-      if (!data.keepNotes) {
-        q(p, '[data-menu-note]')?.remove();
-        q(p, '[data-load-error]')?.remove();
-        this.clearRefuse();
-      }
+      const bs = qa(dc, '[aria-pressed]');
+      qa(p, '[aria-pressed]').forEach((b, i) => { if (!bs[i]) return; b.className = bs[i].className; sa(b, 'aria-pressed', ga(bs[i], 'aria-pressed')); });
+      if (!data.keepNotes) { q(p, '[data-menu-note]')?.remove(); q(p, '[data-load-error]')?.remove(); this.clearRefuse(); }
       if (name === 'settings') {
-        this.setMotion(this.app.reducedMotion);
+        this.setMotion(this.app.reducedMotion); this.setDetail();
         qa(p, '.set-note').forEach(n => n.remove());
         qa(dc, '.set-note').forEach(n => q(p, '[data-k="' + q(n.previousElementSibling, 'button').dataset.k + '"]').parentNode.after(n));
       }
-      if (name === 'teams') {
-        q(p, '.team-info').replaceWith(q(dc, '.team-info'));
-        q(p, '[data-act=teamOk]').textContent = q(dc, '[data-act=teamOk]').textContent;
-      }
+      if (name === 'teams') { q(p, '.team-info').replaceWith(q(dc, '.team-info')); q(p, '[data-act=teamOk]').textContent = q(dc, '[data-act=teamOk]').textContent; }
       if (name === 'courses' || name === 'cups') {
         if (name === 'cups') { const os = q(p, '.sub'), ns = q(dc, '.sub'); if (os && ns) os.textContent = ns.textContent; }
         for (const nc of qa(dc, '.ccard[data-id]')) {
-          const oc = q(p, `.ccard[data-id="${nc.dataset.id}"]`);
-          if (!oc) continue;
+          const oc = q(p, `.ccard[data-id="${nc.dataset.id}"]`); if (!oc) continue;
           if (oc.dataset.act !== nc.dataset.act) { oc.replaceWith(nc); nc.addEventListener('click', () => this.clickAct(nc)); continue; }
-          const oe = oc.querySelector('em'), ne = nc.querySelector('em');
-          if (oe && ne && oe.textContent !== ne.textContent) oe.textContent = ne.textContent;
-          const ot = q(oc, '.tt'), nt = q(nc, '.tt');
-          if (ot && nt && ot.innerHTML !== nt.innerHTML) ot.innerHTML = nt.innerHTML;
+          const oe = oc.querySelector('em'), ne = nc.querySelector('em'); if (oe && ne && oe.textContent !== ne.textContent) oe.textContent = ne.textContent;
+          const ot = q(oc, '.tt'), nt = q(nc, '.tt'); if (ot && nt && ot.innerHTML !== nt.innerHTML) ot.innerHTML = nt.innerHTML;
         }
       }
       if (q(p, '.setup-toggle')) {
-        const old = q(p, '.setup-toggle'), next = q(dc, '.setup-toggle');
-        old.textContent = next.textContent;
-        old.setAttribute('aria-expanded', next.getAttribute('aria-expanded'));
-        q(p, '.race-opts').hidden = q(dc, '.race-opts').hidden;
+        const o = q(p, '.setup-toggle'), n = q(dc, '.setup-toggle');
+        o.textContent = n.textContent; sa(o, 'aria-expanded', ga(n, 'aria-expanded')); q(p, '.race-opts').hidden = q(dc, '.race-opts').hidden;
       }
-      const oldNote = q(p, '.mode-note'), nextNote = q(dc, '.mode-note');
-      if (oldNote && nextNote) oldNote.textContent = nextNote.textContent;
-      applyScroll(savedScroll);
-      const focusTarget = (data.focus && q(p, data.focus)) || (p.contains(document.activeElement) ? document.activeElement : null);
-      if (focusTarget?.focus) {
-        if (focusTarget !== document.activeElement) focusTarget.focus({ preventScroll: true });
-        if (!data.keepNotes && focusTarget.matches('button')) focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }
+      const on = q(p, '.mode-note'), nn = q(dc, '.mode-note'); if (on && nn) on.textContent = nn.textContent;
+      putSc(sc0);
+      const ft = (data.focus && q(p, data.focus)) || (p.contains(ae()) ? ae() : null);
+      if (ft?.focus) { if (ft !== ae()) foc(ft, 0); if (!data.keepNotes && ft.matches('button')) near(ft); }
       return;
     }
     // a screen redrawing itself (a chip pressed in Settings) is not a new screen
-    const previous = this.cur;
-    this.clearPress(); this.cancelAccents();
-    if (previous !== name) {
-      if (CERE_SCR.has(previous)) stopCeremonyAudio();
-      this.shownAt = performance.now(); this.spaceCarry = this.spaceDown;
-      onViewChange(false);
-    }
+    const prev = this.cur; this.clearPress(); this.cancelAccents();
+    if (prev !== name) { if (CERE_SCR.has(prev)) stopCeremonyAudio(); this.shownAt = performance.now(); this.spaceCarry = this.spaceDown; onViewChange(false); }
     this.cur = name;
     const html = TEMPLATES[name] ? TEMPLATES[name](this.app, data) : '';
-    this.root.innerHTML = html + (name === 'teams' || name === 'title' ? '<div class="crew-stage" aria-hidden="true"></div>' : '');
-    this.root.className = 'screens ' + (html ? 'on scr-' + name : '');
+    R.innerHTML = html + (name === 'teams' || name === 'title' ? '<div class="crew-stage" aria-hidden="true"></div>' : '');
+    R.className = 'screens ' + (html ? 'on scr-' + name : '');
     setBgInert(!!html);
-    if (name === 'settings') this.setMotion(this.app.reducedMotion);
-    this.root.scrollTop = 0;
-    qa(this.root, '[role="dialog"],[role="alertdialog"]').forEach((d) => d.setAttribute('aria-modal', 'true'));
-    const panel = q(this.root, '.panel:not(.teams)');
-    if (panel) {
-      const sheet = document.createElement('div');
-      sheet.className = 'sheet';
-      const middle = qa(panel, ':scope > :not(canvas,.menu.row,.finish)');
-      (q(panel, '.finish') || panel.firstElementChild).after(sheet);
-      if (READ_LABELS[name]) {
-        sheet.tabIndex = 0;
-        sheet.dataset.readRegion = name;
-        sheet.setAttribute('role', 'region');
-        sheet.setAttribute('aria-label', READ_LABELS[name]);
-      }
-      sheet.append(...middle);
+    if (name === 'settings') { this.setMotion(this.app.reducedMotion); this.setDetail(); }
+    R.scrollTop = 0;
+    qa(R, '[role="dialog"],[role="alertdialog"]').forEach((d) => sa(d, 'aria-modal', 'true'));
+    const pn = q(R, '.panel:not(.teams)');
+    if (pn) {
+      const sh = document.createElement('div'); sh.className = 'sheet';
+      const mid = qa(pn, ':scope > :not(canvas,.menu.row,.finish)');
+      (q(pn, '.finish') || pn.firstElementChild).after(sh);
+      if (READ_LABELS[name]) { sh.tabIndex = 0; sh.dataset.readRegion = name; sa(sh, 'role', 'region'); sa(sh, 'aria-label', READ_LABELS[name]); }
+      sh.append(...mid);
     }
     document.body.dataset.screen = name;
-    qa(this.root, 'canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
-    this.bindActs(this.root);
-    this.scores?.show();
-    applyScroll(data.scroll);
+    qa(R, 'canvas[data-pixel]').forEach((c) => pixelText(c.dataset.pixel, { scale: +c.dataset.scale || 6, canvas: c, fill: (c.dataset.fill || '#FFF6C8,#F2A541').split(',') }));
+    this.bindActs(R); this.scores?.show(); putSc(data.scroll);
     // the screen's own choice of first button wins over the first one in the page (S2-13)
-    const first = (data.focus && q(this.root, data.focus)) || q(this.root, '[autofocus]') || q(this.root, 'button');
-    if (!data.scroll) q(this.root, '.tcard.sel')?.scrollIntoView({ block: 'nearest' });
-    foc(first, !!data.focus);
+    const f1 = (data.focus && q(R, data.focus)) || q(R, '[autofocus]') || q(R, 'button');
+    if (!data.scroll) q(R, '.tcard.sel')?.scrollIntoView({ block: 'nearest' });
+    foc(f1, !!data.focus);
     // Move only the heading (140 ms, reversed on Back, immediately interruptible). Hit targets and results panel stay fixed.
-    if (previous && previous !== name && !this.app.reducedMotion) {
-      const heading = this.root.querySelector('.panel > canvas[data-pixel]:first-child, .logo');
-      const back = data.back ?? (name === 'title' || name === 'pause' || previous === 'controls');
-      const anim = heading?.animate?.([{ transform: 'translateX(' + (back ? -8 : 8) + 'px)' }, { transform: 'none' }], { duration: 140, easing: 'ease-out' });
-      if (anim) { this.entrance = anim; anim.onfinish = anim.oncancel = () => { if (this.entrance === anim) this.entrance = null; }; }
+    if (prev && prev !== name && !this.app.reducedMotion) {
+      const h = q(R, '.panel > canvas[data-pixel]:first-child, .logo'), bk = data.back ?? (name === 'title' || name === 'pause' || prev === 'controls');
+      const an = h?.animate?.([{ transform: 'translateX(' + (bk ? -8 : 8) + 'px)' }, { transform: 'none' }], { duration: 140, easing: 'ease-out' });
+      if (an) { this.entrance = an; an.onfinish = an.oncancel = () => { if (this.entrance === an) this.entrance = null; }; }
     }
   }
   hide() {
@@ -438,52 +376,37 @@ export class Screens {
     if (CERE_SCR.has(this.cur)) stopCeremonyAudio();
     this.clearPress(); this.cancelAccents();
     this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen;
-    onViewChange(false);
-    setBgInert(false);
+    onViewChange(false); setBgInert(false);
   }
   // arrow-key / d-pad focus movement scoped by active screen
   nav(m) {
     if (!this.cur || !(m.cancel || m.ok || m.up || m.down || m.left || m.right)) return false;
     this.cancelAccents();
-    if (m.cancel) { const back = this.root.querySelector('[data-back]'); if (back) back.click(); return true; }
+    const R = this.root;
+    if (m.cancel) { const b = q(R, '[data-back]'); if (b) b.click(); return true; }
     // Keep vertical input scrolling long reading sheets (credits, records, help, results/standings)
     // without swallowing arrows into a 1-button Back loop.
-    const readingScreen = READING_SCREENS.has(this.cur);
-    const readSheet = this.root.querySelector(readingScreen ? '.panel > .sheet' : '.results > .sheet');
-    if (readSheet && (m.up || m.down) && (readingScreen || !readSheet.contains(document.activeElement))) {
-      const y = readSheet.scrollTop;
-      readSheet.scrollTop += (m.up ? -1 : 1) * Math.max(48, Math.round(readSheet.clientHeight * 0.75));
-      if (readSheet.scrollTop !== y || readingScreen) return true;
+    const rd = READING_SCREENS.has(this.cur), sh = q(R, rd ? '.panel > .sheet' : '.results > .sheet');
+    if (sh && (m.up || m.down) && (rd || !sh.contains(ae()))) {
+      const y = sh.scrollTop; sh.scrollTop += (m.up ? -1 : 1) * Math.max(48, Math.round(sh.clientHeight * 0.75));
+      if (sh.scrollTop !== y || rd) return true;
     }
     // a button that is not on screen (the Touch layout row without touch controls) cannot take the focus
-    const btns = [...this.root.querySelectorAll(CTRL)].filter((b) => b.getClientRects().length > 0);
-    if (!btns.length) return false;
-    const cur = document.activeElement;
-    let i = btns.indexOf(cur);
-    if (m.ok) {
-      if (i >= 0) {
-        const b = btns[i];
-        if (b.dataset.score && !b.href) this.scores?.activate(b);
-        else b.click();
-        return true;
-      }
-      return false;
-    }
-    const dir = m.down ? 'down' : m.up ? 'up' : m.right ? 'right' : m.left ? 'left' : '';
-    if (!dir) return false;
-    const rows = buildSpatialRows(screenZones(this.root, btns));
-    const target = spatialNext(rows, cur, dir);
-    if (!target || target === cur) return false;
-    target.focus({ preventScroll: true });
-    revealTarget(target, true);
+    const bs = [...qa(R, CTRL)].filter((b) => b.getClientRects().length > 0);
+    if (!bs.length) return false;
+    const cur = ae(), i = bs.indexOf(cur);
+    if (m.ok) { if (i >= 0) { const b = bs[i]; if (b.dataset.score && !b.href) this.scores?.activate(b); else b.click(); return true; } return false; }
+    const d = m.down ? 'down' : m.up ? 'up' : m.right ? 'right' : m.left ? 'left' : '';
+    if (!d) return false;
+    const tg = spatialNext(buildSpatialRows(screenZones(R, bs)), cur, d);
+    if (!tg || tg === cur) return false;
+    foc(tg, 0); revealTarget(tg, true);
     // S4-22 / W5-S2-13: focus moved by arrow key or d-pad through unified intent
     this.intent('nav');
     return true;
   }
 }
 
-const q = (p, s) => p?.querySelector(s), qa = (p, s) => p?.querySelectorAll(s) || [];
-const foc = (el, sc = 1) => { if (!el?.focus) return; el.focus({ preventScroll: true }); if (sc) el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); };
 const px = (t, s = 5, f = '') => `<canvas data-pixel="${t}" data-scale="${s}"${f ? ` data-fill="${f}"` : ''}></canvas>`;
 const dlg = (cls, lbl, body, extra = '') => `<div class="panel ${cls}" role="dialog" aria-label="${lbl}"${extra}>${body}</div>`;
 const nav = (b, r = 1) => `<nav class="menu${r ? ' row' : ''}">${b}</nav>`;
@@ -869,13 +792,14 @@ const TEMPLATES = {
   awards: (app, { a, champion, division }) => dlg('trophy awards', 'Awards ceremony', `${px('AWARDS CEREMONY', 4)}<p class="sub">${DIVISIONS[division].name} Division Cup: <b>${champion ? tname(champion) : 'no finisher'}</b></p><ul class="award-list"><li><b>Best Overall Tub</b>${awardWinner(a.bestOverall)}</li><li><b>Most Spirit</b>${awardWinner(a.mostSpirit)}</li><li><b>Most Original</b>${awardWinner(a.mostOriginal)}</li><li><b>Fan Favorite</b>${awardWinner(a.fanAward)}</li></ul><p class="fineprint">Most Original goes to the crew with the most successful timed tasks. Ties go to the higher average water level. Fan Favorite goes to the crew that refilled the most water unless you vote.</p>${a.candidates?.length ? `<div class="menu" role="group" aria-label="Vote for Fan Favorite">${a.candidates.map(id => ubtn('fanVote', 'Vote for ' + tname(id), `data-id="${id}" aria-pressed="${id === a.fanAward}"`)).join('')}</div>` : ''}${nav(btn('quit', 'Back to title', 'autofocus data-back'))}`),
   credits: () => dlg('help', 'Credits', `${px('CREDITS')}<div class="help-cols"><section><h3>The real race</h3><ul><li>Inspired by the World Championship Running of the Tubs, held each June on Central Avenue. Fictional teams; not affiliated with the event or any business shown.</li><li>The real race has run in Hot Springs, Arkansas, since 2006 and is organized by Visit Hot Springs. It is named for downtown businessman Stueart Pennington.</li><li>This is an independent fan-made game. It is not affiliated with or endorsed by the event, Visit Hot Springs, the National Park Service or any business shown. Every team in the game is fictional.</li></ul></section><section><h3>Maps and facts</h3><ul><li>Streets and buildings: © OpenStreetMap contributors (ODbL 1.0). Elevation: USGS 3D Elevation Program (public domain).</li><li>Facts: the event's 2026 official rules and website, NPS Hot Springs National Park pages, and the Hot Springs Games research corpus (sources listed in the game's research/town-content.md).</li><li>Courses are compressed real streets; game-only links (racing on the Grand Promenade and the like) are game courses, not real roads.</li></ul></section><section><h3>Made with</h3><ul><li>Art: painted with AI image tools for this game.</li><li>three.js (MIT). Textures painted for this game with Codex; landmark models built with scripted Blender; music and sound synthesized live with WebAudio.</li><li>Menu, race and results text: Jost SemiBold, SIL Open Font License.</li><li>Part of the open-source (MIT) Hot Springs Games collection.</li></ul></section></div>${nav(ubtn('back', 'Back', 'autofocus data-back'))}`),
   settings: (app) => {
-    const s = app.save.settings;
-    const opt = (k, val, label, cur) => {
+    const s = app.save.settings, { ds, rm, rt } = detOf(app);
+    const opt = (k, val, label, cur, x = '') => {
       const id = `s-${k}-${String(val).replace(/\W/g, '')}`;
-      return `<button type="button" class="chip ${cur === val ? 'sel' : ''}" id="${id}" aria-labelledby="s-${k} ${id}" data-act="set" data-k="${k}" data-v="${val}" aria-pressed="${cur === val}">${label}</button>`;
+      return `<button type="button" class="chip ${cur === val ? 'sel' : ''}" id="${id}" aria-labelledby="s-${k} ${id}" data-act="set" data-k="${k}" data-v="${val}" aria-pressed="${cur === val}"${x}>${label}</button>`;
     };
-    const row = (k, label, body, cls = 'two') => `<div class="set-row${cls ? ' ' + cls : ''}" role="group" aria-label="${label}"><span id="s-${k}">${label}</span>${body}</div>`;
-    const yn = (k, cur) => opt(k, 'true', 'On', String(cur)) + opt(k, 'false', 'Off', String(cur));
-    return dlg('settings', 'Settings', `${px('SETTINGS')}${row('res', 'Picture', opt('res', 'native', 'Sharp', s.res) + opt('res', 'crisp', '480p', s.res) + opt('res', 'authentic', 'Retro 240p', s.res), '')}${row('quality', 'Detail', opt('quality', 'auto', 'Auto', s.quality) + opt('quality', 'low', 'Low', s.quality) + opt('quality', 'medium', 'Medium', s.quality) + opt('quality', 'high', 'High', s.quality), '')}${row('autoPush', 'Auto-push', yn('autoPush', s.autoPush))}${row('lefty', 'Touch layout', opt('lefty', 'false', 'Standard', String(s.lefty)) + opt('lefty', 'true', 'Mirrored', String(s.lefty)), 'two touch-only')}${row('steerAssist', 'Steer assist', yn('steerAssist', s.steerAssist))}${row('hudScale', 'HUD size', [['0.85', 'Small'], ['1', 'Medium'], ['1.15', 'Large']].map(([v, l]) => opt('hudScale', v, l, String(s.hudScale))).join(''))}${row('sound', 'Sound', yn('sound', s.sound))}${row('volume', 'Volume', [['0.3', 'Quiet'], ['0.6', 'Normal'], ['1', 'Loud']].map(([v, l]) => opt('volume', v, l, s.volume < 0.45 ? '0.3' : s.volume < 0.8 ? '0.6' : '1')).join(''))}${row('music', 'Music', yn('music', s.music))}${row('musicVol', 'Music level', [['0.4', 'Low'], ['0.7', 'Medium'], ['1', 'Normal']].map(([v, l]) => opt('musicVol', v, l, s.musicVol < 0.55 ? '0.4' : s.musicVol < 0.85 ? '0.7' : '1')).join(''))}${row('ambience', 'Ambience', yn('ambience', s.ambience))}${s.sound === false && (s.music !== false || s.ambience !== false) ? '<p class="set-note" role="status">Sound is Off, so Music and Ambience are silent too.</p>' : ''}${row('vibration', 'Vibration', yn('vibration', s.vibration))}${row('reducedMotion', 'Motion', opt('reducedMotion', 'false', 'Full', String(app.reducedMotion)) + opt('reducedMotion', 'true', 'Reduced', String(app.reducedMotion)))}<p role="status" id="motion-note"></p>${row('seenIntro', 'Race tips', opt('seenIntro', 'false', 'Show', String(s.seenIntro)) + opt('seenIntro', 'true', 'Hide', String(s.seenIntro)))}${row('controls', 'Controls', '<button type="button" class="chip" id="s-controls-go" aria-labelledby="s-controls s-controls-go" data-act="controls">Change keys</button>')}${nav(ubtn('back', 'Done', 'data-back'))}`);
+    const opts = (k, ps, c, x = '') => ps.map(([v, l]) => opt(k, v, l, c, x)).join('');
+    const row = (k, label, body, cls = 'two', desc = '') => `<div class="set-row${cls ? ' ' + cls : ''}" role="group" aria-label="${label}"${desc ? ` aria-describedby="${desc}"` : ''}><span id="s-${k}">${label}</span>${body}</div>`;
+    const yn = (k, cur) => opts(k, [['true', 'On'], ['false', 'Off']], String(cur));
+    return dlg('settings', 'Settings', `${px('SETTINGS')}${row('res', 'Picture', opts('res', [['native', 'Sharp'], ['crisp', '480p'], ['authentic', 'Retro 240p']], rm, ' aria-describedby="res-note"') + `<p class="set-sub" id="res-note">${rt}</p>`, '', 'res-note')}${row('quality', 'Detail', ['auto', 'low', 'medium', 'high'].map((v) => opt('quality', v, v[0].toUpperCase() + v.slice(1), ds.chosen, ` aria-describedby="detail-note"${v === ds.live ? ' data-live="true"' : ''}`)).join('') + `<p class="set-sub" id="detail-note" role="status">${ds.text}</p>`, '', 'detail-note')}${row('autoPush', 'Auto-push', yn('autoPush', s.autoPush))}${row('lefty', 'Touch layout', opts('lefty', [['false', 'Standard'], ['true', 'Mirrored']], String(s.lefty)), 'two touch-only')}${row('steerAssist', 'Steer assist', yn('steerAssist', s.steerAssist))}${row('hudScale', 'HUD size', opts('hudScale', [['0.85', 'Small'], ['1', 'Medium'], ['1.15', 'Large']], String(s.hudScale)))}${row('sound', 'Sound', yn('sound', s.sound))}${row('volume', 'Volume', opts('volume', [['0.3', 'Quiet'], ['0.6', 'Normal'], ['1', 'Loud']], s.volume < 0.45 ? '0.3' : s.volume < 0.8 ? '0.6' : '1'))}${row('music', 'Music', yn('music', s.music))}${row('musicVol', 'Music level', opts('musicVol', [['0.4', 'Low'], ['0.7', 'Medium'], ['1', 'Normal']], s.musicVol < 0.55 ? '0.4' : s.musicVol < 0.85 ? '0.7' : '1'))}${row('ambience', 'Ambience', yn('ambience', s.ambience))}${s.sound === false && (s.music !== false || s.ambience !== false) ? '<p class="set-note" role="status">Sound is Off, so Music and Ambience are silent too.</p>' : ''}${row('vibration', 'Vibration', yn('vibration', s.vibration))}${row('reducedMotion', 'Motion', opts('reducedMotion', [['false', 'Full'], ['true', 'Reduced']], String(app.reducedMotion)))}<p role="status" id="motion-note"></p>${row('seenIntro', 'Race tips', opts('seenIntro', [['false', 'Show'], ['true', 'Hide']], String(s.seenIntro)))}${row('controls', 'Controls', '<button type="button" class="chip" id="s-controls-go" aria-labelledby="s-controls s-controls-go" data-act="controls">Change keys</button>')}${nav(ubtn('back', 'Done', 'data-back'))}`);
   },
 };

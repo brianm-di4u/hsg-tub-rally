@@ -148,7 +148,8 @@ kbd { display: inline-block; padding: 0 5px; border: 2px solid var(--ink); borde
 /* C4-15: the Touch layout row is only for a device whose on-screen controls can show (body.touch-on, as set by P-N02) */
 body:not(.touch-on) .set-row.touch-only { display: none; }
 .set-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; }
-.set-note, #motion-note { margin: -2px 0 0; color: var(--mist); font-size: 13px; font-weight: 700; }
+.set-note, #motion-note, .set-sub { margin: -2px 0 0; color: var(--mist); font-size: 13px; font-weight: 700; }
+.set-sub { flex: 1 0 100%; padding-left: 118px; line-height: 1.3; text-align: left; }
 .set-row > span { width: 110px; font-weight: 600; color: var(--gold-text); }
 .chip { min-height: 44px; padding: 8px 14px; border: 3px solid var(--ink); background: var(--lake-deep); color: #fff; font: 600 15px var(--font-head); cursor: pointer; }
 .chip.sel { background: var(--selected); }
@@ -159,6 +160,7 @@ body:not(.touch-on) .set-row.touch-only { display: none; }
   .hud-time { font-size: 18px; }
   .set-row > span { width: 100%; }
   .set-row.two > span { width: 6.5em; }
+  .set-sub { padding-left: 0; }
 }
 
 /* ---------- team, class, cup and course select ---------- */
@@ -473,6 +475,7 @@ body .hud-task:not(.show) { visibility:hidden }
 .screens .chip.sel { box-shadow:inset 0 0 0 2px var(--steam),inset 0 -6px 0 var(--steam),var(--r) }
 .screens .chip[data-capturing="1"] { background:#2C210C; color:#FFF6C8; border-color:var(--gold); box-shadow:inset 0 0 0 3px var(--gold),var(--r) }
 .screens :is(.chip,.ccard,.tcard):not(.sel,.postcard) { border-color:#A6C8DA }
+.screens .chip[data-live="true"]:not(.sel):not(:focus) { border-style:dashed; border-color:var(--steam) }
 .screens :is(.chip,.ccard,.tcard):focus { border-color:var(--ink) }
 .screens :is(.mbtn,.chip,.ccard,.tcard):is(:active,[data-ui-resp]) { transition-duration:0ms }
 .screens .mbtn:is(.ui-util,.ui-danger):is(:active,[data-ui-resp=press]), #boot-error .mbtn:active { box-shadow:inset 0 4px 0 #0007,inset 0 -1px 0 #fff3,var(--r) }
