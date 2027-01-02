@@ -656,15 +656,15 @@ gl_FragColor=vec4(col,a);
   // the player's tub in a pack: a team-colour ring on the road around it (outlined in black), and a small marker
   // just over the captain's hat (a marker any higher lands on the rival ahead in the chase view)
   showMarker(teamId) {
-    if (this.marker) { this.showRing(teamId); return; }
-    const THREE = this.THREE;
-    const g = tagOwner(new THREE.ConeGeometry(0.17, 0.28, 4), OWNERS.VIEW); g.rotateX(PI); g.rotateY(PI / 4);
+    // Tall hats (visitor antenna tips at ~2.13 m) raise the marker base from 2.2 m to 2.44 m so the 0.36 m outline
+    // cone clears both tips across full-lock lean, roll, and low bob while keeping the marker tight above the captain.
+    const y = this.markerY = TEAM_BY_ID[teamId]?.hat === 'antenna' ? 2.44 : 2.2;
+    if (this.marker) { this.marker.position.y = y; this.showRing(teamId); return; }
+    const T = this.THREE, cone = (r, h, o) => new T.Mesh(tagOwner(new T.ConeGeometry(r, h, 4).rotateX(PI).rotateY(PI / 4), OWNERS.VIEW), tagOwner(new T.MeshBasicMaterial({ fog: false, ...o }), OWNERS.VIEW));
     // the player's arrow and ring are one fixed gold whatever the team, so no rival's ring can outshine them
-    this.marker = new THREE.Mesh(g, tagOwner(new THREE.MeshBasicMaterial({ color: new THREE.Color(PLAYER_GOLD), fog: false }), OWNERS.VIEW));
-    const eg = tagOwner(new THREE.ConeGeometry(0.22, 0.36, 4).rotateX(PI).rotateY(PI / 4), OWNERS.VIEW);
-    const edge = new THREE.Mesh(eg, tagOwner(new THREE.MeshBasicMaterial({ color: 0x1e1b18, side: THREE.BackSide, fog: false }), OWNERS.VIEW));
-    this.marker.add(edge);
-    this.marker.position.set(0, 2.2, 0);
+    this.marker = cone(0.17, 0.28, { color: new T.Color(PLAYER_GOLD) });
+    this.marker.add(cone(0.22, 0.36, { color: 0x1e1b18, side: T.BackSide }));
+    this.marker.position.set(0, y, 0);
     this.mesh.add(this.marker);
     this.showRing(teamId);
   }
@@ -982,6 +982,6 @@ gl_FragColor=vec4(col,uA);
       this.charge.visible = u.uA.value > 0.01 && u.uFill.value > 0.01;
     }
     // the marker stays upright whatever the tub's lean and drift: undo the body rotation, then spin about the vertical
-    if (this.marker) { this.marker.position.y = 2.2 + (reduced ? 0 : sin(mt * 3) * 0.08); this.marker.quaternion.copy(tm.body).invert().multiply(tm.spin.setFromAxisAngle(tm.up, reduced ? 0 : mt * 1.5)); }
+    if (this.marker) { this.marker.position.y = this.markerY + (reduced ? 0 : sin(mt * 3) * 0.08); this.marker.quaternion.copy(tm.body).invert().multiply(tm.spin.setFromAxisAngle(tm.up, reduced ? 0 : mt * 1.5)); }
   }
 }
