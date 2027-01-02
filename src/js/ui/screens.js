@@ -542,10 +542,10 @@ const cupPoints = () => `<p class="cup-rules"><b>Points each race:</b> ${POINTS.
 const pts = (n) => `${n} ${n === 1 ? 'point' : 'points'}`;
 // The finish card uses the same rounded millisecond as a timed board. Carry
 // over to the next minute before formatting the seconds.
-function finishTime(t) {
-  if (t == null || !Number.isFinite(t)) return '–';
-  const ms = Math.round(t * 1000);
-  return Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2,'0') + '.' + String(ms % 1000).padStart(3,'0');
+export function finishTime(t) {
+  if (!Number.isFinite(t)) return '–';
+  const ms = Math.round(Math.max(0, t) * 1000), s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
 }
 function finishCard(metric, reason) {
   return '<p class="finish" id="finish-summary" role="status"><b>' + metric + '</b>' + (reason ? ' <span>' + reason + '</span>' : '') + '</p>';

@@ -29,10 +29,9 @@ export function spillHint(k) {
 
 const { max, min, abs, hypot, sin, cos, atan2, floor, round, ceil } = Math;
 export function fmtTime(t) {
-  if (t == null || !isFinite(t)) return '-:--.--';
-  t = max(0, t);
-  const m = floor(t / 60), s = t - m * 60;
-  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
+  if (!Number.isFinite(t)) return '-:--.--';
+  const c = round(max(0, t) * 100), s = floor(c / 100), p = (n) => (n < 10 ? '0' : '') + n;
+  return `${floor(s / 60)}:${p(s % 60)}.${p(c % 100)}`;
 }
 
 export const threatText = (e) => ({ left: 'Incoming from left', right: 'Incoming from right', ahead: 'Incoming ahead', behind: 'Incoming behind' }[e] || 'Incoming');

@@ -734,13 +734,14 @@ body.touch-on.lefty .hud-warn[data-edge="behind"] { left:75% }
 /* Keep the human outcome and actions in the frame. Only the field scrolls. */
 .screens .panel.results { width:min(620px,100%); gap:6px; container-type:inline-size }
 .results>.finish { flex:none; margin:0; padding:6px 10px; background:#102339; border-radius:6px; text-align:center; width:100%; color:white; font:600 16px/1.22 var(--font-head) }
-.finish b { display:block; color:var(--gold-text); font-size:1.27em; font-variant-numeric:tabular-nums }
+.finish b { display:block; color:var(--gold-text); font-size:1.27em }
 .results>.sheet { padding:6px; gap:10px; overscroll-behavior:contain }
 .results>.sheet:focus-visible { outline:3px solid white; outline-offset:0 }
 .results>.sheet>.sub { margin:0; text-align:center }
 @keyframes me-edge { from { box-shadow:inset 5px 0 0 #fff8d6 } to { box-shadow:inset 3px 0 0 var(--gold) } }
 .results .rtable tr.me td:first-child { box-shadow:inset 3px 0 0 var(--gold); animation:me-edge 140ms ease-out }
-.panel.results .rtable :is(th,td:nth-child(3)) { white-space:nowrap; font-variant-numeric:tabular-nums }
+.panel.results .rtable :is(th,td:nth-child(3)) { white-space:nowrap }
+.finish b,.rtable,.trial-lines,.daily-card,.ccard .tt,.hud-effects { font-variant-numeric:tabular-nums }
 .results td:nth-child(3) small { display:block }
 .panel.results>.menu.row,.records>.menu.row { flex-wrap:nowrap }
 .panel .menu.row .mbtn[data-score] { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; text-decoration:none; scroll-margin:7px }
@@ -774,7 +775,7 @@ body[data-podium] .scr-results>.panel.results { width:min(52%,620px) }
 .hud-task.miss { border-color:#FF8A7A }
 .hud-task.miss .t-time { color:#FFD1C9 }
 .hud-call.wrongway { background-color:#6E1E16; color:#FFF6F2; box-shadow:inset 0 0 0 2px #FFE0DA,0 4px 0 rgba(0,0,0,0.45) }
-.hud-effects { border:2px solid var(--ink); font-variant-numeric:tabular-nums }
+.hud-effects { border:2px solid var(--ink) }
 .hud-effects[data-thrust]:not([data-thrust=""]) { padding-bottom:9px }
 .hud-effects[data-thrust]:not([data-thrust=""])::before,
 .hud-effects[data-thrust]:not([data-thrust=""])::after { content:''; position:absolute; left:6px; bottom:3px; height:4px; border-radius:2px }
