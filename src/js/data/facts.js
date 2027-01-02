@@ -77,3 +77,50 @@ export function factAt(id, n = 0) {
   const list = [...(FACTS[id] || []), ...FACTS.event];
   return list[n % list.length];
 }
+
+// W6-S2-07: keep a course's countdown fact until HUD displays it; recall it and the latest passed landmark on Pause
+// without repeated pauses consuming unrelated facts.
+export function makeFactDeck() {
+  let cursor = 0, cur = null;
+  const pull = (id) => factAt(id || '', cursor++);
+  return {
+    start(trackId, active = true) {
+      if (!active) { cur = null; return null; }
+      const id = trackId || '', fact = factAt(id, cursor);
+      cur = { id, fact, shown: false, pause: null, landmark: '' };
+      return fact;
+    },
+    markShown(text) {
+      if (!cur || cur.shown || (text && cur.fact.t !== text)) return false;
+      cur.shown = true; cursor++; return true;
+    },
+    setLandmark(name) { if (cur && name) cur.landmark = name; },
+    forPause(trackId) {
+      const id = trackId || cur?.id || '';
+      if (!cur) return { fact: pull(id), landmark: '' };
+      if (!cur.pause) {
+        if (!cur.shown) { cur.shown = true; cursor++; cur.pause = cur.fact; }
+        else cur.pause = pull(id);
+      }
+      return { fact: cur.pause, landmark: cur.landmark };
+    },
+    forResults(trackId) {
+      const id = trackId || cur?.id || '';
+      let fact;
+      if (cur && !cur.shown) { cur.shown = true; cursor++; fact = cur.fact; }
+      else fact = pull(id);
+      cur = null;
+      return fact;
+    },
+    clear() { cur = null; },
+    state() {
+      return {
+        cursor,
+        current: cur ? cur.fact.t : '',
+        shown: !!cur?.shown,
+        pause: cur?.pause ? cur.pause.t : '',
+        landmark: cur?.landmark || '',
+      };
+    },
+  };
+}

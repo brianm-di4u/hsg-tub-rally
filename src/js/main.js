@@ -40,7 +40,7 @@ import { Screens, armSpec } from './ui/screens.js';
 import { availableTeam, loadSave, writeSave, resetSave, damagedSave, saveProblem, saveGrandfathered, storeCup, loadCup, clearCup, cupId, sameCup, withSaveLock, queueSave, pendingSettings, leaveSave, resumeSaves } from './save.js';
 import { initAudio, setAudio, wakeAudio, sfx, sfxPan, stopCeremonyAudio, tubLoop, rivalLoop, rivalEvent, setListener, useCue, playTheme, playScene, setIntensity, setMusicPhase, setResolution, startIntensity, arenaPressure, raceOutcome, audioState, setMuffle, setAudioHold, suspendAudio, resumeAudio } from './ui/audio.js';
 import { dateKey, dailyPlan, liveStreak } from './daily.js';
-import { factAt, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
+import { makeFactDeck, LANDMARK_NAMES, BATTLE_GOAL } from './data/facts.js';
 import { installHooks } from './hooks.js';
 import { connectScores, cupLegOk } from './scoreboard.js';
 
@@ -103,7 +103,7 @@ function activeFocusSel() {
 function makeBookmark(focus) {
   const screen = curS();
   if (!screen) return null;
-  return { screen, focus: focus || activeFocusSel(), scroll: captureScroll(), team: A.flow?.team, fact: A.pauseFact };
+  return { screen, focus: focus || activeFocusSel(), scroll: captureScroll(), team: A.flow?.team, fact: A.pauseFact, landmark: A.pauseLandmark };
 }
 function pushBookmark(bm) {
   if (bm && bm.screen) A.navStack.push(bm);
@@ -186,7 +186,7 @@ async function boot() {
   A.renderer.scene.add(A.footBlobs.mesh);
   SHADOW_DIR = new T.Vector3();
   A.fx = new Fx(T, A.renderer.scene); A.fx.syncTier(A.tier);
-  A.frameEvents = []; A.hud = new Hud($('#hud'));
+  A.frameEvents = []; A.facts = makeFactDeck(); A.hud = new Hud($('#hud')); A.hud.onFactShown = (text) => A.facts.markShown(text);
   initInput(onKey); initAudio(cfg()); applyMotion();
   motionQuery?.addEventListener ? motionQuery.addEventListener('change', applyMotion) : motionQuery?.addListener?.(applyMotion);
   A.audioState = audioState;
@@ -614,7 +614,9 @@ export async function startRace(opts = {}, tx) {
   setScene('race'); A.screens.hide(); setMuffle(false); setResolution(null); setIntensity(startIntensity(A.race)); setMusicPhase('grid', true); playScene(sceneFor(o));
   playTheme(o.mode === 'row' || o.mode === 'battle' ? 'march' : trackData(o.track)?.env?.music || (TRACK_BY_ID[o.track]?.cup === 'ouachita' ? 'grass' : 'rag'), true);
   document.body.classList.add('racing'); A.hud.root.classList.add('on'); A.hud.clearCall(); resetWrongWay(); $('#touch').style.display = '';
-  A.hud.last = {}; A.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : nextFact().t;
+  const f0 = A.facts.start(o.track, !o.autoplay && o.mode !== 'battle');
+  A.pauseFact = null; A.pauseLandmark = '';
+  A.hud.last = {}; A.hud.fact = o.autoplay ? '' : o.mode === 'battle' ? BATTLE_GOAL.t : (f0?.t || '');
   A.hud.lmT = 0; A.hud.el.lm.classList.remove('show'); A.lmSeen = new Set(); A.lmS = null;
   if (tch()) {
     if (tips && tch().api) tch().tipStart(A.hud, () => setPreferences({ seenIntro: true }), { seen: cfg().seenTips || [], onProgress: (seenTips) => setPreferences({ seenTips }) });
@@ -660,6 +662,7 @@ function gotoTitle() {
   A.rec = null;
   A.race = null;
   A.newRecord = false; A.trialResult = null; A.dailyResult = null; A.skipped = false;
+  A.facts?.clear(); A.pauseFact = null; A.pauseLandmark = '';
   A.paused = false; A.resumeT = 0; setMuffle(false);
   setScene('title');
   setMirror(false);
@@ -681,10 +684,6 @@ function titleTub() {
   if (!open.some((t) => t.id === A.titleTeam)) A.titleTeam = open[floor(Math.random() * open.length)].id;
   setPreview(A.titleTeam);
 }
-
-// S2-25: the next local fact for the course in play; the counter runs on across the session
-let factN = 0;
-const nextFact = () => factAt(A.track ? A.track.id : '', factN++);
 
 // The place a race is heard in: the plaza for the Water Fight, the mountain for the Ouachita cup, downtown otherwise.
 function sceneFor(o) {
@@ -814,8 +813,9 @@ function togglePause(force, fromPad = false) {
     sa.battleInfo = r.battle ? { left: r.karts.filter((k) => !k.out).length, gal: bMe ? bMe.water.gal : 0, secs: max(0, Math.ceil(r.battle.secs - max(0, r.time))) } : null;
     sa.pauseGoal = pauseGoalFor(r, A.raceOpts);
     sa.pauseSnap = pauseSnapshot(r, A.raceOpts, A.hud?.last?.warn || '');
-    A.pauseFact = A.raceOpts && A.raceOpts.mode === 'battle' ? BATTLE_GOAL : nextFact();
-    show('pause', { fact: A.pauseFact });
+    const pf = A.raceOpts?.mode === 'battle' ? { fact: BATTLE_GOAL, landmark: '' } : A.facts.forPause(A.track?.id);
+    A.pauseFact = pf.fact; A.pauseLandmark = pf.landmark;
+    show('pause', pf);
   } else { A.resumeT = RESUME_HOLD; A.resumeN = 0; A.last = 0; A.screens.hide(); }
 }
 
@@ -1029,12 +1029,12 @@ function popNav() {
     if (fr.screen === 'classes') { show('classes', { focus: F.choice || fr.focus || `[data-id="${F.classId || lastClass()}"]`, scroll: fr.scroll, back: true }); return; }
     if (fr.screen === 'courses') { show('courses', courseView({ focus: fr.focus, scroll: fr.scroll, back: true })); return; }
     if (fr.screen === 'cups') { show('cups', cupView({ focus: fr.focus, scroll: fr.scroll, back: true })); return; }
-    if (fr.screen === 'pause') { show('pause', { fact: A.pauseFact ?? fr.fact, focus: fr.focus, scroll: fr.scroll, back: true }); return; }
+    if (fr.screen === 'pause') { show('pause', { fact: A.pauseFact ?? fr.fact, landmark: A.pauseLandmark || fr.landmark || '', focus: fr.focus, scroll: fr.scroll, back: true }); return; }
     if (fr.screen === 'settings') { show('settings', { focus: fr.focus, scroll: fr.scroll, back: true }); return; }
     show(fr.screen, { ...(fr.data || {}), focus: fr.focus, scroll: fr.scroll, back: true });
     return;
   }
-  if (A.scene === 'race' && A.paused) show('pause', { fact: A.pauseFact, back: true });
+  if (A.scene === 'race' && A.paused) show('pause', { fact: A.pauseFact, landmark: A.pauseLandmark || '', back: true });
   else if (curS() === 'controls') show('settings', { focus: '[data-act="controls"]', back: true });
   else if (curS() === 'classes' || (curS() === 'courses' && F.mode === 'timetrial')) showTeams(F.team, true, { back: true });
   else if (['courses', 'cups', 'rowIntro'].includes(curS())) show('classes', { focus: F.choice || `[data-id="${F.classId || lastClass()}"]`, back: true });
@@ -1584,13 +1584,13 @@ function settleRace(r) {
       if (A.trialResult?.medalNew) sfx('cheer');
       if (intent.leg) recordGp(intent.leg);
       if (r.mode === 'row') { onHeatDone(r); return; }
-      show('results', { results: r.results, laps: r.laps, trackName: A.track.name, classId: r.classId, gp: r.mode === 'gp', newRecord: A.newRecord, mode: r.mode, trial: A.trialResult, daily: A.dailyResult, fact: nextFact(), custom: custom && !A.raceOpts.daily && r.mode === 'quick' });
+      show('results', { results: r.results, laps: r.laps, trackName: A.track.name, classId: r.classId, gp: r.mode === 'gp', newRecord: A.newRecord, mode: r.mode, trial: A.trialResult, daily: A.dailyResult, fact: A.facts.forResults(A.track?.id), custom: custom && !A.raceOpts.daily && r.mode === 'quick' });
       if (A.newRecord || A.trialResult?.medalNew) sfx('record');
     });
   }
 }
 
-// S4-03: name each landmark once, the first time the player's tub passes it
+// S4-03 / W6-S2-07: name each landmark once on HUD, and remember the latest passed landmark for Pause recall
 // metres: a tub never moves this far in one step, so a bigger jump is a respawn, not a pass
 const LANDMARK_JUMP = 10;
 function landmarkCaption(s) {
@@ -1599,7 +1599,10 @@ function landmarkCaption(s) {
   // the start line, a respawn or a spin backwards
   if (prev == null || s < prev || s - prev > LANDMARK_JUMP) return;
   for (const lm of A.track.json.landmarks || []) {
-    if (LANDMARK_NAMES[lm.id] && lm.s != null && lm.s > prev && lm.s <= s && !A.lmSeen.has(lm.id)) { A.lmSeen.add(lm.id); A.hud.landmark(LANDMARK_NAMES[lm.id]); }
+    const name = LANDMARK_NAMES[lm.id];
+    if (!name || lm.s == null || !(lm.s > prev && lm.s <= s)) continue;
+    A.facts.setLandmark(name);
+    if (!A.lmSeen.has(lm.id)) { A.lmSeen.add(lm.id); A.hud.landmark(name); }
   }
 }
 

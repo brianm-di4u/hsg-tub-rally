@@ -79,7 +79,7 @@ export class Hud {
     const q = (s) => root.querySelector(s);
     this.el = { itemStatus: q('#item-status'), effects: q('.hud-effects'), waterStatus: q('#water-status'), use: document.getElementById('t-item'), warn: q('.hud-warn'), lap: q('.hud-lap'), time: q('.hud-time'), timeC: q('.hud-timec'), place: q('.hud-place'), water: q('.hud-water'), amount: q('.hud-volume b'), pips: q('.hud-pips'), map: q('.hud-map'), count: q('.hud-count'), call: q('.hud-call'), fact: q('.hud-fact'), start: q('.hud-start'), lm: q('.hud-lm'), skipB: q('.hud-skip'), iname: q('.item-name'), icon: q('.item-icon'), tk: q('.tk-n'), tkL: q('.tk-l'), parL: q('.hud-par'), sr: q('#hud-sr'), item: q('.hud-item'), task: q('.hud-task'), tname: q('.t-name'), thow: q('.t-how'), timeLeft: q('.t-time'), tsr: q('.t-sr'), tmeter: q('.t-meter') };
     this.el.pips.innerHTML = Object.keys(ITEM_ICONS).map((k) => `<span class="pip pip-${k}" title="${ITEM_NAMES[k]}"><i></i><em>${ITEM_LABELS[k]}</em></span>`).join('');
-    this.last = {}; this.lastSr = ''; this.callT = 0; this.fact = ''; this.mapCache = null; this.wrongWay = false;
+    this.last = {}; this.lastSr = ''; this.callT = 0; this.fact = ''; this.onFactShown = null; this.mapCache = null; this.wrongWay = false;
     this.fontRepaints = 0; this._fontDone = false; this._wArgs = null; this._iArgs = null;
     if (typeof document !== 'undefined' && document.fonts?.ready) document.fonts.ready.then(() => this.invalidateFonts());
   }
@@ -198,6 +198,9 @@ export class Hud {
     let tipEl = this._tipEl;
     if (!tipEl || !tipEl.isConnected) tipEl = this._tipEl = this.root.querySelector('.hud-tip');
     const tipOpen = !!(tipEl && !tipEl.hidden);
+    const tipState = globalThis.TR_TEACH?.tipState?.();
+    const tipPending = !!(tipState?.on && ((race.phase === 'countdown' && !tipState.done?.includes('launch')) || (race.phase === 'race' && race.time < 0.9 && !tipState.done?.includes('goal'))));
+    const tipHide = tipOpen || tipPending;
     // countdown / go
     const ct = me?.out ? '' : race.phase === 'countdown' ? (race.time + 3.2 < 1.1 ? 'READY' : race.time + 3.2 < 2.2 ? 'SET' : '') : race.time < 0.9 ? 'SCRUB!' : '';
     if (ct !== L.ct) {
@@ -225,12 +228,14 @@ export class Hud {
       this.say(threatText(edge));
     }
     if (!!this.still !== L.still) { L.still = !!this.still; el.warn.classList.toggle('still', L.still); }
-    // S2-25: a local fact under READY and SET, unless a first-run tip or active incoming warning is showing
-    const factOn = !me?.out && !edge && !!this.fact && (race.phase === 'countdown' || race.time < (race.battle ? 6 : 0.9)) && !tipOpen;
+    // S2-25 / W6-S2-07: a local fact under READY and SET, unless a first-run tip or urgent race cue is showing
+    const factOn = !me?.out && !edge && !urgent && !!this.fact && (race.phase === 'countdown' || race.time < (race.battle ? 6 : 0.9)) && !tipHide;
     if (factOn !== L.factOn || (factOn && el.fact.textContent !== this.fact)) { L.factOn = factOn; el.fact.textContent = this.fact; el.fact.classList.toggle('show', factOn); }
     // S2-04: how to get a GREAT START, from SET until SCRUB!
-    const startOn = !!this.startHint && race.phase === 'countdown' && race.time >= -2.1 && !tipOpen;
+    const startOn = !!this.startHint && race.phase === 'countdown' && race.time >= -2.1 && !tipHide;
     if (startOn !== L.startOn || (startOn && el.start.textContent !== this.startHint)) { L.startOn = startOn; el.start.textContent = this.startHint || ''; el.start.classList.toggle('show', startOn); }
+    const skipOn = !!(el.skipB && !el.skipB.hidden && el.skipB.textContent);
+    if (factOn && !startOn && !skipOn && !el.call.classList.contains('show') && !this.root.classList.contains('held') && this.root.classList.contains('on')) this.onFactShown?.(this.fact);
     if (!me) return;
     // lap
     const lap = max(1, min(race.laps, me.lap || 1));
