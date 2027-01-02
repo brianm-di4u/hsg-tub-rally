@@ -165,6 +165,7 @@ export function printAtlas(THREE) {
   });
   atlasTex = tagOwner(new THREE.CanvasTexture(c), OWNERS.CACHE);
   atlasTex.colorSpace = THREE.NoColorSpace;
+  atlasTex.premultiplyAlpha = true;
   atlasTex.anisotropy = 4;
   return atlasTex;
 }

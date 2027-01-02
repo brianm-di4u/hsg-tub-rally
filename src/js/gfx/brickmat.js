@@ -267,9 +267,12 @@ const FRAG_MAIN = `
       alpha = t.a;
     #endif
     #ifdef USE_DECAL
-      // printed details (faces, uniforms) over the part colour; uv (0, 0) is a transparent texel
+      #ifdef LITE
+      vec4 dc = texture2D(map, vUv, -0.5);
+      #else
       vec4 dc = texture2D(map, vUv);
-      albedo = mix(albedo, dc.rgb, dc.a);
+      #endif
+      albedo = albedo * (1.0 - dc.a) + dc.rgb;
     #endif
     #ifdef ALPHA_TEST
       if (alpha < uAlphaTest) discard;
